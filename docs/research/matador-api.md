@@ -55,6 +55,15 @@ POST /api/v1/interactions/{id}/{token}
 
 The interaction token is part of the path and must be treated as secret-like operational data. Commands must be answered within five seconds. A response can instead set `wait`, after which the real answer is due within fifteen minutes. `PATCH` edits the answer and `DELETE` withdraws it.
 
+The embedded route inventory also lists channel-message routes:
+
+```text
+GET,POST     /channels/{channel}/messages
+PATCH,DELETE /channels/{channel}/messages/{message}
+```
+
+Quesadilla implements only the application-needed `POST`, `PATCH`, and `DELETE` operations. Message reads, edits history, reactions, threads, pins, and other channel administration routes remain intentionally outside the narrow client until a real feature needs them.
+
 Message responses can include `content`, `cards`, `buttons`, and `menus`. `private` restricts visibility to the invoker. `update` changes the message that a component is attached to instead of creating a new message. `form` opens a form, and `choices` supplies suggestions for a `suggest` interaction. The first Quesadilla increment used only `content` and `private`; later increments use the native model described here.
 
 Commands have kind `chat` for slash commands, or `message`/`person` for context-menu commands. Command option kinds are `text`, `number`, `flag`, `person`, `channel`, and `role`. Options can be required, can carry static `choices`, and can set `suggest` so the application is asked for choices while a person types. In live registration observations, Matador normalizes permission requirements as `needs`, a stringified integer bit mask such as `"0"`; numeric JSON values are rejected for that field. The semantic mapping of individual permission bits is not yet part of Quesadilla's contract.
@@ -71,8 +80,13 @@ Disposable live probes on 2026-12-28, whose messages were deleted immediately af
 - card `picture` is a string input, but arbitrary URLs are rejected; valid values appear to be Matador-hosted or platform-known picture identifiers
 - `preview` in returned cards is output state rather than a proven input field
 - Discord-style `components` and CV2 flag fields are ignored by the message API rather than returned as message content
+- no official Matador evidence currently covers Discord-like containers, separators, media galleries, or a Components V2 opt-in; those concepts remain outside Quesadilla's contract unless Matador documents or emits them
 
 The same probes confirmed that context-menu command kinds `message` and `person` are accepted, and that command option fields `kind`, `required`, `choices`, and `suggest` round-trip in server-scoped registration. Context-menu command descriptions were returned as empty strings even when supplied, so Quesadilla does not rely on them being displayed.
+
+Interaction input payloads are less completely documented than response payloads. The unofficial Python client suggests that `options` may arrive either as an object mapping or as a list of named values, and that menu selections use a `values` array. Quesadilla therefore normalizes both option shapes at its boundary while treating that evidence as non-authoritative. Scalars are typed; nested objects or arrays inside option values are rejected rather than guessed.
+
+The same unofficial client treats a handler registered as `vote` as applicable to component ids such as `vote:yes`. Quesadilla adopts that as a local routing convention, not as confirmed Matador platform semantics: exact component registrations win first, then the part before the first colon may match a prefix handler, and the remainder is exposed as the component argument.
 
 ## Live observations from the disposable Quesadilla test application
 

@@ -159,6 +159,8 @@ The command is a scaffold diagnostic, not a product feature. It is small enough 
 
 Each received interaction is stamped with its arrival instant. The total local interaction budget is 4.5 seconds, leaving 500 milliseconds of margin inside Matador's five-second deadline. One second of that budget is reserved for the answer request. Handlers are cancelled when their remaining budget expires. Expired interactions are logged and not retried, because a late retry cannot repair the deadline.
 
+A panicking handler is isolated at the job boundary: the failure is logged, that interaction is dropped, and the worker continues with later work. This is availability isolation, not a reason to treat panics as normal control flow.
+
 When the bot shuts down, the worker owner closes submission, waits up to one second for in-flight work, and then aborts remaining tasks through the owned `JoinSet` path. The gateway remains the owner of the socket.
 
 ### Interaction follow-up methods

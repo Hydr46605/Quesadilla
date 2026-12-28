@@ -28,3 +28,14 @@ The project-local `.cargo/config.toml` keeps build artifacts in `target/` becaus
 - `src/app/` owns application behavior and pure command routing.
 - New behavior needs deterministic tests; HTTP boundary behavior uses `wiremock`, and WebSocket behavior uses a local loopback server.
 - Commit messages use Conventional Commits.
+
+## Platform contract decisions
+
+- Use Matador-native names and primitives: cards, buttons, menus, forms, suggestions, and interaction updates.
+- Do not model Discord Components V2 containers, separators, media galleries, or CV2 flags unless Matador documents or emits them; current evidence shows those fields are ignored by Matador's message API.
+- Component colon-prefix routing is a local convention: exact registrations win first, then `name` may fall back to the part before the first colon.
+- Do not implement broad REST surface area speculatively. Add endpoints in narrow vertical slices when application behavior needs them.
+
+## Storage readiness
+
+No database abstraction exists yet because no feature requires persistence. When the first persistent feature appears, use SQLx with committed migrations, SQLite for local development/tests, and PostgreSQL for shared or production deployments. Name repository modules after the feature rather than creating a generic storage manager. Keep database URLs and credentials outside source control and redact diagnostics.
