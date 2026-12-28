@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use quesadilla::app::commands::{Announcers, configured_catalog, interaction_router};
-use quesadilla::app::interaction_router::InteractionRouter;
-use quesadilla::matador::events::{GatewayEvent, parse_gateway_event};
+use quesadilla::app::commands::{self, Announcers};
 use serde_json::{Value, json};
+use torero::Router;
+use torero::events::{GatewayEvent, parse_gateway_event};
 
-fn router() -> InteractionRouter {
+fn router() -> Router {
     let publishers = Announcers::parse("10:20,11:20").unwrap();
-    configured_catalog(Default::default(), publishers).into_router()
+    commands::router(Default::default(), publishers).unwrap()
 }
 
 fn event(id: &str, kind: &str, name: &str) -> Value {
@@ -17,18 +17,21 @@ fn event(id: &str, kind: &str, name: &str) -> Value {
     })
 }
 
-async fn route(router: &InteractionRouter, payload: Value) -> Value {
+async fn dispatch(router: &Router, payload: Value) -> Option<Value> {
     let frame = json!({"t":"INTERACTION","d":payload});
     let GatewayEvent::Interaction(interaction) = parse_gateway_event(&frame.to_string()).unwrap()
     else {
         panic!("expected an interaction")
     };
-    let reply = router.route(&interaction).await;
-    reply.validate().unwrap();
-    serde_json::to_value(reply).unwrap()
+    let reply = router.route_owned(*interaction).await.unwrap()?;
+    Some(serde_json::to_value(reply).unwrap())
 }
 
-async fn draft(router: &InteractionRouter) -> Value {
+async fn route(router: &Router, payload: Value) -> Value {
+    dispatch(router, payload).await.expect("registered route")
+}
+
+async fn draft(router: &Router) -> Value {
     let editor = route(router, event("100", "chat", "announce")).await;
     let form = &editor["form"];
     assert_eq!(form["fields"][0]["id"], "title");
@@ -38,7 +41,7 @@ async fn draft(router: &InteractionRouter) -> Value {
     submission
 }
 
-async fn preview(router: &InteractionRouter) -> Value {
+async fn preview(router: &Router) -> Value {
     let reply = route(router, draft(router).await).await;
     assert_eq!(reply["private"], true);
     assert_eq!(reply["previews"], false);
@@ -88,8 +91,16 @@ fn malformed_or_oversized_publisher_lists_fail_closed() {
 #[tokio::test]
 async fn disabled_unauthorized_and_ambiguous_commands_never_open_a_form() {
     let command = event("100", "chat", "announce");
-    assert_denied(&route(&interaction_router(), command.clone()).await);
+    let disabled = commands::router(Default::default(), Default::default()).unwrap();
+    assert!(dispatch(&disabled, command.clone()).await.is_none());
     let router = router();
+    for kind in ["person", "message", "button"] {
+        assert!(
+            dispatch(&router, event("100", kind, "announce"))
+                .await
+                .is_none()
+        );
+    }
     for (field, value) in [
         ("person_id", json!("21")),
         ("user", json!({"id":"21"})),
@@ -99,8 +110,6 @@ async fn disabled_unauthorized_and_ambiguous_commands_never_open_a_form() {
         ("channel_id", Value::Null),
         ("server", json!("11")),
         ("channel", json!("31")),
-        ("kind", json!("person")),
-        ("kind", json!("message")),
     ] {
         let mut changed = command.clone();
         changed[field] = value;
@@ -124,6 +133,11 @@ async fn a_draft_is_bound_to_the_author_server_channel_and_current_step() {
     }
     let card = route(&router, submission.clone()).await;
     assert_denied(&route(&router, submission).await);
+    for kind in ["chat", "form", "message"] {
+        let mut wrong_kind = click(&card, 0);
+        wrong_kind["kind"] = json!(kind);
+        assert!(dispatch(&router, wrong_kind).await.is_none());
+    }
     for (field, value) in [
         ("person_id", "21"),
         ("server_id", "11"),

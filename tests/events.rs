@@ -1,7 +1,5 @@
-use quesadilla::matador::events::{
-    GatewayEvent, InteractionKind, InteractionOptionValue, parse_gateway_event,
-};
-use quesadilla::matador::interactions::InteractionToken;
+use torero::events::{GatewayEvent, InteractionKind, InteractionOptionValue, parse_gateway_event};
+use torero::interactions::InteractionToken;
 
 #[test]
 fn parses_ready_events() {
@@ -90,17 +88,16 @@ fn lifecycle_events_without_payload_stay_ignored() {
 }
 
 #[test]
-fn server_update_events_stay_ignored() {
+fn torero_distinguishes_server_updates_from_installations() {
     let event = parse_gateway_event(r#"{"t":"SERVER_UPDATE","d":{"id":"123"}}"#)
         .expect("valid SERVER_UPDATE");
 
-    assert_eq!(event, GatewayEvent::Ignored);
+    assert!(matches!(event, GatewayEvent::ServerUpdated(id) if id.as_str() == "123"));
 }
 
 #[test]
-fn ignores_events_outside_the_first_increment() {
-    let event =
-        parse_gateway_event(r#"{"t":"MESSAGE_CREATE","d":{"id":"1"}}"#).expect("valid event");
+fn ignores_unknown_event_names() {
+    let event = parse_gateway_event(r#"{"t":"FUTURE_EVENT","d":{"id":"1"}}"#).expect("valid event");
 
     assert_eq!(event, GatewayEvent::Ignored);
 }

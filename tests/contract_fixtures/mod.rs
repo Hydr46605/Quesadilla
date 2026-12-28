@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
-use quesadilla::matador::client::MatadorClient;
-use quesadilla::matador::ids::{MatadorId, ServerId};
-use quesadilla::matador::token::BotToken;
-use reqwest::Url;
+use torero::BotToken;
+use torero::Client;
+use torero::Url;
+use torero::ids::{MatadorId, ServerId};
 use wiremock::{MockServer, ResponseTemplate};
 
-pub fn contract_client(server: &MockServer) -> MatadorClient {
-    MatadorClient::new(
+pub fn contract_client(server: &MockServer) -> Client {
+    Client::with_origin(
         Url::parse(&server.uri()).expect("valid mock server URL"),
         Arc::new(BotToken::parse("contract-token").expect("valid token")),
     )

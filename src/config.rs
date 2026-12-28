@@ -2,17 +2,15 @@ use std::collections::HashMap;
 use std::env::VarError;
 use std::fs::File;
 use std::io::{ErrorKind, Read};
+use std::sync::Arc;
 
-use reqwest::Url;
+use torero::commands::PermissionMask;
+use torero::ids::ServerId;
+use torero::{BotToken, Gateway, GatewayShard, Url};
 
 use crate::app::command_registration::CommandRegistration;
 use crate::app::commands::Announcers;
 use crate::error::{QuesadillaError, Result};
-use crate::matador::commands::PermissionMask;
-use crate::matador::gateway_shard::GatewayShard;
-use crate::matador::ids::ServerId;
-use crate::matador::origin::validate_origin;
-use crate::matador::token::BotToken;
 
 const TOKEN_VARIABLE: &str = "MATADOR_TOKEN";
 const URL_VARIABLE: &str = "MATADOR_URL";
@@ -27,7 +25,7 @@ const MAX_DOTENV_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug)]
 pub struct AppConfig {
-    pub token: BotToken,
+    pub token: Arc<BotToken>,
     pub base_url: Url,
     pub command_registration: CommandRegistration,
     pub gateway_shard: Option<GatewayShard>,
@@ -91,8 +89,8 @@ impl AppConfig {
 
     pub fn parse(input: EnvironmentValues<'_>) -> Result<Self> {
         reject_removed_test_server_id(input.test_server_id)?;
-        let token = parse_token_input(input.token)?;
-        let base_url = parse_base_url(input.base_url)?;
+        let token = Arc::new(parse_token_input(input.token)?);
+        let base_url = parse_base_url(input.base_url, &token)?;
         let command_registration = parse_command_registration(
             input.command_server_id,
             input.delete_server_scoped_commands,
@@ -283,7 +281,7 @@ fn invalid_shard_error(reason: &'static str) -> QuesadillaError {
     }
 }
 
-fn parse_base_url(value: Option<&str>) -> Result<Url> {
+fn parse_base_url(value: Option<&str>, token: &Arc<BotToken>) -> Result<Url> {
     let source = value.unwrap_or(DEFAULT_MATADOR_URL);
     if source
         .chars()
@@ -298,7 +296,9 @@ fn parse_base_url(value: Option<&str>) -> Result<Url> {
         reason: error.to_string(),
     })?;
 
-    validate_origin(&url).map_err(invalid_url_error)?;
+    // Use the SDK's origin policy for --check without opening a socket or HTTP pool.
+    Gateway::with_origin(url.clone(), Arc::clone(token))
+        .map_err(|error| invalid_url_error(&error.to_string()))?;
     Ok(url)
 }
 

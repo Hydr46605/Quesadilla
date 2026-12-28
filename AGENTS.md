@@ -12,7 +12,7 @@ cargo build --locked
 cargo audit --deny warnings
 ```
 
-Tests run against local fixtures. Keep live checks separate: `--probe` reads the bot identity and waits for `READY`. Normal startup replaces commands. See [Matador verification](docs/verification.md).
+Tests run against local fixtures. Keep live checks separate: `--probe` reads the bot identity and waits for `READY`. Startup without arguments replaces commands. `--listen` answers interactions but skips registration and cleanup. See [Matador verification](docs/verification.md).
 
 ## Secrets
 
@@ -22,7 +22,7 @@ Tests run against local fixtures. Keep live checks separate: `--probe` reads the
 
 - Rust 2024, strict type boundaries, no `unsafe` code.
 - Keep `src/main.rs` thin; composition happens there, behavior in small modules.
-- `src/matador/` owns external wire formats, HTTP, WebSocket, timeouts, and retries.
+- The published `torero` crate owns wire formats, HTTP, WebSocket, timeouts, retries and worker scheduling. Keep application policy here and avoid maintaining a second client.
 - Do not follow HTTP redirects with bot credentials, include URLs containing interaction tokens in errors, or read unbounded HTTP response bodies or WebSocket messages.
 - Interaction answers are deadline-sensitive; do not add retry behavior that can push them outside Matador's five-second window.
 - `src/app/` owns application behavior and pure command routing.

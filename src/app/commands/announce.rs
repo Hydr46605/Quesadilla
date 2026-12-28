@@ -4,15 +4,12 @@ use std::time::Duration;
 
 use tokio::sync::Mutex;
 use tokio::time::Instant;
+use torero::components::{Button, Card, ComponentId, Form, FormField};
+use torero::events::InteractionKind;
+use torero::ids::{MatadorId, ServerId};
+use torero::{Command, Context, Reply, Router};
 
-use super::CommandCatalog;
-use crate::app::interaction_context::InteractionContext;
 use crate::error::{QuesadillaError, Result};
-use crate::matador::commands::CommandDefinition;
-use crate::matador::components::{Button, Card, ComponentId, Form, FormField};
-use crate::matador::events::InteractionKind;
-use crate::matador::ids::{MatadorId, ServerId};
-use crate::matador::interactions::InteractionResponse;
 
 const MAX_SERVERS: usize = 128;
 const STEP_LIFETIME: Duration = Duration::from_secs(300);
@@ -53,26 +50,27 @@ fn invalid_assignment() -> QuesadillaError {
     }
 }
 
-pub(super) fn register(catalog: &mut CommandCatalog, announcers: Announcers) {
+pub(super) fn register(router: &mut Router, announcers: Announcers) -> torero::Result<()> {
     if !announcers.enabled() {
-        return;
+        return Ok(());
     }
     let publisher = Arc::new(Publisher {
         announcers,
         pending: Mutex::new(HashMap::new()),
     });
-    let handler = move |context: InteractionContext| {
+    let handler = move |context: Context| {
         let publisher = Arc::clone(&publisher);
-        async move { publisher.handle(&context).await }
+        async move { Ok(publisher.handle(&context).await) }
     };
-    let command = CommandDefinition::chat(
+    let command = Command::chat(
         "announce",
         "Preview and post a channel notice (authorized publishers only)",
     );
-    catalog.register(command, handler.clone());
-    catalog.router.form(FORM, handler.clone());
-    catalog.router.button(POST, handler.clone());
-    catalog.router.button(CANCEL, handler);
+    router.command(command, handler.clone())?;
+    router.form(FORM, handler.clone())?;
+    router.button(POST, handler.clone())?;
+    router.button(CANCEL, handler)?;
+    Ok(())
 }
 
 struct Publisher {
@@ -93,10 +91,7 @@ enum Step {
 }
 
 impl Publisher {
-    fn authorized_scope<'a>(
-        &self,
-        ctx: &'a InteractionContext,
-    ) -> Option<(&'a ServerId, &'a MatadorId)> {
+    fn authorized_scope<'a>(&self, ctx: &'a Context) -> Option<(&'a ServerId, &'a MatadorId)> {
         let ids = ctx.ids();
         let server = ids.server_id.as_ref()?;
         let publisher = self.announcers.0.get(server)?;
@@ -106,9 +101,9 @@ impl Publisher {
         Some((server, ids.channel_id.as_ref()?))
     }
 
-    async fn handle(&self, ctx: &InteractionContext) -> InteractionResponse {
+    async fn handle(&self, ctx: &Context) -> Reply {
         let Some((server, channel)) = self.authorized_scope(ctx) else {
-            return InteractionResponse::private_message(
+            return Reply::private_message(
                 "Only the configured publisher can post in a server channel.",
             );
         };
@@ -126,7 +121,7 @@ impl Publisher {
             .get_mut(server)
             .filter(|draft| draft.matches(ctx, channel))
         else {
-            return InteractionResponse::private_message(UNAVAILABLE);
+            return Reply::private_message(UNAVAILABLE);
         };
         // Consume before sending: a second click cannot produce another public response.
         match draft.advance(ctx) {
@@ -140,8 +135,8 @@ impl Publisher {
 }
 
 enum Outcome {
-    Keep(InteractionResponse),
-    Remove(InteractionResponse),
+    Keep(Reply),
+    Remove(Reply),
 }
 
 impl Pending {
@@ -154,11 +149,11 @@ impl Pending {
         }
     }
 
-    fn matches(&self, ctx: &InteractionContext, channel: &MatadorId) -> bool {
+    fn matches(&self, ctx: &Context, channel: &MatadorId) -> bool {
         self.channel == *channel && ctx.component_argument() == Some(self.interaction.as_str())
     }
 
-    fn advance(&mut self, ctx: &InteractionContext) -> Outcome {
+    fn advance(&mut self, ctx: &Context) -> Outcome {
         let action = ctx
             .name()
             .and_then(|name| name.split_once(':'))
@@ -166,21 +161,21 @@ impl Pending {
         match (&self.step, ctx.kind(), action) {
             (Step::Editing, Some(InteractionKind::Form), Some(FORM)) => self.submit(ctx),
             (Step::Preview(card), Some(InteractionKind::Button), Some(POST)) => Outcome::Remove(
-                InteractionResponse::public_message("Announcement")
+                Reply::public_message("Announcement")
                     .without_previews()
                     .with_card(card.clone()),
             ),
             (Step::Preview(_), Some(InteractionKind::Button), Some(CANCEL)) => {
-                Outcome::Remove(InteractionResponse::private_message("Draft discarded.").update())
+                Outcome::Remove(Reply::private_message("Draft discarded.").update())
             }
-            _ => Outcome::Keep(InteractionResponse::private_message(UNAVAILABLE)),
+            _ => Outcome::Keep(Reply::private_message(UNAVAILABLE)),
         }
     }
 
-    fn submit(&mut self, ctx: &InteractionContext) -> Outcome {
+    fn submit(&mut self, ctx: &Context) -> Outcome {
         let card = match notice(ctx) {
             Ok(card) => card,
-            Err(reason) => return Outcome::Remove(InteractionResponse::private_message(reason)),
+            Err(reason) => return Outcome::Remove(Reply::private_message(reason)),
         };
         self.interaction = ctx.interaction_id().clone();
         self.expires = Instant::now() + STEP_LIFETIME;
@@ -189,7 +184,7 @@ impl Pending {
     }
 }
 
-fn notice(ctx: &InteractionContext) -> std::result::Result<Card, &'static str> {
+fn notice(ctx: &Context) -> std::result::Result<Card, &'static str> {
     let title = ctx.text_option("title").unwrap_or_default().trim();
     let body = ctx
         .text_option("body")
@@ -215,7 +210,7 @@ fn notice(ctx: &InteractionContext) -> std::result::Result<Card, &'static str> {
         .expect("static announcement color"))
 }
 
-fn editor(id: &MatadorId) -> InteractionResponse {
+fn editor(id: &MatadorId) -> Reply {
     let fields = vec![
         FormField::new(component("title"), "Title (up to 80 characters)", false)
             .expect("static title field"),
@@ -228,15 +223,15 @@ fn editor(id: &MatadorId) -> InteractionResponse {
         fields,
     )
     .expect("two named announcement fields");
-    InteractionResponse::default().with_form(form)
+    Reply::default().with_form(form)
 }
 
-fn preview(id: &MatadorId, card: Card) -> InteractionResponse {
+fn preview(id: &MatadorId, card: Card) -> Reply {
     let post = Button::main_action(component(&format!("{POST}:{id}")), "Post to this channel")
         .expect("static post label");
     let cancel = Button::action(component(&format!("{CANCEL}:{id}")), "Discard")
         .expect("static discard label");
-    InteractionResponse::private_message("Preview only. Confirm within five minutes to post here.")
+    Reply::private_message("Preview only. Confirm within five minutes to post here.")
         .without_previews()
         .with_card(card)
         .with_button(post)

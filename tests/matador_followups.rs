@@ -1,8 +1,8 @@
-use quesadilla::error::QuesadillaError;
-use quesadilla::matador::components::Card;
-use quesadilla::matador::interactions::{InteractionResponse, InteractionToken};
-use quesadilla::matador::messages::MessagePayload;
 use serde_json::json;
+use torero::Error;
+use torero::components::Card;
+use torero::interactions::{InteractionToken, Reply};
+use torero::messages::MessagePayload;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer};
 
@@ -32,7 +32,7 @@ async fn interaction_followups_use_patch_and_delete() {
     let client = contract_client(&server);
     let interaction_id = matador_id("123");
     let token = InteractionToken::parse("interaction-token").expect("valid token");
-    let response = InteractionResponse::public_message("Updated.");
+    let response = Reply::public_message("Updated.");
 
     client
         .edit_interaction_answer(&interaction_id, &token, &response)
@@ -109,10 +109,7 @@ async fn message_creation_does_not_retry_a_non_idempotent_post_after_rate_limiti
         .await
         .expect_err("rate-limited message creation fails without a blind retry");
 
-    assert!(matches!(
-        error,
-        QuesadillaError::MatadorApi { status: 429, .. }
-    ));
+    assert!(matches!(error, Error::MatadorApi { status: 429, .. }));
 }
 
 #[tokio::test]
@@ -136,7 +133,7 @@ async fn invalid_message_payloads_are_rejected_before_transport() {
 
     assert!(matches!(
         error,
-        QuesadillaError::InteractionComponentLimit {
+        Error::InteractionComponentLimit {
             component: "cards",
             ..
         }

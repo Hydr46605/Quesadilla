@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-28
+
+Quesadilla now runs on [Torero 1.1.0](https://crates.io/crates/torero/1.1.0). The SDK is part of the executable. You don't need to install Rust or Torero to run a release build.
+
+**Upgrading from 1.1.0:** Keep your `.env` and replace the executable. If the same commands are already installed, restart with `--listen`. Starting without arguments still replaces the selected catalog. Run `--check` to review that plan first.
+
+### Added
+
+- `--listen` starts the gateway and answers interactions without registering or deleting commands. Use it for restarts and additional shards. Use `--probe` instead if you only want to test connectivity.
+- Each release runner now checks the version, help and command catalog of its native binary before packaging it.
+
+### Changed
+
+- Torero handles HTTP, WebSocket events, typed commands and bounded workers. Quesadilla keeps its own permissions, drafts, command registration policy and shutdown signals. The five command definitions and announcement workflow are unchanged.
+- The bot ignores unregistered names and mismatched interaction kinds instead of sending a fallback reply. Torero skips interaction payloads over 256 KiB. Startup refuses to replace a catalog with an empty list.
+- Startup API errors report the method, route template and HTTP status without server-provided text.
+
+**For source users:** The application no longer ships `quesadilla::matador` or a custom router. Import `torero::{Client, Router, Context, Reply}` directly. See the [command example](https://github.com/Hydr46605/Quesadilla/blob/v1.2.0/README.md#add-a-command).
+
 ## [1.1.0] - 2026-12-28
 
 Upgrading from 1.0.0? Keep your `.env` and replace the executable. Announcements are off by default. Use `--check` to review command scope before starting the bot.

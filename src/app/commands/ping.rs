@@ -1,12 +1,12 @@
-use crate::matador::commands::CommandDefinition;
-use crate::matador::interactions::InteractionResponse;
+use torero::commands::Command;
+use torero::interactions::Reply;
 
 pub const NAME: &str = "ping";
 
-pub fn definition() -> CommandDefinition {
-    CommandDefinition::chat(NAME, "Check whether Quesadilla is answering")
+pub fn definition() -> Command {
+    Command::chat(NAME, "Check whether Quesadilla is answering")
 }
 
-pub fn response() -> InteractionResponse {
-    InteractionResponse::public_message("Pong.")
+pub fn response() -> Reply {
+    Reply::public_message("Pong.")
 }

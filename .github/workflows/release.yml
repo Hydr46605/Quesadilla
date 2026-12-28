@@ -120,6 +120,20 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }}
 
+      - name: Check the native binary offline
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          binary="target/$TARGET/release/quesadilla"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then binary+=".exe"; fi
+          test "$("$binary" --version | tr -d '\r')" = "Quesadilla $VERSION"
+          "$binary" --help | grep -F -- '--listen'
+          "$binary" --commands | grep -F '"name": "ping"'
+          MATADOR_ANNOUNCERS=10:20 "$binary" --commands | grep -F '"name": "announce"'
+
       - name: Package Unix artifact
         if: runner.os != 'Windows'
         shell: bash

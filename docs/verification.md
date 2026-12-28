@@ -29,11 +29,14 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
-## Verification for 1.1.0
+## Verification for 1.2.0
 
 | Check | Evidence |
 | --- | --- |
-| Bot identity and `READY` | Read-only check against the official service on 2026-12-28. No commands replaced or messages sent. |
+| Bot identity and `READY` | Loopback checks for this release. The live probe on 2026-12-28 used 1.1.0, before the Torero migration. |
+| `--listen` with cleanup enabled | [CLI test](../tests/cli.rs) checks that the only request is the selected gateway shard, even when the handshake fails. |
 | Registration, reconnect, server isolation and announcement answers | [Local HTTP and WebSocket tests](../tests/runtime.rs) |
 | Authorization, stale confirmations, double clicks and expiry | [Router tests](../tests/announcements.rs) |
 | Matador client rendering, live command permissions, posting and sustained operation | Require the approved installation tests above. Not verified by the probe. |
+
+For a restart test, stop the first process and run the same executable with `--listen`. Expect `/ping` to work without registration. This is an active bot, not a read-only check. If you change the command definitions, deploy them once without `--listen` before restarting other shards.

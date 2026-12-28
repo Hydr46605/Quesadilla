@@ -1,6 +1,6 @@
-use quesadilla::matador::ids::{MatadorId, ServerId};
-use quesadilla::matador::interactions::InteractionToken;
-use quesadilla::matador::token::BotToken;
+use torero::BotToken;
+use torero::ids::{MatadorId, ServerId};
+use torero::interactions::InteractionToken;
 
 #[test]
 fn matador_ids_accept_the_u64_ceiling() {

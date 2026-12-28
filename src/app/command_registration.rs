@@ -1,9 +1,6 @@
 use futures_util::StreamExt;
-
-use crate::error::Result;
-use crate::matador::client::MatadorClient;
-use crate::matador::commands::CommandDefinition;
-use crate::matador::ids::{MatadorId, ServerId};
+use torero::ids::{MatadorId, ServerId};
+use torero::{Client, Command, Error, Result, Scope};
 
 const COMMAND_DELETE_CONCURRENCY: usize = 4;
 
@@ -40,13 +37,20 @@ impl Default for CommandRegistration {
 }
 
 pub async fn register_commands(
-    client: &MatadorClient,
-    definitions: &[CommandDefinition],
+    client: &Client,
+    definitions: &[Command],
     registration: &CommandRegistration,
 ) -> Result<()> {
+    if definitions.is_empty() {
+        return Err(Error::EmptyCatalog);
+    }
+    let scope = match registration {
+        CommandRegistration::Global { .. } => Scope::Global,
+        CommandRegistration::Server(id) => Scope::Server(id.clone()),
+    };
     let application = client.fetch_bot_application().await?;
     client
-        .replace_commands(&application.id, definitions, registration.server_id())
+        .replace_commands(&application.id, definitions, &scope)
         .await?;
     let pruned_count = prune_if_enabled(client, &application.id, registration).await?;
     tracing::info!(
@@ -60,7 +64,7 @@ pub async fn register_commands(
 }
 
 async fn prune_if_enabled(
-    client: &MatadorClient,
+    client: &Client,
     application_id: &MatadorId,
     registration: &CommandRegistration,
 ) -> Result<usize> {
@@ -71,7 +75,7 @@ async fn prune_if_enabled(
 }
 
 async fn prune_server_scoped_commands(
-    client: &MatadorClient,
+    client: &Client,
     application_id: &MatadorId,
 ) -> Result<usize> {
     let commands = client.fetch_commands(application_id).await?;
@@ -84,7 +88,7 @@ async fn prune_server_scoped_commands(
 }
 
 async fn delete_command_rows(
-    client: &MatadorClient,
+    client: &Client,
     application_id: &MatadorId,
     command_ids: Vec<MatadorId>,
 ) -> Result<usize> {

@@ -1,23 +1,31 @@
 use quesadilla::app::commands;
-use quesadilla::app::interaction_context::InteractionContext;
-use quesadilla::app::interaction_router::InteractionRouter;
-use quesadilla::matador::commands::PermissionMask;
-use quesadilla::matador::events::{
+use serde_json::json;
+use torero::commands::PermissionMask;
+use torero::events::{
     GatewayEvent, InteractionContextIds, InteractionEvent, InteractionKind, InteractionOptions,
     parse_gateway_event,
 };
-use quesadilla::matador::ids::MatadorId;
-use quesadilla::matador::interactions::{InteractionResponse, InteractionToken};
-use serde_json::json;
+use torero::ids::MatadorId;
+use torero::interactions::{InteractionToken, Reply};
+use torero::{Command, Context, Router};
+
+fn app_router() -> Router {
+    commands::router(Default::default(), Default::default()).unwrap()
+}
+
+async fn answer(router: &Router, kind: InteractionKind, name: &str) -> Reply {
+    router
+        .route_owned(interaction(kind, name))
+        .await
+        .unwrap()
+        .expect("registered handler")
+}
 
 #[tokio::test]
 async fn help_uses_the_registered_names_and_omits_permission_gated_commands() {
-    let catalog = commands::catalog(PermissionMask::from_bits(32));
-    let definitions = serde_json::to_value(catalog.definitions()).unwrap();
-    let router = catalog.into_router();
-    let response = router
-        .route(&interaction(InteractionKind::Chat, "help"))
-        .await;
+    let router = commands::router(PermissionMask::from_bits(32), Default::default()).unwrap();
+    let definitions = serde_json::to_value(router.commands()).unwrap();
+    let response = answer(&router, InteractionKind::Chat, "help").await;
     assert!(response.is_private());
     let help = response.content().unwrap();
     for command in definitions.as_array().unwrap() {
@@ -34,19 +42,15 @@ async fn help_uses_the_registered_names_and_omits_permission_gated_commands() {
 
 #[tokio::test]
 async fn each_about_button_updates_only_the_private_card() {
-    let router = commands::interaction_router();
-    let about = router
-        .route(&interaction(InteractionKind::Chat, "about"))
-        .await;
+    let router = app_router();
+    let about = answer(&router, InteractionKind::Chat, "about").await;
     let wire = serde_json::to_value(about).unwrap();
     assert_eq!(wire["private"], true);
     let buttons = wire["buttons"].as_array().unwrap();
     assert_eq!(buttons.len(), 3);
     for button in buttons {
         let name = button["id"].as_str().unwrap();
-        let reply = router
-            .route(&interaction(InteractionKind::Button, name))
-            .await;
+        let reply = answer(&router, InteractionKind::Button, name).await;
         let update = serde_json::to_value(reply).unwrap();
         assert_eq!(update["update"], true);
         assert_eq!(update["private"], true);
@@ -57,7 +61,7 @@ async fn each_about_button_updates_only_the_private_card() {
 
 #[tokio::test]
 async fn showcase_never_rebroadcasts_mentions_or_form_input() {
-    let router = commands::interaction_router();
+    let router = app_router();
     for payload in [
         r#"{"kind":"chat","name":"showcase","options":{"topic":"<@123>"}}"#,
         r#"{"kind":"menu","name":"showcase:menu","values":["<@123>"]}"#,
@@ -66,25 +70,20 @@ async fn showcase_never_rebroadcasts_mentions_or_form_input() {
         let mut event: serde_json::Value = serde_json::from_str(payload).unwrap();
         event["id"] = json!("1");
         event["token"] = json!("fixture");
-        let response = router.route(&serde_json::from_value(event).unwrap()).await;
+        let response = router
+            .route_owned(serde_json::from_value(event).unwrap())
+            .await
+            .unwrap()
+            .unwrap();
         assert!(!serde_json::to_string(&response).unwrap().contains("<@123>"));
     }
 }
 
 #[tokio::test]
-// 25 lines: the regression scenario compares two existing commands and the unknown-command fallback together.
 async fn application_router_keeps_ping_and_about_available() {
-    let router = commands::interaction_router();
-
-    let ping = router
-        .route(&interaction(InteractionKind::Chat, "ping"))
-        .await;
-    let about = router
-        .route(&interaction(InteractionKind::Chat, "about"))
-        .await;
-    let unknown = router
-        .route(&interaction(InteractionKind::Chat, "unknown"))
-        .await;
+    let router = app_router();
+    let ping = answer(&router, InteractionKind::Chat, "ping").await;
+    let about = answer(&router, InteractionKind::Chat, "about").await;
 
     assert_eq!(ping.content(), Some("Pong."));
     assert!(
@@ -92,19 +91,21 @@ async fn application_router_keeps_ping_and_about_available() {
             .content()
             .is_some_and(|text| text.starts_with("Quesadilla "))
     );
-    assert_eq!(
-        unknown.content(),
-        Some("That interaction is not available.")
-    );
-    assert!(unknown.is_private());
+    for name in ["unknown", "ping:other"] {
+        assert!(
+            router
+                .route(&interaction(InteractionKind::Chat, name))
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
 }
 
 #[tokio::test]
 async fn showcase_response_contains_native_card_button_and_menu() {
-    let router = commands::interaction_router();
-    let response = router
-        .route(&interaction(InteractionKind::Chat, "showcase"))
-        .await;
+    let router = app_router();
+    let response = answer(&router, InteractionKind::Chat, "showcase").await;
 
     response.validate().expect("valid showcase response");
     let wire = serde_json::to_value(response).expect("showcase serializes");
@@ -115,25 +116,21 @@ async fn showcase_response_contains_native_card_button_and_menu() {
 }
 
 #[tokio::test]
-// 28 lines: the showcase contract is one component graph spanning update, form, menu, and suggestion routes.
 async fn showcase_update_form_menu_and_suggestion_routes_work() {
-    let router = commands::interaction_router();
-
-    let update = router
-        .route(&interaction(
-            InteractionKind::Button,
-            commands::showcase::UPDATE_BUTTON,
-        ))
-        .await;
-    let form = router
-        .route(&interaction(
-            InteractionKind::Button,
-            commands::showcase::FORM_BUTTON,
-        ))
-        .await;
-    let suggest = router
-        .route(&interaction(InteractionKind::Suggest, "showcase"))
-        .await;
+    let router = app_router();
+    let update = answer(
+        &router,
+        InteractionKind::Button,
+        commands::showcase::UPDATE_BUTTON,
+    )
+    .await;
+    let form = answer(
+        &router,
+        InteractionKind::Button,
+        commands::showcase::FORM_BUTTON,
+    )
+    .await;
+    let suggest = answer(&router, InteractionKind::Suggest, "showcase").await;
 
     assert_eq!(serde_json::to_value(update).unwrap()["update"], json!(true));
     assert!(serde_json::to_value(form).unwrap()["form"].is_object());
@@ -141,58 +138,57 @@ async fn showcase_update_form_menu_and_suggestion_routes_work() {
 
     let mut menu = interaction(InteractionKind::Menu, commands::showcase::MENU);
     menu.values = vec!["cards".to_owned()];
-    let menu_response = router.route(&menu).await;
+    let menu_response = router.route(&menu).await.unwrap().unwrap();
     assert_eq!(menu_response.content(), Some("You picked: cards."));
 }
 
 #[tokio::test]
 async fn component_prefix_routes_receive_the_argument_after_the_colon() {
-    let mut router = InteractionRouter::new();
-    router.button("vote", |context| async move {
-        let argument = context.component_argument().unwrap_or("missing");
-        InteractionResponse::public_message(format!("argument: {argument}"))
-    });
+    let mut router = Router::new();
+    router
+        .button("vote", |context| async move {
+            let argument = context.component_argument().unwrap_or("missing");
+            Ok(Reply::public_message(format!("argument: {argument}")))
+        })
+        .unwrap();
 
-    let response = router
-        .route(&interaction(InteractionKind::Button, "vote:yes"))
-        .await;
+    let response = answer(&router, InteractionKind::Button, "vote:yes").await;
 
     assert_eq!(response.content(), Some("argument: yes"));
 }
 
 #[tokio::test]
 async fn exact_component_routes_win_over_prefix_routes() {
-    let mut router = InteractionRouter::new();
-    router.button("vote", |_| async {
-        InteractionResponse::public_message("prefix")
-    });
-    router.button("vote:no", |_| async {
-        InteractionResponse::public_message("exact")
-    });
+    let mut router = Router::new();
+    router
+        .button("vote", |_| async { Ok(Reply::public_message("prefix")) })
+        .unwrap();
+    router
+        .button("vote:no", |_| async { Ok(Reply::public_message("exact")) })
+        .unwrap();
 
-    let response = router
-        .route(&interaction(InteractionKind::Button, "vote:no"))
-        .await;
+    let response = answer(&router, InteractionKind::Button, "vote:no").await;
 
     assert_eq!(response.content(), Some("exact"));
 }
 
 #[tokio::test]
-async fn message_and_person_kinds_use_command_handlers() {
-    let mut router = InteractionRouter::new();
-    router.command("inspect", |_| async {
-        InteractionResponse::public_message("inspected")
-    });
-
-    let message = router
-        .route(&interaction(InteractionKind::Message, "inspect"))
-        .await;
-    let person = router
-        .route(&interaction(InteractionKind::Person, "inspect"))
-        .await;
-
-    assert_eq!(message.content(), Some("inspected"));
-    assert_eq!(person.content(), Some("inspected"));
+async fn message_and_person_commands_with_the_same_name_are_distinct() {
+    let mut router = Router::new();
+    router
+        .command(Command::message("inspect", "Read message"), |_| async {
+            Ok(Reply::private_message("message"))
+        })
+        .unwrap();
+    router
+        .command(Command::person("inspect", "Read profile"), |_| async {
+            Ok(Reply::private_message("person"))
+        })
+        .unwrap();
+    let message = answer(&router, InteractionKind::Message, "inspect").await;
+    let person = answer(&router, InteractionKind::Person, "inspect").await;
+    assert_eq!(message.content(), Some("message"));
+    assert_eq!(person.content(), Some("person"));
 }
 
 #[test]
@@ -201,7 +197,7 @@ fn typed_context_accessors_read_normalized_options() {
     let interaction = parsed_interaction(
         r#"{"t":"INTERACTION","d":{"id":"123","token":"token-one","kind":"form","name":"feedback","options":{"text":"hello","count":2,"yes":true,"role":"456"},"values":["north"],"channel_id":"789"}}"#,
     );
-    let context = InteractionContext::new(interaction);
+    let context = Context::new(interaction);
 
     assert_eq!(context.text_option("text"), Some("hello"));
     assert_eq!(context.number_option("count"), Some(2.0));
@@ -226,7 +222,7 @@ fn invalid_id_options_are_reported_instead_of_being_coerced() {
     let interaction = parsed_interaction(
         r#"{"t":"INTERACTION","d":{"id":"123","token":"token-one","kind":"chat","name":"x","options":{"role":"not-an-id"}}}"#,
     );
-    let context = InteractionContext::new(interaction);
+    let context = Context::new(interaction);
 
     assert!(context.matador_id_option("role").is_err());
 }
@@ -234,7 +230,7 @@ fn invalid_id_options_are_reported_instead_of_being_coerced() {
 #[test]
 fn component_argument_is_none_without_a_nonempty_colon_argument() {
     let interaction = interaction(InteractionKind::Button, "vote");
-    let context = InteractionContext::new(interaction);
+    let context = Context::new(interaction);
 
     assert_eq!(context.component_argument(), None);
     assert!(context.is_component());

@@ -2,22 +2,22 @@
 
 [![AI-assisted development](docs/ai-assisted.svg)](CONTRIBUTING.md#ai-assisted-development)
 
-Quesadilla is a [Matador](https://matador.chat) bot written in Rust 2024. Draft a channel announcement, check the card privately and post it with one click. If you're building your own bot, follow `/ping` from a gateway event to its HTTP answer or add a command of your own.
+Quesadilla is a [Matador](https://matador.chat) bot built with [Torero](https://crates.io/crates/torero), the unofficial Rust SDK. Draft a channel announcement, review the card privately and post it with one click.
 
 **[Run the bot](#run-the-bot) · [Post a notice](#post-a-notice) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification)**
 
-The repository includes an **unofficial, bot-only client** for the [Matador API](https://matador.chat/developers/docs). No database, inbound port or personal account credentials are required.
+Run the standalone executable with a bot token. You don't need a database, an inbound port or a personal account session. Building your own bot? Start with the [Torero API](https://docs.rs/torero/1.1.0/torero/) or [follow a ping](#follow-a-ping) through Quesadilla.
 
 ## Run the bot
 
 > [!IMPORTANT]
-> Starting the bot **replaces the entire command list** in the selected scope. Use a dedicated application. For a first run, set `MATADOR_COMMAND_SERVER_ID` to a development server. Without it, registration is global.
+> Starting **without arguments replaces the entire command list** in the selected scope. Use a dedicated application. Set `MATADOR_COMMAND_SERVER_ID` to a test server for your first run. Without it, registration is global. If the commands are already installed, use `--listen` to leave them unchanged.
 
 ### Choose a build
 
 **Standalone:** Download the [latest release](https://github.com/Hydr46605/Quesadilla/releases/latest) for Windows x64, Linux x64 or macOS on Apple silicon. [Verify the checksum](#verification), extract the archive and open a terminal in the extracted directory. Each archive contains the executable, `.env.example` and `LICENSE`. Rust is not required.
 
-**Upgrading from 1.0.0:** Stop the bot and replace the executable. Keep your existing `.env`. Announcements remain disabled unless you set `MATADOR_ANNOUNCERS`.
+**Upgrading from 1.1.0:** Stop the bot, replace the executable and keep your `.env`. The command definitions haven't changed. If your settings are unchanged, restart with `--listen`. Torero comes built into the executable.
 
 **From source:** Use a recent stable Rust toolchain, clone this repository and run these commands from its root. Neither command needs a token.
 
@@ -41,6 +41,16 @@ cargo run --locked -- --commands
 
 Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop with Ctrl+C. On Unix, SIGTERM also starts a graceful shutdown.
 
+### Choose a startup mode
+
+| Goal | Arguments | Changes on Matador |
+| --- | --- | --- |
+| First installation or changed definitions | No arguments | Replace the selected catalog once, optionally prune, then answer interactions. |
+| Restart or run another shard | `--listen` | Answer interactions, including authorized posts. Never replace or delete commands, even if cleanup is enabled. |
+| Check connectivity only | `--probe` | Verify identity and wait for `READY`. No registration or replies. |
+
+For example, `cargo run --locked -- --listen` runs from source. Use one process per shard and let just one process register the commands. Reconnecting never repeats registration.
+
 `--check` validates local settings, not credentials or installation. `--commands` prints the registration JSON without publisher IDs. `--version` and `--help` work without configuration. These four flags stay offline.
 
 `--probe` contacts only `https://matador.chat`. It reads the bot identity, connects until `READY` and disconnects. The bot may appear online briefly. It does not register commands or send messages. See [what the probe verifies](docs/verification.md).
@@ -58,7 +68,7 @@ Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop w
 ## Post a notice
 
 1. Set `MATADOR_ANNOUNCERS=123:456` in `.env`, replacing `123` with your server ID and `456` with the publisher's person ID. For another server, append a comma and another pair. The bot accepts one publisher per server.
-2. Run `--check`, then restart the bot. The command follows the configured registration scope. Other people may see it, but only the specified publisher can use it.
+2. Run `--check`, then start without arguments to register `/announce`. Other people may see it, but only the specified publisher can use it. When disabling the command, register again to remove it from the picker.
 3. In the destination channel, run `/announce`. Enter a title such as `Library hours` and a message such as `The library stays open until 8 pm on Thursday.` Use up to 80 characters for the title and 1,000 for the message. Leave out `@` to avoid notifications.
 4. Check the private preview. Choose **Post to this channel** or **Discard**. Each step expires after five minutes. Starting another draft in the same server replaces the previous one.
 
@@ -70,43 +80,39 @@ Drafts live in memory. A restart clears them. Confirmation consumes a draft befo
 sequenceDiagram
     participant M as Matador
     participant Q as Quesadilla
-    participant H as Handler
-    Q->>M: Replace scoped or global commands
-    M-->>Q: READY over WebSocket
-    M-->>Q: INTERACTION /ping
-    Q->>H: Queue and route by kind and name
-    H-->>Q: Public message "Pong."
-    Q->>M: POST one interaction answer
+    participant T as Torero
+    Q->>T: Bind /ping and start the bot
+    M-->>T: READY over WebSocket
+    M-->>T: INTERACTION /ping
+    T->>Q: Run the chat handler
+    Q-->>T: Public reply "Pong."
+    T->>M: POST one interaction answer
 ```
 
-[Gateway decoding](src/matador/events/mod.rs) turns the event into typed Rust values. [Eight workers](src/app/interaction_workers.rs) share a queue of 64. The [router](src/app/interaction_router.rs) runs the [ping handler](src/app/commands/ping.rs) and the [client](src/matador/client.rs) sends its answer.
+[Quesadilla](src/app/bot.rs) passes the [command router](src/app/commands/mod.rs) to [Torero's `Bot`](https://docs.rs/torero/1.1.0/torero/runtime/struct.Bot.html). Eight workers share a queue of 64. The [ping handler](src/app/commands/ping.rs) returns a `Reply`. Torero sends it back to Matador.
 
 Matador allows five seconds. Quesadilla budgets 4.5 seconds locally, including queue time, and reserves the final second for the answer. It cancels late handlers and never retries the first answer. [The runtime test](tests/runtime.rs) exercises this route with a local gateway and HTTP server.
 
 ## Add a command
 
-In `configured_catalog` in [the command catalog](src/app/commands/mod.rs), call `register_greeting(&mut catalog);` before `catalog.register_help();`. Add this function in the same module, reusing its imports. `cargo test` also compiles this example from the README.
+This example binds `/hello` to a private reply. `cargo test` compiles and runs it without a token.
 
 ```rust
-use quesadilla::app::commands::CommandCatalog;
-use quesadilla::matador::commands::CommandDefinition;
-use quesadilla::matador::interactions::InteractionResponse;
+use torero::{Reply, Result, Router};
 
-fn register_greeting(catalog: &mut CommandCatalog) {
-    let greeting = CommandDefinition::chat("hello", "Send a private greeting");
-    catalog.register(greeting, |_| async {
-        InteractionResponse::private_message("Hello from Quesadilla!")
-    });
+fn main() -> Result<()> {
+    let mut router = Router::new();
+    router.chat("hello", "Send a private greeting", |_| async {
+        Ok(Reply::private_message("Hello from Quesadilla!"))
+    })?;
+    assert_eq!(router.commands()[0].name(), "hello");
+    Ok(())
 }
-
-let mut catalog = CommandCatalog::default();
-register_greeting(&mut catalog);
-assert_eq!(catalog.definitions()[0].name(), "hello");
 ```
 
-Only the function belongs in the module. The final three lines exercise it in isolation. Run `cargo run --locked -- --commands` to inspect the new definition before starting the bot.
+In [the existing router](src/app/commands/mod.rs), insert only the `router.chat(...)` call before `register_help(&mut router)?;` so `/help` includes the new command. Run `cargo run --locked -- --commands` to inspect the JSON, then start without arguments to deploy it.
 
-For a command with options, start with [showcase](src/app/commands/showcase.rs) and [its routing tests](tests/interaction_router.rs). Extract values through `InteractionContext`. Component IDs match exactly first, then fall back to the prefix before `:`. That fallback is a local convention, not a Matador permission check.
+For options, see [showcase](src/app/commands/showcase.rs) and [its routing tests](tests/interaction_router.rs). Read values through [Torero's `Context`](https://docs.rs/torero/1.1.0/torero/runtime/struct.Context.html). Buttons, menus and forms match an exact ID before the prefix preceding `:`. This is a routing convention, not a permission check.
 
 ## Configuration
 
@@ -148,6 +154,6 @@ To verify a download, put the archive and its `.sha256` file in the same directo
 
 ## Project resources
 
-Read the [architecture guide](docs/architecture/README.md) and [Matador contract notes](docs/matador.md) before extending the client. See [Contributing](CONTRIBUTING.md), [Security](SECURITY.md) and the [Changelog](CHANGELOG.md).
+Read the [architecture guide](docs/architecture/README.md) and [Matador contract notes](docs/matador.md) before extending the bot. See [Contributing](CONTRIBUTING.md), [Security](SECURITY.md) and the [Changelog](CHANGELOG.md).
 
 The [MIT license](LICENSE) covers code and documentation. The [brand notice](assets/brand/NOTICE.md) covers the name and artwork separately.

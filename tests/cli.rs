@@ -1,6 +1,8 @@
 use std::process::{Command, Output};
 
 use quesadilla::app::commands;
+use wiremock::matchers::{header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn binary() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_quesadilla"));
@@ -31,7 +33,12 @@ fn offline_commands_match_the_registration_payload_without_credentials() {
     assert!(output.status.success());
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
-        serde_json::to_value(commands::definitions()).unwrap()
+        serde_json::to_value(
+            commands::router(Default::default(), Default::default())
+                .unwrap()
+                .commands()
+        )
+        .unwrap()
     );
 }
 
@@ -122,9 +129,44 @@ fn probe_refuses_custom_origins_before_sending_credentials() {
     assert!(!output_text(&output).contains("local-marker"));
 }
 
+#[tokio::test]
+async fn listen_connects_to_the_shard_without_registration_or_pruning() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/gateway"))
+        .and(query_param("shard", "1,4"))
+        .and(header("authorization", "Bot local-marker"))
+        .respond_with(ResponseTemplate::new(403).set_body_string("private-marker"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let origin = server.uri();
+    let output = tokio::task::spawn_blocking(move || {
+        binary()
+            .arg("--listen")
+            .env("MATADOR_URL", origin)
+            .env("MATADOR_TOKEN", "local-marker")
+            .env("MATADOR_GATEWAY_SHARD", "1,4")
+            .env("MATADOR_DELETE_SERVER_SCOPED_COMMANDS", "true")
+            .env("RUST_LOG", "trace")
+            .output()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output_text(&output).contains("403"));
+    assert!(!output_text(&output).contains("marker"));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
 #[test]
 fn invalid_arguments_never_start_the_bot_or_echo_values() {
-    for args in [vec!["marker"], vec!["--check", "marker"]] {
+    for args in [
+        vec!["marker"],
+        vec!["--check", "marker"],
+        vec!["--listen", "--check"],
+    ] {
         let output = binary().args(args).output().unwrap();
         assert_eq!(output.status.code(), Some(2));
         assert!(!output_text(&output).contains("marker"));

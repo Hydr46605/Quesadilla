@@ -1,7 +1,7 @@
-use crate::app::interaction_context::InteractionContext;
-use crate::matador::commands::{CommandDefinition, CommandOption};
-use crate::matador::components::{Button, Card, ComponentId, Form, FormField, Menu, MenuChoice};
-use crate::matador::interactions::InteractionResponse;
+use torero::Context;
+use torero::commands::{Command, CommandOption};
+use torero::components::{Button, Card, ComponentId, Form, FormField, Menu, MenuChoice};
+use torero::interactions::Reply;
 
 pub const NAME: &str = "showcase";
 pub const UPDATE_BUTTON: &str = "showcase:update";
@@ -10,20 +10,20 @@ pub const MENU: &str = "showcase:menu";
 pub const FORM: &str = "showcase-feedback";
 const TOPICS: [&str; 4] = ["matador", "components", "cards", "rust"];
 
-pub fn definition() -> CommandDefinition {
-    CommandDefinition::chat(NAME, "Show native Matador interaction components").with_option(
+pub fn definition() -> Command {
+    Command::chat(NAME, "Show native Matador interaction components").with_option(
         CommandOption::text("topic")
             .about("A topic to highlight")
             .suggested(),
     )
 }
 
-pub fn response(context: &InteractionContext) -> InteractionResponse {
+pub fn response(context: &Context) -> Reply {
     let topic = context
         .text_option("topic")
         .filter(|topic| TOPICS.contains(topic))
         .unwrap_or("native components");
-    InteractionResponse::public_message("Matador native component showcase.")
+    Reply::public_message("Matador native component showcase.")
         .without_previews()
         .with_card(showcase_card(topic))
         .with_button(action_button(UPDATE_BUTTON, "Update this card"))
@@ -32,8 +32,8 @@ pub fn response(context: &InteractionContext) -> InteractionResponse {
         .with_menu(showcase_menu())
 }
 
-pub fn update_response() -> InteractionResponse {
-    InteractionResponse::public_message("The showcase was updated in place.")
+pub fn update_response() -> Reply {
+    Reply::public_message("The showcase was updated in place.")
         .update()
         .with_card(
             Card::new()
@@ -45,31 +45,31 @@ pub fn update_response() -> InteractionResponse {
         )
 }
 
-pub fn form_response() -> InteractionResponse {
-    InteractionResponse::default().with_form(showcase_form())
+pub fn form_response() -> Reply {
+    Reply::default().with_form(showcase_form())
 }
 
-pub fn menu_response(context: &InteractionContext) -> InteractionResponse {
+pub fn menu_response(context: &Context) -> Reply {
     match context.values() {
         [selected] if matches!(selected.as_str(), "cards" | "buttons" | "forms") => {
-            InteractionResponse::private_message(format!("You picked: {selected}."))
+            Reply::private_message(format!("You picked: {selected}."))
         }
-        _ => InteractionResponse::private_message("Pick one of the listed components."),
+        _ => Reply::private_message("Pick one of the listed components."),
     }
 }
 
-pub fn feedback_response(context: &InteractionContext) -> InteractionResponse {
+pub fn feedback_response(context: &Context) -> Reply {
     let message = match context.text_option("impression") {
         Some(text) if !text.trim().is_empty() => {
             "Form received. This demo does not store your feedback."
         }
         _ => "The form contained no feedback.",
     };
-    InteractionResponse::private_message(message)
+    Reply::private_message(message)
 }
 
-pub fn suggestions() -> InteractionResponse {
-    InteractionResponse::suggestions(TOPICS)
+pub fn suggestions() -> Reply {
+    Reply::suggestions(TOPICS)
 }
 
 fn showcase_card(topic: &str) -> Card {

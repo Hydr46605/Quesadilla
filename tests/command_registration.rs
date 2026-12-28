@@ -1,13 +1,22 @@
 use quesadilla::app::command_registration::{CommandRegistration, register_commands};
-use quesadilla::error::{QuesadillaError, Result};
-use quesadilla::matador::client::MatadorClient;
-use quesadilla::matador::commands::CommandDefinition;
 use serde_json::json;
+use torero::Client;
+use torero::commands::Command;
+use torero::{Error, Result};
 use wiremock::matchers::{body_json, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 mod contract_fixtures;
 use contract_fixtures::{contract_client, json_error, json_response, server_id};
+
+#[tokio::test]
+async fn an_empty_router_can_neither_replace_nor_prune_commands() {
+    let server = MockServer::start().await;
+    let client = contract_client(&server);
+    let result = register_commands(&client, &[], &pruning_registration()).await;
+    assert!(matches!(result, Err(Error::EmptyCatalog)));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
 
 #[tokio::test]
 async fn global_registration_omits_the_server_query_and_does_not_prune_by_default() {
@@ -53,10 +62,7 @@ async fn pruning_fails_visibly_when_a_delete_fails() {
         .await
         .expect_err("delete failure stops registration");
 
-    assert!(matches!(
-        error,
-        QuesadillaError::MatadorApi { status: 500, .. }
-    ));
+    assert!(matches!(error, Error::MatadorApi { status: 500, .. }));
 }
 
 #[tokio::test]
@@ -149,15 +155,12 @@ fn pruning_registration() -> CommandRegistration {
     }
 }
 
-async fn register_ping_commands(
-    client: &MatadorClient,
-    registration: &CommandRegistration,
-) -> Result<()> {
+async fn register_ping_commands(client: &Client, registration: &CommandRegistration) -> Result<()> {
     register_commands(client, &command_definitions(), registration).await
 }
 
-fn command_definitions() -> Vec<quesadilla::matador::commands::CommandDefinition> {
-    vec![CommandDefinition::chat(
+fn command_definitions() -> Vec<Command> {
+    vec![Command::chat(
         "ping",
         "Check whether Quesadilla is answering",
     )]

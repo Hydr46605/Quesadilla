@@ -1,5 +1,4 @@
 use thiserror::Error;
-use tokio_tungstenite::tungstenite::Error as WebSocketError;
 
 pub type Result<T> = std::result::Result<T, QuesadillaError>;
 
@@ -9,75 +8,43 @@ pub enum QuesadillaError {
     MissingEnvironmentVariable { name: &'static str },
     #[error("invalid environment variable {name}: {reason}")]
     InvalidConfiguration { name: &'static str, reason: String },
-    #[error("invalid Matador id: ids must be base-10 unsigned 64-bit integers")]
-    InvalidMatadorId,
-    #[error("expected a decimal unsigned 64-bit Matador permission mask")]
-    InvalidPermissionMask,
-    #[error("invalid bot token: tokens must be printable ASCII without whitespace")]
-    InvalidBotToken,
-    #[error(
-        "invalid interaction token: expected a nonempty, non-dot path segment without controls"
-    )]
-    InvalidInteractionToken,
-    #[error("invalid component id: ids must not be empty or contain control characters")]
-    InvalidComponentId,
-    #[error("invalid component label: labels must not be empty or contain control characters")]
-    InvalidComponentLabel,
-    #[error("invalid card color: colours look like #fc2673")]
-    InvalidCardColor,
-    #[error("invalid link URL: only absolute http or https URLs without credentials are allowed")]
-    InvalidLinkUrl,
-    #[error("interaction response contains {count} {component}; Matador allows at most {limit}")]
-    InteractionComponentLimit {
-        component: &'static str,
-        count: usize,
-        limit: usize,
-    },
-    #[error("invalid card: cards need a title, text, picture, or fields")]
-    InvalidCard,
-    #[error("invalid card picture: pictures must not be empty or contain control characters")]
-    InvalidCardPicture,
-    #[error("invalid menu: menus need 1 to 25 choices")]
-    InvalidMenuChoices,
-    #[error("invalid form: forms need a title and at least one field")]
-    InvalidForm,
     #[error("failed to load .env: {reason}")]
     Dotenv { reason: &'static str },
     #[error("invalid Matador origin: {0}")]
     InvalidOrigin(&'static str),
-    #[error("Matador API {method} {route} failed with status {status} ({code}): {message}")]
-    MatadorApi {
+    #[error("Matador API {method} {route} failed with status {status}")]
+    Api {
         method: String,
         route: &'static str,
         status: u16,
-        code: String,
-        message: String,
     },
-    #[error("Matador response body exceeded {limit} bytes")]
-    ResponseBodyTooLarge { limit: usize },
-    #[error("HTTP transport failed: {0}")]
-    HttpTransport(#[from] reqwest::Error),
+    #[error(transparent)]
+    Matador(torero::Error),
     #[error("invalid JSON payload at line {line}, column {column}")]
     Json { line: usize, column: usize },
-    #[error("gateway handshake failed with HTTP status {status}")]
-    GatewayHandshake { status: u16 },
-    #[error("gateway closed before READY")]
-    GatewayClosedBeforeReady,
     #[error("connection check failed at {stage}")]
     ProbeFailed { stage: &'static str },
-    #[error("WebSocket transport failed: {0}")]
-    WebSocketTransport(&'static str),
-    #[error("gateway configuration is invalid: {0}")]
-    GatewayConfiguration(String),
-    #[error("gateway {operation} timed out after {timeout_ms} ms")]
-    GatewayTimeout {
-        operation: &'static str,
-        timeout_ms: u128,
-    },
-    #[error("gateway reconnection stopped after {attempts} consecutive failures")]
-    GatewayReconnectsExhausted { attempts: u32 },
     #[error("shutdown signal failed: {0}")]
     ShutdownSignal(#[from] std::io::Error),
+}
+
+impl From<torero::Error> for QuesadillaError {
+    fn from(error: torero::Error) -> Self {
+        // A GET failure can include server-provided text. Keep only the route template.
+        match error {
+            torero::Error::MatadorApi {
+                method,
+                route,
+                status,
+                ..
+            } => Self::Api {
+                method,
+                route,
+                status,
+            },
+            other => Self::Matador(other),
+        }
+    }
 }
 
 impl From<serde_json::Error> for QuesadillaError {
@@ -85,20 +52,6 @@ impl From<serde_json::Error> for QuesadillaError {
         Self::Json {
             line: error.line(),
             column: error.column(),
-        }
-    }
-}
-
-impl From<tokio_tungstenite::tungstenite::Error> for QuesadillaError {
-    fn from(error: tokio_tungstenite::tungstenite::Error) -> Self {
-        match error {
-            WebSocketError::Http(response) => Self::GatewayHandshake {
-                status: response.status().as_u16(),
-            },
-            WebSocketError::Io(_) => Self::WebSocketTransport("I/O error"),
-            WebSocketError::Tls(_) => Self::WebSocketTransport("TLS error"),
-            WebSocketError::Capacity(_) => Self::WebSocketTransport("size limit exceeded"),
-            _ => Self::WebSocketTransport("connection or protocol error"),
         }
     }
 }

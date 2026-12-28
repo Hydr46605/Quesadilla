@@ -1,13 +1,11 @@
-use quesadilla::error::QuesadillaError;
-use quesadilla::matador::commands::{
-    CommandDefinition, CommandOption, CommandOptionKind, PermissionMask,
-};
-use quesadilla::matador::components::{
+use serde_json::json;
+use torero::Error;
+use torero::commands::{Command, CommandOption, CommandOptionKind, PermissionMask};
+use torero::components::{
     Button, ButtonColor, Card, ComponentId, Form, FormField, Menu, MenuChoice,
 };
-use quesadilla::matador::interactions::InteractionResponse;
-use quesadilla::matador::messages::MessagePayload;
-use serde_json::json;
+use torero::interactions::Reply;
+use torero::messages::MessagePayload;
 
 #[test]
 fn action_colors_do_not_set_main() {
@@ -31,7 +29,7 @@ fn action_colors_do_not_set_main() {
 
 #[test]
 fn disabling_link_previews_is_explicit_in_answers_and_message_edits() {
-    let answer = InteractionResponse::public_message("example").without_previews();
+    let answer = Reply::public_message("example").without_previews();
     let edit = MessagePayload::default().without_previews();
     assert_eq!(
         serde_json::to_value(answer).unwrap(),
@@ -153,7 +151,7 @@ fn form_serializes_the_documented_shape() {
 #[test]
 // 26 lines: the response contract is one serialized object covering every native field placement together.
 fn interaction_response_serializes_native_fields_and_flags() {
-    let response = InteractionResponse::private_message("Done")
+    let response = Reply::private_message("Done")
         .update()
         .with_card(Card::new().title("Result"))
         .with_button(Button::action(component_id("again"), "Run again").expect("valid button"))
@@ -182,12 +180,11 @@ fn interaction_response_serializes_native_fields_and_flags() {
 #[test]
 fn suggestions_and_working_responses_use_their_wire_flags() {
     assert_eq!(
-        serde_json::to_value(InteractionResponse::suggestions(["pink", "blue"]))
-            .expect("suggestions serialize"),
+        serde_json::to_value(Reply::suggestions(["pink", "blue"])).expect("suggestions serialize"),
         json!({ "choices": ["pink", "blue"] })
     );
     assert_eq!(
-        serde_json::to_value(InteractionResponse::working()).expect("wait serializes"),
+        serde_json::to_value(Reply::working()).expect("wait serializes"),
         json!({ "wait": true })
     );
 }
@@ -201,17 +198,14 @@ fn invalid_colors_urls_ids_labels_and_empty_cards_are_rejected() {
     assert!(ComponentId::parse("bad\nid").is_err());
     assert!(Button::action(component_id("x"), "").is_err());
 
-    let response = InteractionResponse::default().with_card(Card::new());
-    assert!(matches!(
-        response.validate(),
-        Err(QuesadillaError::InvalidCard)
-    ));
+    let response = Reply::default().with_card(Card::new());
+    assert!(matches!(response.validate(), Err(Error::InvalidCard)));
 }
 
 #[test]
 fn menu_choice_count_uses_the_observed_matador_limit() {
     let empty = Menu::new(component_id("menu"), None, Vec::new());
-    assert!(matches!(empty, Err(QuesadillaError::InvalidMenuChoices)));
+    assert!(matches!(empty, Err(Error::InvalidMenuChoices)));
 
     let choices = (0..26)
         .map(|index| {
@@ -220,18 +214,18 @@ fn menu_choice_count_uses_the_observed_matador_limit() {
         })
         .collect();
     let too_many = Menu::new(component_id("menu"), None, choices);
-    assert!(matches!(too_many, Err(QuesadillaError::InvalidMenuChoices)));
+    assert!(matches!(too_many, Err(Error::InvalidMenuChoices)));
 }
 
 #[test]
 fn interaction_response_enforces_documented_component_count_limits() {
-    let mut response = InteractionResponse::default();
+    let mut response = Reply::default();
     for _ in 0..11 {
         response = response.with_card(Card::new().title("Card"));
     }
     assert!(matches!(
         response.validate(),
-        Err(QuesadillaError::InteractionComponentLimit {
+        Err(Error::InteractionComponentLimit {
             component: "cards",
             count: 11,
             limit: 10
@@ -242,7 +236,7 @@ fn interaction_response_enforces_documented_component_count_limits() {
 #[test]
 // 27 lines: option kinds, choices, required flags, and suggestion flags form one evidenced registration matrix.
 fn command_options_serialize_the_evidence_shape() {
-    let command = CommandDefinition::chat("poll", "Ask the channel a question")
+    let command = Command::chat("poll", "Ask the channel a question")
         .with_option(
             CommandOption::text("question")
                 .about("What to ask")
@@ -271,9 +265,9 @@ fn command_options_serialize_the_evidence_shape() {
 
 #[test]
 fn context_commands_and_permission_masks_use_their_wire_shapes() {
-    let message = CommandDefinition::message("inspect", "Inspect this message");
-    let person = CommandDefinition::person("profile", "Open this profile")
-        .needs(PermissionMask::from_bits(1));
+    let message = Command::message("inspect", "Inspect this message");
+    let person =
+        Command::person("profile", "Open this profile").needs(PermissionMask::from_bits(1));
 
     assert_eq!(
         serde_json::to_value(message).expect("message command serializes"),

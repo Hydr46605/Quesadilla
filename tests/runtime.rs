@@ -1,18 +1,20 @@
-use std::sync::Arc;
+use std::future::Future;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use quesadilla::app::bot::Bot;
+use quesadilla::app::bot::{Startup, run_until};
 use quesadilla::app::commands::{self, Announcers};
-use quesadilla::error::QuesadillaError;
-use quesadilla::matador::gateway::MatadorGateway;
-use quesadilla::matador::token::BotToken;
-use reqwest::Url;
+use quesadilla::config::{AppConfig, EnvironmentValues};
+use quesadilla::error::Result;
 use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, copy_bidirectional};
 use tokio::net::TcpListener;
+use tokio::net::TcpStream;
+use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tokio_tungstenite::accept_async;
 use tokio_tungstenite::tungstenite::Message;
+use torero::{BotToken, Error, Gateway, Router, Url};
 use wiremock::matchers::{body_json, body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -24,13 +26,13 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 #[tokio::test]
 async fn announcement_survives_reconnect_without_reregistering_or_crossing_servers() {
     let server = MockServer::start().await;
-    let catalog = commands::configured_catalog(
+    let router = commands::router(
         Default::default(),
         Announcers::parse("10:20,11:20").unwrap(),
-    );
-    mount_catalog(&server, json!(catalog.definitions())).await;
+    )
+    .unwrap();
+    mount_catalog(&server, json!(router.commands())).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let bot = local_bot(&server, &listener).with_commands(catalog);
     let scenario = async {
         let mut socket = ready_session(&listener).await;
         let open = announcement("1", "chat", "announce");
@@ -56,7 +58,8 @@ async fn announcement_survives_reconnect_without_reregistering_or_crossing_serve
         confirm_after_reconnect(&server, &listener).await;
         Ok(())
     };
-    timeout(Duration::from_secs(10), bot.run_until(scenario))
+    let run = run_local(&server, &listener, router, scenario);
+    timeout(Duration::from_secs(10), run)
         .await
         .unwrap()
         .unwrap();
@@ -159,16 +162,14 @@ async fn probe_does_not_reconnect_after_an_early_close() {
     let (result, ()) = timeout(TIMEOUT, async { tokio::join!(gateway.probe_ready(), peer) })
         .await
         .unwrap();
-    assert!(matches!(
-        result,
-        Err(QuesadillaError::GatewayClosedBeforeReady)
-    ));
+    assert!(matches!(result, Err(Error::GatewayClosedBeforeReady)));
 }
 
 #[tokio::test]
 async fn only_valid_commands_after_ready_reach_the_answer_endpoint() {
     let server = MockServer::start().await;
-    mount_catalog(&server, json!(commands::definitions())).await;
+    let router = commands::router(Default::default(), Default::default()).unwrap();
+    mount_catalog(&server, json!(router.commands())).await;
     let answer = Mock::given(method("POST"))
         .and(path("/api/v1/interactions/2/fixture"))
         .and(body_json(json!({"content":"Pong."})))
@@ -177,12 +178,16 @@ async fn only_valid_commands_after_ready_reach_the_answer_endpoint() {
         .mount_as_scoped(&server)
         .await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let bot = local_bot(&server, &listener);
     let shutdown = async {
         answer.wait_until_satisfied().await;
         Ok(())
     };
-    let run = async { tokio::join!(bot.run_until(shutdown), send_gateway_events(listener)) };
+    let run = async {
+        tokio::join!(
+            run_local(&server, &listener, router, shutdown),
+            send_gateway_events(&listener)
+        )
+    };
     let (result, ()) = timeout(TIMEOUT, run).await.expect("bot did not drain");
     result.expect("clean shutdown");
     assert_eq!(server.received_requests().await.unwrap().len(), 3);
@@ -204,27 +209,64 @@ async fn mount_catalog(server: &MockServer, definitions: Value) {
         .await;
 }
 
-fn local_bot(server: &MockServer, listener: &TcpListener) -> Bot {
-    Bot::new(
-        contract_client(server),
-        local_gateway(listener),
-        Default::default(),
-    )
+fn local_config(origin: &str) -> AppConfig {
+    AppConfig::parse(EnvironmentValues {
+        token: Some("fixture"),
+        base_url: Some(origin),
+        ..Default::default()
+    })
+    .unwrap()
 }
 
-fn local_gateway(listener: &TcpListener) -> MatadorGateway {
+// Torero uses one origin for both transports. Forward the upgrade to the
+// loopback peer and leave the REST requests to wiremock.
+async fn run_local(
+    server: &MockServer,
+    gateway: &TcpListener,
+    router: Router,
+    shutdown: impl Future<Output = Result<()>>,
+) -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = local_config(&format!("http://{}", listener.local_addr().unwrap()));
+    let bot = run_until(config, router, Startup::RegisterAndListen, shutdown);
+    tokio::pin!(bot);
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            result = &mut bot => return result,
+            accepted = listener.accept() => {
+                let mut stream = BufReader::new(accepted.unwrap().0);
+                let http = *server.address();
+                let ws = gateway.local_addr().unwrap();
+                connections.spawn(async move {
+                    let mut line = String::new();
+                    stream.read_line(&mut line).await.unwrap();
+                    let target = if line.starts_with("GET /api/v1/gateway ") {ws} else {http};
+                    let mut upstream = TcpStream::connect(target).await.unwrap();
+                    upstream.write_all(line.as_bytes()).await.unwrap();
+                    upstream.write_all(stream.buffer()).await.unwrap();
+                    let _closed = copy_bidirectional(&mut stream.into_inner(), &mut upstream).await;
+                });
+            }
+            Some(result) = connections.join_next() => result.unwrap(),
+        }
+    }
+}
+
+fn local_gateway(listener: &TcpListener) -> Gateway {
     let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
-    let token = Arc::new(BotToken::parse("fixture").unwrap());
-    MatadorGateway::new(url, token, None)
+    Gateway::with_origin(url, BotToken::parse("fixture").unwrap()).unwrap()
 }
 
-async fn send_gateway_events(listener: TcpListener) {
+async fn send_gateway_events(listener: &TcpListener) {
     let (stream, _) = listener.accept().await.unwrap();
     let mut socket = accept_async(stream).await.unwrap();
     for event in [
         r#"{"t":"INTERACTION","d":{"id":"1","token":"fixture","kind":"chat","name":"ping"}}"#,
         r#"{"t":"READY","d":{"servers":[{"id":"30"}]}}"#,
         r#"{"t":"INTERACTION","d":{"id":"bad"}}"#,
+        r#"{"t":"INTERACTION","d":{"id":"3","token":"fixture","kind":"person","name":"ping"}}"#,
+        r#"{"t":"INTERACTION","d":{"id":"4","token":"fixture","kind":"chat","name":"unknown"}}"#,
         r#"{"t":"INTERACTION","d":{"id":"2","token":"fixture","kind":"chat","name":"ping"}}"#,
     ] {
         socket.send(Message::text(event)).await.unwrap();
@@ -242,26 +284,50 @@ async fn gateway_denial_is_terminal_and_does_not_echo_the_handshake() {
         .mount(&server)
         .await;
     let url = Url::parse(&server.uri()).unwrap();
-    let token = Arc::new(BotToken::parse("fixture").unwrap());
-    let gateway = MatadorGateway::new(url, token, None);
+    let gateway = Gateway::with_origin(url, BotToken::parse("fixture").unwrap()).unwrap();
     let error = timeout(TIMEOUT, gateway.listen(|_| async {}))
         .await
         .unwrap()
         .unwrap_err();
-    assert!(matches!(
-        error,
-        QuesadillaError::GatewayHandshake { status: 403 }
-    ));
+    assert!(matches!(error, Error::GatewayHandshake { status: 403 }));
     assert!(!format!("{error} {error:?}").contains("private-marker"));
+}
+
+#[tokio::test]
+async fn registration_failure_stops_before_the_gateway_without_logging_server_text() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/bot"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "code":"private-marker", "message":"sensitive-marker"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let router = commands::router(Default::default(), Default::default()).unwrap();
+    let result = run_until(
+        local_config(&server.uri()),
+        router,
+        Startup::RegisterAndListen,
+        std::future::pending(),
+    );
+    let error = timeout(TIMEOUT, result).await.unwrap().unwrap_err();
+    assert!(error.to_string().contains("403"));
+    assert!(!format!("{error:?} {error}").contains("marker"));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 
 #[tokio::test]
 async fn cancellation_before_startup_prevents_command_replacement() {
     let server = MockServer::start().await;
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    local_bot(&server, &listener)
-        .run_until(async { Ok(()) })
-        .await
-        .unwrap();
+    let router = commands::router(Default::default(), Default::default()).unwrap();
+    run_until(
+        local_config(&server.uri()),
+        router,
+        Startup::RegisterAndListen,
+        async { Ok(()) },
+    )
+    .await
+    .unwrap();
     assert!(server.received_requests().await.unwrap().is_empty());
 }

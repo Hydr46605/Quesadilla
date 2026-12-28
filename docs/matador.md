@@ -6,7 +6,7 @@ Last reviewed: 2026-12-28. Matador may change behavior independently of this rep
 | --- | --- | --- |
 | Published bot documentation | Bot authentication, gateway, command replacement, native responses and time limits | Every shape of an incoming interaction |
 | Observations from a test application | `READY.servers`, command rows and component validation on the dates below | A stable guarantee across platform versions |
-| Quesadilla conventions | Component routing, announcement authorization, local timeouts and retry rules | A platform permission or a promise about delivery |
+| Torero and Quesadilla conventions | Component routing, announcement authorization, local timeouts and retry rules | A platform permission or a promise about delivery |
 
 The [verification guide](verification.md) separates the read-only probe from tests that write to a server.
 
@@ -72,7 +72,7 @@ GET,POST     /channels/{channel}/messages
 PATCH,DELETE /channels/{channel}/messages/{message}
 ```
 
-Quesadilla implements only the application-needed `POST`, `PATCH`, and `DELETE` operations. Message reads, edits history, reactions, threads, pins, and other channel administration routes remain intentionally outside the narrow client until a real feature needs them.
+Torero provides the channel operations. Quesadilla uses interaction replies for the built-in commands, including the public announcement. It does not issue a separate channel message after the publisher confirms.
 
 Message responses can include `content`, `cards`, `buttons`, and `menus`. `private` restricts visibility to the invoker. `update` changes the message that a component is attached to instead of creating a new message. `form` opens a form, and `choices` supplies suggestions for a `suggest` interaction. Matador documents `previews: false` for both channel messages and answers. This input is distinct from the `preview` marker on an automatically generated card.
 
@@ -106,7 +106,7 @@ The same probes confirmed that context-menu command kinds `message` and `person`
 
 ## Client conventions
 
-Interaction input payloads are less completely documented than response payloads. The unofficial Python client suggests that `options` may arrive either as an object mapping or as a list of named values, and that menu selections use a `values` array. Quesadilla therefore normalizes both option shapes at its boundary while treating that evidence as non-authoritative. Scalars are typed; nested objects or arrays inside option values are rejected rather than guessed.
+Interaction input payloads are less completely documented than response payloads. The unofficial Python client suggests that `options` may arrive either as an object mapping or as a list of named values, and that menu selections use a `values` array. Torero normalizes both option shapes. It rejects duplicate names and nested values. Its gateway skips interactions whose JSON `d` object exceeds 256 KiB. This is an SDK limit.
 
 The same unofficial client treats a handler registered as `vote` as applicable to component ids such as `vote:yes`. Quesadilla adopts that as a local routing convention, not as confirmed Matador platform semantics: exact component registrations win first, then the part before the first colon may match a prefix handler, and the remainder is exposed as the component argument.
 
@@ -122,7 +122,7 @@ On 2026-12-28, `PUT /api/v1/apps/{app}/commands?server={server}` created distinc
 
 During the version 0.5.0 smoke test, global registration succeeded without a `server` query, the explicit pruning opt-in removed three previously duplicated server-scoped rows, and an immediate second startup found zero remaining rows to prune. The same smoke reached `READY` with one visible server.
 
-## Other platform features outside this client
+## Other platform features outside this bot
 
 ### Webhook endpoints and signatures
 
@@ -164,11 +164,11 @@ Documented limits:
 - bot messages: 10 messages per 8 seconds in each channel
 - channel webhooks: 30 posts per minute
 
-Exceeding a limit returns HTTP 429 with code `slow_down`. Clients should wait and retry with a ceiling. Quesadilla applies that retry only to safe or idempotent requests; it does not blindly retry non-idempotent `POST` creation requests after a server response.
+Exceeding a limit returns HTTP 429 with code `slow_down`. Torero retries eligible idempotent requests at most three times. A `Retry-After` interval above 60 seconds returns the error instead of retrying early. Initial interaction answers are never retried.
 
 ## Library availability
 
-The public Matador documentation shows a Rust example using `matador::prelude::*`, but the `matador` crate visible on crates.io is version `0.0.0` and does not expose that documented bot library. Quesadilla therefore implements the narrow API surface it needs directly.
+Quesadilla uses [Torero 1.1.0](https://docs.rs/torero/1.1.0/torero/), an independent Rust SDK. See its [coverage notes](https://github.com/Hydr46605/Torero/blob/v1.1.0/docs/architecture/overview.md) for the distinction between documented bot operations and community observations.
 
 An unofficial Python package named `matador-chat` exists, but it is new, has very little public history, is not affiliated with Matador, and includes selfbot functionality. It is useful as evidence that the HTTP API is reachable, but it is not a suitable dependency or implementation base for Quesadilla.
 

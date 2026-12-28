@@ -11,7 +11,8 @@ If a bot token may have leaked, stop the bot and replace the token in the Matado
 ## Operating the bot
 
 - Start from a trusted working directory. Quesadilla reads `.env` there. Keep it readable only by the account running the bot. A custom `MATADOR_URL` receives bot credentials during normal operation.
-- Prefer a dedicated application with minimal portal permissions. Startup replaces the entire command list in the selected scope. Keep migration cleanup off except during an intentional global migration.
+- Prefer a dedicated application with minimal portal permissions. Startup without arguments replaces the entire command list in the selected scope. Keep migration cleanup off except during an intentional global migration.
+- Use `--listen` to skip registration and deletion. It still answers commands and can post approved announcements. Only `--probe` checks connectivity without dispatching interactions.
 - Give `MATADOR_ANNOUNCERS` only to trusted publishers. Removing access requires changing the configuration and restarting every affected process. The server list and `needs` do not grant publishing rights.
 - Drafts stay in process memory until consumed, replaced, cleared after expiry on a later authorized interaction, or dropped on shutdown. Matador handles form submissions, private previews and posted messages. The bot cannot control Matador's retention policy.
 - Verify archive checksums. A matching checksum detects a corrupt download; it is not a signature from an independent authority.

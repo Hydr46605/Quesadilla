@@ -1,18 +1,19 @@
 use std::ffi::OsString;
-use std::sync::Arc;
 
+use quesadilla::app::bot::Startup;
 use quesadilla::app::command_registration::CommandRegistration;
 use quesadilla::app::commands;
 use quesadilla::config::AppConfig;
 use quesadilla::error::{QuesadillaError, Result};
-use quesadilla::matador::client::MatadorClient;
-use quesadilla::matador::gateway::MatadorGateway;
+use torero::Client;
 
 pub const HELP: &str = "\
 Usage: quesadilla [OPTION]
 
 With no arguments, replace the configured Matador command list and run the bot.
 Set MATADOR_TOKEN in the environment or in .env in the working directory.
+
+  --listen        Answer interactions without replacing or deleting commands
 
 Online check (official Matador only):
   --probe         Check bot identity and READY without registering or answering
@@ -24,7 +25,7 @@ Offline options (choose one):
   -h, --help      Show this help";
 
 pub enum Action {
-    Run,
+    Run(Startup),
     Help,
     Version,
     Commands,
@@ -35,7 +36,7 @@ pub enum Action {
 impl Action {
     pub fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Self> {
         let Some(argument) = args.next() else {
-            return Some(Self::Run);
+            return Some(Self::Run(Startup::RegisterAndListen));
         };
         if args.next().is_some() {
             return None;
@@ -46,6 +47,7 @@ impl Action {
             "--commands" => Some(Self::Commands),
             "--check" => Some(Self::Check),
             "--probe" => Some(Self::Probe),
+            "--listen" => Some(Self::Run(Startup::ListenOnly)),
             _ => None,
         }
     }
@@ -57,8 +59,7 @@ pub async fn probe(config: AppConfig) -> Result<()> {
             "--probe requires https://matador.chat",
         ));
     }
-    let token = Arc::new(config.token);
-    let client = MatadorClient::new(config.base_url.clone(), Arc::clone(&token))?;
+    let client = Client::with_origin(config.base_url, config.token)?;
     client
         .probe_identity()
         .await
@@ -66,7 +67,10 @@ pub async fn probe(config: AppConfig) -> Result<()> {
             stage: "GET /api/v1/bot",
         })?;
     println!("Matador accepted the bot credentials.");
-    let gateway = MatadorGateway::new(config.base_url, token, config.gateway_shard);
+    let mut gateway = client.gateway();
+    if let Some(shard) = config.gateway_shard {
+        gateway = gateway.with_shard(shard);
+    }
     gateway.probe_ready().await?;
     println!("Received READY and disconnected. No commands or messages changed.");
     Ok(())
@@ -74,13 +78,14 @@ pub async fn probe(config: AppConfig) -> Result<()> {
 
 pub fn print_commands() -> Result<()> {
     let (mask, announcers) = AppConfig::load_command_settings()?;
-    let catalog = commands::configured_catalog(mask, announcers);
-    println!("{}", serde_json::to_string_pretty(catalog.definitions())?);
+    let router = commands::router(mask, announcers)?;
+    println!("{}", serde_json::to_string_pretty(router.commands())?);
     Ok(())
 }
 
 pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
     println!("Configuration valid locally. No network requests made.");
+    println!("Startup plan without arguments (--listen skips registration and deletion):");
     println!("/announce enabled: {}", announcers.enabled());
     match &config.command_registration {
         CommandRegistration::Server(_) => println!("Replace commands on one configured server"),

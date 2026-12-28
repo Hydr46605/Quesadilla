@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use quesadilla::error::QuesadillaError;
-use quesadilla::matador::client::MatadorClient;
-use quesadilla::matador::commands::CommandDefinition;
-use quesadilla::matador::ids::MatadorId;
-use quesadilla::matador::interactions::{InteractionResponse, InteractionToken};
-use quesadilla::matador::token::BotToken;
-use reqwest::Url;
 use serde_json::json;
+use torero::BotToken;
+use torero::Client;
+use torero::Error;
+use torero::Url;
+use torero::commands::Command;
+use torero::ids::MatadorId;
+use torero::interactions::{InteractionToken, Reply};
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -22,8 +22,8 @@ fn direct_client_construction_also_checks_the_origin() {
         "https://user@example.org",
         "https://example.org/?x",
     ] {
-        let client = MatadorClient::new(Url::parse(source).unwrap(), credential.clone());
-        assert!(matches!(client, Err(QuesadillaError::InvalidOrigin(_))));
+        let client = Client::with_origin(Url::parse(source).unwrap(), credential.clone());
+        assert!(matches!(client, Err(Error::InvalidOrigin(_))));
     }
 }
 
@@ -85,13 +85,17 @@ async fn replace_commands_sends_the_complete_list_to_one_explicit_server() {
     mount_replace_commands_expectation(&server).await;
     let application_id = matador_id("123");
     let server_id = server_id("456");
-    let commands = [CommandDefinition::chat(
+    let commands = [Command::chat(
         "ping",
         "Check whether Quesadilla is answering",
     )];
 
     contract_client(&server)
-        .replace_commands(&application_id, &commands, Some(&server_id))
+        .replace_commands(
+            &application_id,
+            &commands,
+            &torero::Scope::Server(server_id),
+        )
         .await
         .expect("commands replaced");
 }
@@ -177,10 +181,7 @@ async fn response_bodies_have_a_size_ceiling() {
 
     let error = bot_application_error(&server).await;
 
-    assert!(matches!(
-        error,
-        QuesadillaError::ResponseBodyTooLarge { .. }
-    ));
+    assert!(matches!(error, Error::ResponseBodyTooLarge { .. }));
 }
 
 async fn mount_replace_commands_expectation(server: &MockServer) {
@@ -233,20 +234,16 @@ async fn mount_get_response(
 }
 
 async fn answer_ping(
-    client: &MatadorClient,
+    client: &Client,
     interaction_id: &MatadorId,
     token: &InteractionToken,
-) -> std::result::Result<(), QuesadillaError> {
+) -> std::result::Result<(), Error> {
     client
-        .answer_interaction(
-            interaction_id,
-            token,
-            &InteractionResponse::public_message("Pong."),
-        )
+        .answer_interaction(interaction_id, token, &Reply::public_message("Pong."))
         .await
 }
 
-async fn bot_application_error(server: &MockServer) -> QuesadillaError {
+async fn bot_application_error(server: &MockServer) -> Error {
     contract_client(server)
         .fetch_bot_application()
         .await
@@ -260,8 +257,8 @@ struct MatadorApiErrorParts {
     route: &'static str,
 }
 
-fn into_matador_api_error(error: QuesadillaError) -> MatadorApiErrorParts {
-    let QuesadillaError::MatadorApi {
+fn into_matador_api_error(error: Error) -> MatadorApiErrorParts {
+    let Error::MatadorApi {
         status,
         code,
         message,

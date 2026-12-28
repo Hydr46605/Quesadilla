@@ -3,15 +3,12 @@
 mod cli;
 
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use cli::Action;
-use quesadilla::app::bot::Bot;
+use quesadilla::app::bot::{self, Startup};
 use quesadilla::app::commands;
 use quesadilla::config::AppConfig;
 use quesadilla::error::Result;
-use quesadilla::matador::client::MatadorClient;
-use quesadilla::matador::gateway::MatadorGateway;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::prelude::*;
@@ -41,28 +38,16 @@ async fn execute(action: Action) -> Result<()> {
             cli::check(&config, &announcers);
         }
         Action::Probe => cli::probe(AppConfig::load()?).await?,
-        Action::Run => return run().await,
+        Action::Run(startup) => return run(startup).await,
     }
     Ok(())
 }
 
-async fn run() -> Result<()> {
+async fn run(startup: Startup) -> Result<()> {
     let (config, announcers) = AppConfig::load_with_announcers()?;
     initialize_tracing();
-    let AppConfig {
-        token,
-        base_url,
-        command_registration,
-        gateway_shard,
-        showcase_needs,
-    } = config;
-    let token = Arc::new(token);
-    let client = MatadorClient::new(base_url.clone(), Arc::clone(&token))?;
-    let gateway = MatadorGateway::new(base_url, token, gateway_shard);
-    Bot::new(client, gateway, command_registration)
-        .with_commands(commands::configured_catalog(showcase_needs, announcers))
-        .run()
-        .await
+    let router = commands::router(config.showcase_needs, announcers)?;
+    bot::run_until(config, router, startup, bot::shutdown_signal()).await
 }
 
 fn initialize_tracing() {
@@ -71,6 +56,7 @@ fn initialize_tracing() {
     tracing_subscriber::registry()
         .with(filter_fn(|metadata| {
             metadata.target().starts_with("quesadilla::")
+                || metadata.target().starts_with("torero::")
         }))
         .with(filter)
         .with(tracing_subscriber::fmt::layer())
