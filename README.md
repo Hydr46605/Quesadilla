@@ -85,6 +85,7 @@ Tests are deterministic. HTTP boundary tests use local `wiremock` servers, WebSo
 `.github/workflows/validate.yml` runs on pushes to `main`, pull requests, manual dispatch, and a weekly schedule. It validates:
 
 - GitHub Actions workflow syntax with a pinned, checksum-verified `actionlint` binary;
+- GitHub Actions security audits with a pinned, checksum-verified `zizmor` binary;
 - formatting;
 - Clippy with warnings denied;
 - tests;

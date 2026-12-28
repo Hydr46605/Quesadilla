@@ -38,7 +38,7 @@ The project-local `.cargo/config.toml` keeps build artifacts in `target/` becaus
 
 ## GitHub automation
 
-Validation runs in `.github/workflows/validate.yml` on pushes to `main`, pull requests, manual dispatch, and a weekly schedule. It checks workflow syntax with actionlint, then runs formatting, Clippy with warnings denied, tests, build, and `cargo audit --deny warnings` with the committed lockfile.
+Validation runs in `.github/workflows/validate.yml` on pushes to `main`, pull requests, manual dispatch, and a weekly schedule. It checks workflow syntax with actionlint and workflow security with zizmor, then runs formatting, Clippy with warnings denied, tests, build, and `cargo audit --deny warnings` with the committed lockfile.
 
 Release tags use exactly `vMAJOR.MINOR.PATCH` and must match the package version in `Cargo.toml`; every release also needs a matching `CHANGELOG.md` entry. `.github/workflows/release.yml` validates the tagged source, builds Linux, Windows, and macOS binaries with SHA-256 checksums, and creates or updates the GitHub Release from the changelog notes.
 
