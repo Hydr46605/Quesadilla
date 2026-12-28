@@ -1,4 +1,4 @@
-[![Quesadilla. Open the animated wordmark.](docs/art/banner.png)](docs/art/animation.gif)
+![Quesadilla](assets/brand/banner.png)
 
 **[Run the bot](#run-the-bot) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification) · [Changelog](CHANGELOG.md)**
 
@@ -47,8 +47,6 @@ Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop w
 | `/help` | Lists unrestricted commands privately, using the same descriptions as registration. |
 | `/about` | Opens a private version card. Choose Chili, Lime or Blue corn to recolor it in place. |
 | `/showcase` | Suggests topics and sends a public card. Open the form, pick a menu entry or update the card. Form and menu replies are private. The bot does not store submissions. |
-
-The `/about` buttons change only the card. To change the app icon, use **Change icon** in the portal. The repository includes a [512 px icon](docs/art/icon.png), [banner](docs/art/banner.png) and [original artwork and animation](docs/art/README.md). Matador's published bot contract does not specify a bot-token operation for editing the global avatar, banner or decorations.
 
 ## Follow a ping
 

@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MATADOR_SHOWCASE_NEEDS` sets the decimal Matador permission mask for `/showcase` visibility. Zero remains the default.
 - Native `previews: false` for answers and channel messages, and typed red, green and blue action buttons.
 - A local end-to-end test covers registration, READY, malformed interaction recovery, a `/ping` answer and shutdown.
-- The English guide includes a tested command example and links to the project's original artwork, animation and PNG exports.
+- `cargo test` compiles and runs the command example in the English setup guide.
 
 ### Changed
 
