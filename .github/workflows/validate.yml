@@ -1,0 +1,80 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workflow-lint:
+    name: Lint GitHub Actions workflows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: actionlint
+
+      - name: Check workflow files
+        run: actionlint -no-color
+
+  validate:
+    name: Rust validation
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ubuntu-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ubuntu-cargo-
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-audit
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Lint Rust code
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build binary
+        run: cargo build --locked
+
+      - name: Audit dependencies
+        run: cargo audit --deny warnings

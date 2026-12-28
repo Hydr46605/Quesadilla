@@ -36,6 +36,12 @@ The project-local `.cargo/config.toml` keeps build artifacts in `target/` becaus
 - Component colon-prefix routing is a local convention: exact registrations win first, then `name` may fall back to the part before the first colon.
 - Do not implement broad REST surface area speculatively. Add endpoints in narrow vertical slices when application behavior needs them.
 
+## GitHub automation
+
+Validation runs in `.github/workflows/validate.yml` on pushes to `main`, pull requests, manual dispatch, and a weekly schedule. It checks workflow syntax with actionlint, then runs formatting, Clippy with warnings denied, tests, build, and `cargo audit --deny warnings` with the committed lockfile.
+
+Release tags use exactly `vMAJOR.MINOR.PATCH` and must match the package version in `Cargo.toml`; every release also needs a matching `CHANGELOG.md` entry. `.github/workflows/release.yml` validates the tagged source, builds Linux, Windows, and macOS binaries with SHA-256 checksums, and creates or updates the GitHub Release from the changelog notes.
+
 ## Storage readiness
 
 No database abstraction exists yet because no feature requires persistence. When the first persistent feature appears, use SQLx with committed migrations, SQLite for local development/tests, and PostgreSQL for shared or production deployments. Name repository modules after the feature rather than creating a generic storage manager. Keep database URLs and credentials outside source control and redact diagnostics.

@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An owned in-memory server installation set is repaired from `READY` and updated by supported lifecycle events without becoming an authorization oracle.
 - Typed zero-based `GatewayShard` configuration through `MATADOR_GATEWAY_SHARD=index,count`, with one process owning one gateway connection.
 - Opt-in server-scoped command-row pruning through `MATADOR_DELETE_SERVER_SCOPED_COMMANDS=true`, valid only in global registration mode and bounded to four concurrent idempotent deletes.
+- GitHub Actions validation covers workflow syntax, formatting, Clippy, tests, builds, and strict RustSec audits, with a weekly audit of the committed lockfile.
+- Tag-driven release automation validates version/changelog alignment and publishes Linux, Windows, and macOS binaries with SHA-256 checksums.
 
 ### Changed
 
