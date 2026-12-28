@@ -32,7 +32,6 @@ pub struct BotApplication {
     pub id: MatadorId,
 }
 
-// One narrow authenticated REST boundary; endpoint splitting would duplicate transport policy.
 impl MatadorClient {
     pub fn new(base_url: Url, token: Arc<BotToken>) -> Result<Self> {
         validate_origin(&base_url).map_err(QuesadillaError::InvalidOrigin)?;
@@ -54,6 +53,15 @@ impl MatadorClient {
         let request = RequestSpec::new(Method::GET, "/bot", "/bot");
         let body = self.send(request).await?;
         Ok(serde_json::from_slice(&body)?)
+    }
+
+    /// Validate the bot identity once without retrying or returning the application ID.
+    pub async fn probe_identity(&self) -> Result<()> {
+        let mut request = RequestSpec::new(Method::GET, "/bot", "/bot");
+        request.policy.rate_limit_retries = 0;
+        let body = self.send(request).await?;
+        serde_json::from_slice::<BotApplication>(&body)?;
+        Ok(())
     }
 
     /// Replace the entire command list in one scope. `None` writes the global list.

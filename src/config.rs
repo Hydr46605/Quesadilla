@@ -6,6 +6,7 @@ use std::io::{ErrorKind, Read};
 use reqwest::Url;
 
 use crate::app::command_registration::CommandRegistration;
+use crate::app::commands::Announcers;
 use crate::error::{QuesadillaError, Result};
 use crate::matador::commands::PermissionMask;
 use crate::matador::gateway_shard::GatewayShard;
@@ -19,6 +20,7 @@ const COMMAND_SERVER_VARIABLE: &str = "MATADOR_COMMAND_SERVER_ID";
 const PRUNE_COMMANDS_VARIABLE: &str = "MATADOR_DELETE_SERVER_SCOPED_COMMANDS";
 const SHARD_VARIABLE: &str = "MATADOR_GATEWAY_SHARD";
 const SHOWCASE_NEEDS_VARIABLE: &str = "MATADOR_SHOWCASE_NEEDS";
+const ANNOUNCERS_VARIABLE: &str = "MATADOR_ANNOUNCERS";
 const REMOVED_TEST_SERVER_VARIABLE: &str = "MATADOR_TEST_SERVER_ID";
 const DEFAULT_MATADOR_URL: &str = "https://matador.chat";
 const MAX_DOTENV_BYTES: u64 = 64 * 1024;
@@ -44,21 +46,38 @@ pub struct EnvironmentValues<'a> {
 }
 
 impl AppConfig {
-    /// The offline command preview needs only the registration mask, never a token.
+    /// Read command settings without requiring bot credentials.
+    pub fn load_command_settings() -> Result<(PermissionMask, Announcers)> {
+        let file = load_dotenv()?;
+        let mask = setting(SHOWCASE_NEEDS_VARIABLE, &file)?;
+        Ok((
+            parse_showcase_needs(mask.as_deref())?,
+            load_announcers(&file)?,
+        ))
+    }
+
     pub fn load_showcase_needs() -> Result<PermissionMask> {
         let value = setting(SHOWCASE_NEEDS_VARIABLE, &load_dotenv()?)?;
         parse_showcase_needs(value.as_deref())
     }
 
     pub fn load() -> Result<Self> {
+        Self::from_settings(&load_dotenv()?)
+    }
+
+    pub fn load_with_announcers() -> Result<(Self, Announcers)> {
         let file = load_dotenv()?;
-        let token = setting(TOKEN_VARIABLE, &file)?;
-        let base_url = setting(URL_VARIABLE, &file)?;
-        let command_server_id = setting(COMMAND_SERVER_VARIABLE, &file)?;
-        let delete_server_scoped_commands = setting(PRUNE_COMMANDS_VARIABLE, &file)?;
-        let gateway_shard = setting(SHARD_VARIABLE, &file)?;
-        let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, &file)?;
-        let test_server_id = setting(REMOVED_TEST_SERVER_VARIABLE, &file)?;
+        Ok((Self::from_settings(&file)?, load_announcers(&file)?))
+    }
+
+    fn from_settings(file: &HashMap<String, String>) -> Result<Self> {
+        let token = setting(TOKEN_VARIABLE, file)?;
+        let base_url = setting(URL_VARIABLE, file)?;
+        let command_server_id = setting(COMMAND_SERVER_VARIABLE, file)?;
+        let delete_server_scoped_commands = setting(PRUNE_COMMANDS_VARIABLE, file)?;
+        let gateway_shard = setting(SHARD_VARIABLE, file)?;
+        let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, file)?;
+        let test_server_id = setting(REMOVED_TEST_SERVER_VARIABLE, file)?;
         Self::parse(EnvironmentValues {
             token: token.as_deref(),
             base_url: base_url.as_deref(),
@@ -88,6 +107,12 @@ impl AppConfig {
             showcase_needs: parse_showcase_needs(input.showcase_needs)?,
         })
     }
+}
+
+fn load_announcers(file: &HashMap<String, String>) -> Result<Announcers> {
+    setting(ANNOUNCERS_VARIABLE, file)?
+        .as_deref()
+        .map_or_else(|| Ok(Announcers::default()), Announcers::parse)
 }
 
 fn parse_showcase_needs(value: Option<&str>) -> Result<PermissionMask> {

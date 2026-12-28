@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - Unreleased
+
+### Added
+
+- Optional `/announce` for server notices. A configured publisher drafts a card, reviews it privately and can post it once in the original channel. Set `MATADOR_ANNOUNCERS` to enable it.
+- `--probe` checks the bot identity and gateway `READY` on the official Matador service without replacing commands or answering interactions.
+- MIT terms for code and documentation, a separate brand notice, and contributor, security and live verification guides.
+
+### Changed
+
+- `--check` reports the registration scope without printing the server ID. Interaction workers no longer log interaction IDs.
+- Conflicting context IDs no longer resolve to the first value. Announcement handlers refuse missing or ambiguous identities.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added

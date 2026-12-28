@@ -90,22 +90,21 @@ struct ContextWire {
 impl From<ContextWire> for InteractionContextIds {
     fn from(wire: ContextWire) -> Self {
         Self {
-            channel_id: merge_id(wire.channel_id, wire.channel),
-            server_id: merge_id(wire.server_id, wire.server).map(ServerId::from_matador_id),
-            person_id: merge_id(wire.person_id, wire.person)
-                .or_else(|| merge_id(wire.user_id, wire.user)),
-            message_id: merge_id(wire.message_id, wire.message),
+            channel_id: consistent_id([wire.channel_id, wire.channel]),
+            server_id: consistent_id([wire.server_id, wire.server]).map(ServerId::from_matador_id),
+            person_id: consistent_id([wire.person_id, wire.person, wire.user_id, wire.user]),
+            message_id: consistent_id([wire.message_id, wire.message]),
         }
     }
 }
 
-fn merge_id(
-    direct: Option<serde_json::Value>,
-    nested: Option<serde_json::Value>,
-) -> Option<MatadorId> {
-    direct
-        .and_then(|value| id_from_context_value(&value))
-        .or_else(|| nested.and_then(|value| id_from_context_value(&value)))
+// Never authorize a privileged action by picking the first of conflicting identities.
+fn consistent_id<const N: usize>(sources: [Option<serde_json::Value>; N]) -> Option<MatadorId> {
+    let mut values = sources.iter().flatten().map(id_from_context_value);
+    let first = values.next()??;
+    values
+        .all(|id| id.as_ref() == Some(&first))
+        .then_some(first)
 }
 
 fn id_from_context_value(value: &serde_json::Value) -> Option<MatadorId> {

@@ -1,0 +1,35 @@
+# Verifying a Matador installation
+
+Run the [local checks](../README.md#verification) first. Use a dedicated bot and disposable servers for tests that register commands or post messages.
+
+## Read-only connection check
+
+```sh
+cargo run --locked -- --probe
+```
+
+With the official origin, expect `Matador accepted the bot credentials.` followed by `Received READY and disconnected.` The probe makes one authenticated `GET /api/v1/bot` and one WebSocket connection. It waits up to 15 seconds for `READY` after the handshake. It neither retries nor starts a command handler. The account may briefly appear online.
+
+If authentication fails, check the application and token in the portal. If the gateway fails, check connectivity, shard settings and whether another instance is running. Do not paste credentials or the raw response into a report. A successful probe does not prove that commands are installed or that a user can post a notice.
+
+## Tests that change server state
+
+Run only with the operator's approval. Use synthetic text and two test servers, A and B. Never point this procedure at a production application.
+
+1. Set `MATADOR_COMMAND_SERVER_ID` to A. Omit the deletion switch. Configure one publisher for A. Run `--commands` and `--check`. Confirm single-server registration before starting the bot.
+2. Start the bot. Check `/ping`, `/help`, `/about` and `/showcase` in A. Test card updates, the menu, suggestions and form submission. Check response visibility from a second account. Confirm B's command list did not change.
+3. Try `/announce` as a non-publisher, in a direct message and as the configured publisher. Only the last case should open the form. Confirm that a draft stays private, Discard posts nothing, and Post creates one public card in the original channel. Click again and check that no second card appears.
+4. Submit another draft, wait five minutes, then try to post. Expect a private refusal. Restart and verify that a pending preview can no longer post.
+5. Repeat with server B as the registration scope. Confirm the publisher from A has no rights in B. If testing a nonzero `MATADOR_SHOWCASE_NEEDS`, choose a known Matador mask and compare visibility for accounts with different permissions.
+6. In a controlled session, interrupt the connection and restore it. Check for a fresh `READY` without duplicate replies or command replacement. Leave the bot idle for at least ten minutes, try `/ping` again, and stop with Ctrl+C.
+
+Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
+
+## Coverage of this branch
+
+| Check | Evidence |
+| --- | --- |
+| Bot identity and `READY` | Read-only check against the official service on 2026-12-28. No commands replaced or messages sent. |
+| Registration, reconnect, server isolation and announcement answers | [Local HTTP and WebSocket tests](../tests/runtime.rs) |
+| Authorization, stale confirmations, double clicks and expiry | [Router tests](../tests/announcements.rs) |
+| Matador client rendering, live command permissions, posting and sustained operation | Require the approved installation tests above. Not verified by the probe. |

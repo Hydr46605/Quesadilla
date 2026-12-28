@@ -1,0 +1,21 @@
+# Security
+
+## Reporting a problem
+
+Use **Security > Report a vulnerability** on GitHub if available. Otherwise contact the repository maintainer privately through an existing trusted channel. If neither is available, request a private reporting channel without including details in the request. Do not post sensitive reports in issues, discussions or pull requests.
+
+Include the affected version, operating system, expected behavior and a minimal example with synthetic values. Remove credentials, interaction URLs, server and person IDs, raw events and local paths. Do not send `.env`, a memory dump or the contents of `.git`.
+
+If a bot token may have leaked, stop the bot and replace the token in the Matador developer portal. Update the local secret and run `--check` before reconnecting. Removing a token from a file does not revoke it.
+
+## Operating the bot
+
+- Start from a trusted working directory. Quesadilla reads `.env` there. Keep it readable only by the account running the bot. A custom `MATADOR_URL` receives bot credentials during normal operation.
+- Prefer a dedicated application with minimal portal permissions. Startup replaces the entire command list in the selected scope. Keep migration cleanup off except during an intentional global migration.
+- Give `MATADOR_ANNOUNCERS` only to trusted publishers. Removing access requires changing the configuration and restarting every affected process. The server list and `needs` do not grant publishing rights.
+- Drafts stay in process memory until consumed, replaced, cleared after expiry on a later authorized interaction, or dropped on shutdown. Matador handles form submissions, private previews and posted messages. The bot cannot control Matador's retention policy.
+- Verify archive checksums. A matching checksum detects a corrupt download; it is not a signature from an independent authority.
+
+## Before changing repository visibility
+
+Check author, committer and tagger emails across all refs, not just the current Git configuration. Use a verified GitHub `noreply` address for future commits if you want to keep a personal email private. Changing that setting does not rewrite old objects. Check workflow logs, release attachments and generated metadata separately. Publish only approved archives, never a working directory or local Git backup.

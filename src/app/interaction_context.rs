@@ -4,12 +4,10 @@ use crate::matador::events::{
 };
 use crate::matador::ids::MatadorId;
 
-// Cohesive read model: these accessors expose different views of the same immutable interaction.
 pub struct InteractionContext {
     interaction: InteractionEvent,
 }
 
-// 73 lines: the accessors expose one immutable interaction view; splitting them would duplicate ownership.
 impl InteractionContext {
     pub fn new(interaction: InteractionEvent) -> Self {
         Self { interaction }
@@ -29,6 +27,10 @@ impl InteractionContext {
 
     pub fn ids(&self) -> &InteractionContextIds {
         &self.interaction.context
+    }
+
+    pub(crate) fn interaction_id(&self) -> &MatadorId {
+        &self.interaction.id
     }
 
     pub fn text_option(&self, name: &str) -> Option<&str> {

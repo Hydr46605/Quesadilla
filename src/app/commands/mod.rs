@@ -1,6 +1,9 @@
 pub mod about;
+mod announce;
 pub mod ping;
 pub mod showcase;
+
+pub use announce::Announcers;
 
 use std::future::Future;
 
@@ -51,6 +54,13 @@ impl CommandCatalog {
 }
 
 pub fn catalog(showcase_needs: PermissionMask) -> CommandCatalog {
+    configured_catalog(showcase_needs, Announcers::default())
+}
+
+pub fn configured_catalog(
+    showcase_needs: PermissionMask,
+    announcers: Announcers,
+) -> CommandCatalog {
     let mut catalog = CommandCatalog::default();
     catalog.register(ping::definition(), |_| async { ping::response() });
     catalog.register(about::definition(), |_| async { about::response() });
@@ -64,6 +74,7 @@ pub fn catalog(showcase_needs: PermissionMask) -> CommandCatalog {
         .button(about::STYLE_BUTTON, |context| async move {
             about::change_style(&context)
         });
+    announce::register(&mut catalog, announcers);
     catalog.register_help();
     catalog
 }

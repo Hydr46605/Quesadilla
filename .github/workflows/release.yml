@@ -132,7 +132,7 @@ jobs:
 
           mkdir -p "$staging"
           cp "target/${target}/release/quesadilla" "${staging}/quesadilla"
-          cp .env.example "${staging}/.env.example"
+          cp .env.example LICENSE "$staging/"
           chmod +x "${staging}/quesadilla"
           tar -C release-artifacts -czf "release-artifacts/${package}.tar.gz" "$package"
           rm -rf "$staging"
@@ -156,6 +156,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $staging | Out-Null
           Copy-Item "target/$target/release/quesadilla.exe" "$staging/quesadilla.exe"
           Copy-Item ".env.example" "$staging/.env.example"
+          Copy-Item "LICENSE" "$staging/LICENSE"
           Compress-Archive -Path $staging -DestinationPath $archive
           Remove-Item -Recurse -Force $staging
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()

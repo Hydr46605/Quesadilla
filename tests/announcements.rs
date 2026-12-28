@@ -1,0 +1,195 @@
+use std::time::Duration;
+
+use quesadilla::app::commands::{Announcers, configured_catalog, interaction_router};
+use quesadilla::app::interaction_router::InteractionRouter;
+use quesadilla::matador::events::{GatewayEvent, parse_gateway_event};
+use serde_json::{Value, json};
+
+fn router() -> InteractionRouter {
+    let publishers = Announcers::parse("10:20,11:20").unwrap();
+    configured_catalog(Default::default(), publishers).into_router()
+}
+
+fn event(id: &str, kind: &str, name: &str) -> Value {
+    json!({
+        "id": id, "kind": kind, "name": name, "token": "fixture",
+        "server_id":"10", "person_id":"20", "channel_id":"30"
+    })
+}
+
+async fn route(router: &InteractionRouter, payload: Value) -> Value {
+    let frame = json!({"t":"INTERACTION","d":payload});
+    let GatewayEvent::Interaction(interaction) = parse_gateway_event(&frame.to_string()).unwrap()
+    else {
+        panic!("expected an interaction")
+    };
+    let reply = router.route(&interaction).await;
+    reply.validate().unwrap();
+    serde_json::to_value(reply).unwrap()
+}
+
+async fn draft(router: &InteractionRouter) -> Value {
+    let editor = route(router, event("100", "chat", "announce")).await;
+    let form = &editor["form"];
+    assert_eq!(form["fields"][0]["id"], "title");
+    assert_eq!(form["fields"][1]["id"], "body");
+    let mut submission = event("101", "form", form["id"].as_str().unwrap());
+    submission["options"] = json!({"title":"Library hours","body":"Open until 8 pm."});
+    submission
+}
+
+async fn preview(router: &InteractionRouter) -> Value {
+    let reply = route(router, draft(router).await).await;
+    assert_eq!(reply["private"], true);
+    assert_eq!(reply["previews"], false);
+    assert_eq!(reply["cards"][0]["title"], "Library hours");
+    assert_eq!(reply["cards"][0]["text"], "Open until 8 pm.");
+    reply
+}
+
+fn click(preview: &Value, index: usize) -> Value {
+    event(
+        "102",
+        "button",
+        preview["buttons"][index]["id"].as_str().unwrap(),
+    )
+}
+
+fn assert_denied(reply: &Value) {
+    assert_eq!(reply["private"], true);
+    for field in ["cards", "form", "buttons", "update"] {
+        assert!(reply.get(field).is_none());
+    }
+    assert!(!reply.to_string().contains("Library hours"));
+}
+
+#[test]
+fn malformed_or_oversized_publisher_lists_fail_closed() {
+    for bad in [
+        "",
+        "12",
+        "1:",
+        ":2",
+        " 1:2",
+        "1:2,",
+        "1:2:3",
+        "1:2,1:3",
+        "1:18446744073709551616",
+    ] {
+        assert!(Announcers::parse(bad).is_err());
+    }
+    let large = (1..=129)
+        .map(|n| format!("{n}:2"))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert!(Announcers::parse(&large).is_err());
+}
+
+#[tokio::test]
+async fn disabled_unauthorized_and_ambiguous_commands_never_open_a_form() {
+    let command = event("100", "chat", "announce");
+    assert_denied(&route(&interaction_router(), command.clone()).await);
+    let router = router();
+    for (field, value) in [
+        ("person_id", json!("21")),
+        ("user", json!({"id":"21"})),
+        ("user_id", json!(false)),
+        ("person_id", Value::Null),
+        ("server_id", Value::Null),
+        ("channel_id", Value::Null),
+        ("server", json!("11")),
+        ("channel", json!("31")),
+        ("kind", json!("person")),
+        ("kind", json!("message")),
+    ] {
+        let mut changed = command.clone();
+        changed[field] = value;
+        assert_denied(&route(&router, changed).await);
+    }
+}
+
+#[tokio::test]
+async fn a_draft_is_bound_to_the_author_server_channel_and_current_step() {
+    let router = router();
+    let submission = draft(&router).await;
+    for (field, value) in [
+        ("person_id", "21"),
+        ("server_id", "11"),
+        ("channel_id", "31"),
+        ("name", "announce-draft:99"),
+    ] {
+        let mut other = submission.clone();
+        other[field] = json!(value);
+        assert_denied(&route(&router, other).await);
+    }
+    let card = route(&router, submission.clone()).await;
+    assert_denied(&route(&router, submission).await);
+    for (field, value) in [
+        ("person_id", "21"),
+        ("server_id", "11"),
+        ("channel_id", "31"),
+        ("name", "announce-post:100"),
+    ] {
+        let mut other = click(&card, 0);
+        other[field] = json!(value);
+        assert_denied(&route(&router, other).await);
+    }
+    assert_eq!(
+        route(&router, click(&card, 0)).await["cards"],
+        card["cards"]
+    );
+}
+
+#[tokio::test]
+async fn two_clicks_return_exactly_one_public_copy_of_the_preview() {
+    let router = router();
+    let card = preview(&router).await;
+    let mut second = click(&card, 0);
+    second["id"] = json!("103");
+    let (a, b) = tokio::join!(route(&router, click(&card, 0)), route(&router, second));
+    let (posted, denied) = if a["private"] == true { (b, a) } else { (a, b) };
+    assert_eq!(
+        posted,
+        json!({"content":"Announcement","cards":card["cards"],"previews":false})
+    );
+    assert_denied(&denied);
+}
+
+#[tokio::test(start_paused = true)]
+async fn expired_replaced_and_discarded_drafts_cannot_be_posted() {
+    let router = router();
+    let submission = draft(&router).await;
+    tokio::time::advance(Duration::from_secs(300)).await;
+    assert_denied(&route(&router, submission).await);
+    let expired = preview(&router).await;
+    tokio::time::advance(Duration::from_secs(300)).await;
+    assert_denied(&route(&router, click(&expired, 0)).await);
+    let replaced = preview(&router).await;
+    route(&router, event("120", "chat", "announce")).await;
+    assert_denied(&route(&router, click(&replaced, 0)).await);
+    let discarded = preview(&router).await;
+    let cancel = route(&router, click(&discarded, 1)).await;
+    assert_eq!(cancel["private"], true);
+    assert_eq!(cancel["update"], true);
+    assert_denied(&route(&router, click(&discarded, 0)).await);
+}
+
+#[tokio::test]
+async fn rejects_blank_oversized_or_notifying_text_without_echoing_it() {
+    let router = router();
+    for options in [
+        json!({"title":" ","body":"Hello"}),
+        json!({"title":"Notice","body":true}),
+        json!({"title":"a\nb","body":"Hello"}),
+        json!({"title":"a".repeat(81),"body":"Hello"}),
+        json!({"title":"Notice","body":"b".repeat(1001)}),
+        json!({"title":"<@21>","body":"Hello"}),
+        json!({"title":"Notice","body":"<@&42>"}),
+    ] {
+        let mut form = draft(&router).await;
+        form["options"] = options;
+        let reply = route(&router, form).await;
+        assert_denied(&reply);
+        assert!(!reply.to_string().contains("<@"));
+    }
+}

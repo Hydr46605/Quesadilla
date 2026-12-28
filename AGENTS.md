@@ -1,4 +1,4 @@
-# Quesadilla agent notes
+# Quesadilla engineering conventions
 
 ## Verification
 
@@ -6,13 +6,13 @@ Run these commands before delivering changes:
 
 ```text
 cargo fmt --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test
-cargo build
-cargo audit
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --locked
+cargo build --locked
+cargo audit --deny warnings
 ```
 
-The project-local `.cargo/config.toml` keeps build artifacts in `target/` because the machine-level Cargo configuration points to a drive that is not always available.
+Tests run against local fixtures. Keep live checks separate: `--probe` reads the bot identity and waits for `READY`. Normal startup replaces commands. See [Matador verification](docs/verification.md).
 
 ## Secrets
 
@@ -35,6 +35,7 @@ The project-local `.cargo/config.toml` keeps build artifacts in `target/` becaus
 - Do not model Discord Components V2 containers, separators, media galleries, or CV2 flags unless Matador documents or emits them; current evidence shows those fields are ignored by Matador's message API.
 - Component colon-prefix routing is a local convention: exact registrations win first, then `name` may fall back to the part before the first colon.
 - Do not implement broad REST surface area speculatively. Add endpoints in narrow vertical slices when application behavior needs them.
+- Check the server, person and channel on every announcement interaction. Neither `needs` nor a component ID proves who may publish.
 
 ## GitHub automation
 

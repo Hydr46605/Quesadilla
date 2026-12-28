@@ -1,10 +1,14 @@
 ![Quesadilla](assets/brand/banner.png)
 
-**[Run the bot](#run-the-bot) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification) · [Changelog](CHANGELOG.md)**
+[![AI-assisted development](docs/ai-assisted.svg)](CONTRIBUTING.md#ai-assisted-development)
 
-Quesadilla is a standalone [Matador](https://matador.chat) bot written in Rust 2024. Follow `/ping` from a WebSocket event to a JSON answer, then try cards, buttons, menus and forms with `/showcase`.
+Quesadilla is a [Matador](https://matador.chat) bot written in Rust 2024. Draft a channel announcement, check the card privately and post it with one click. If you're building your own bot, follow `/ping` from a gateway event to its HTTP answer or add a command of your own.
 
-The repository includes its own **unofficial, bot-only client** for the [Matador API](https://matador.chat/developers/docs). It needs no database, inbound port or user account credentials.
+**[Run the bot](#run-the-bot) · [Post a notice](#post-a-notice) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification)**
+
+The repository includes an **unofficial, bot-only client** for the [Matador API](https://matador.chat/developers/docs). No database, inbound port or personal account credentials are required.
+
+This branch includes unreleased 1.1.0 features. Build from source for `/announce` and `--probe`. The [1.0.0 guide](https://github.com/Hydr46605/Quesadilla/blob/v1.0.0/README.md) matches the existing archives.
 
 ## Run the bot
 
@@ -13,7 +17,7 @@ The repository includes its own **unofficial, bot-only client** for the [Matador
 
 ### Choose a build
 
-**Standalone:** Download the archive for your system from [Releases](https://github.com/Hydr46605/Quesadilla/releases) when available. Verify the matching `.sha256` file, then extract the archive and open a terminal in the extracted directory. The archive includes `.env.example`. Rust is not required.
+**Standalone:** Download the archive for your system from [Releases](https://github.com/Hydr46605/Quesadilla/releases). Verify the matching `.sha256` file, extract the archive and open a terminal in the extracted directory. The archive includes `.env.example`. Rust is not required.
 
 **From source:** Use a recent stable Rust toolchain, clone this repository and run these commands from its root. Neither command needs a token.
 
@@ -27,7 +31,7 @@ cargo run --locked -- --commands
 1. Create an application in the [developer portal](https://matador.chat/developers). Open **Bot** to issue a token. Use the app's invite link to add it to your test server.
 2. If you have no `.env` yet, copy [`.env.example`](.env.example) to `.env` in the directory where you will run Quesadilla. Keep this file private.
 3. Set `MATADOR_TOKEN` in `.env` or the process environment. Set the development server ID before starting. The built-in commands use interactions and do not require access to everyone's message content.
-4. Check the plan, then run the bot using the same working directory.
+4. Check the plan. On 1.1.0, optionally run `--probe` to test authentication and gateway access before starting the bot. Use the same working directory throughout.
 
 | Build | Check locally | Start |
 | --- | --- | --- |
@@ -37,7 +41,9 @@ cargo run --locked -- --commands
 
 Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop with Ctrl+C. On Unix, SIGTERM also starts a graceful shutdown.
 
-`--check` validates local settings, not credentials or installation. `--commands` prints the JSON registration payload, including configured permission masks. `--version` and `--help` work without configuration. None of these flags sends a request.
+`--check` validates local settings, not credentials or installation. `--commands` prints the registration JSON without publisher IDs. `--version` and `--help` work without configuration. These four flags stay offline.
+
+`cargo run --locked -- --probe` contacts only `https://matador.chat`. It reads the bot identity, connects until `READY` and disconnects. The bot may appear online briefly. It does not register commands or send messages. See [what the probe verifies](docs/verification.md).
 
 ### Try the commands
 
@@ -47,6 +53,16 @@ Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop w
 | `/help` | Lists unrestricted commands privately, using the same descriptions as registration. |
 | `/about` | Opens a private version card. Choose Chili, Lime or Blue corn to recolor it in place. |
 | `/showcase` | Suggests topics and sends a public card. Open the form, pick a menu entry or update the card. Form and menu replies are private. The bot does not store submissions. |
+| `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
+
+## Post a notice
+
+1. Set `MATADOR_ANNOUNCERS=123:456` in `.env`, replacing `123` with your server ID and `456` with the publisher's person ID. For another server, append a comma and another pair. The bot accepts one publisher per server.
+2. Run `--check`, then restart the bot. The command follows the configured registration scope. Other people may see it, but only the specified publisher can use it.
+3. In the destination channel, run `/announce`. Enter a title such as `Library hours` and a message such as `The library stays open until 8 pm on Thursday.` Use up to 80 characters for the title and 1,000 for the message. Leave out `@` to avoid notifications.
+4. Check the private preview. Choose **Post to this channel** or **Discard**. Each step expires after five minutes. Starting another draft in the same server replaces the previous one.
+
+Drafts live in memory. A restart clears them. Confirmation consumes a draft before the network request, so if the answer fails, check the channel before starting again. The bot never retries publication automatically.
 
 ## Follow a ping
 
@@ -69,7 +85,7 @@ Matador allows five seconds. Quesadilla budgets 4.5 seconds locally, including q
 
 ## Add a command
 
-In [the command catalog](src/app/commands/mod.rs), call `register_greeting(&mut catalog);` before `catalog.register_help();`. Add this function in the same module, reusing its imports. `cargo test` also compiles this example from the README.
+In `configured_catalog` in [the command catalog](src/app/commands/mod.rs), call `register_greeting(&mut catalog);` before `catalog.register_help();`. Add this function in the same module, reusing its imports. `cargo test` also compiles this example from the README.
 
 ```rust
 use quesadilla::app::commands::CommandCatalog;
@@ -102,6 +118,7 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `MATADOR_URL` | Defaults to `https://matador.chat`. Use a trusted HTTPS origin without a path, query, fragment or credentials. HTTP is for loopback tests only. |
 | `MATADOR_COMMAND_SERVER_ID` | Decimal server ID for development. Omit for global registration. Replaces `MATADOR_TEST_SERVER_ID`. |
 | `MATADOR_SHOWCASE_NEEDS` | Decimal Matador permission mask for `/showcase`. Zero adds no requirement. Use Matador values, not bit assignments from another platform. |
+| `MATADOR_ANNOUNCERS` | Up to 128 comma-separated `server_id:person_id` pairs. No spaces or duplicate servers. Omit to disable `/announce`. |
 | `MATADOR_GATEWAY_SHARD` | Zero-based `index,count`, e.g. `0,4`. Run one process per shard. Direct messages go to shard zero. |
 | `MATADOR_DELETE_SERVER_SCOPED_COMMANDS` | Defaults to `false`. Setting `true` in global mode **deletes all server-scoped command rows** after registration. Turn it off after migration. |
 
@@ -121,4 +138,8 @@ cargo audit --deny warnings
 
 [Validation](.github/workflows/validate.yml) also checks workflows with actionlint and zizmor. The [release workflow](.github/workflows/release.yml) builds Windows x64, Linux x64 and macOS arm64 archives when a `vMAJOR.MINOR.PATCH` tag matches both the manifest and changelog. Check downloads with `sha256sum -c <archive>.sha256` or compare `Get-FileHash -Algorithm SHA256 <archive>` with the published checksum.
 
-See [Matador API notes](docs/research/matador-api.md) for the evidence behind the client and [design records](docs/superpowers/specs/) for earlier decisions. Never share tokens, `.env` files, raw gateway events or interaction URLs in an issue.
+## Project resources
+
+Read the [architecture guide](docs/architecture/README.md) and [Matador contract notes](docs/matador.md) before extending the client. See [Contributing](CONTRIBUTING.md), [Security](SECURITY.md) and the [Changelog](CHANGELOG.md).
+
+The [MIT license](LICENSE) covers code and documentation. The [brand notice](assets/brand/NOTICE.md) covers the name and artwork separately.

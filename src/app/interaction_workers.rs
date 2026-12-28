@@ -151,15 +151,11 @@ async fn process_job_isolated(
     client: &MatadorClient,
     router: &InteractionRouter,
 ) {
-    let interaction_id = job.interaction.id.clone();
     let outcome = std::panic::AssertUnwindSafe(process_interaction_job(job, client, router))
         .catch_unwind()
         .await;
     if outcome.is_err() {
-        tracing::error!(
-            interaction_id = %interaction_id,
-            "interaction job panicked; worker continues with the next interaction"
-        );
+        tracing::error!("interaction job panicked; worker continues with the next interaction");
     }
 }
 
@@ -170,10 +166,7 @@ async fn process_interaction_job(
 ) {
     let interaction = job.interaction;
     let Some(budget) = interaction_budget(job.arrived_at, Instant::now()) else {
-        log_expired(
-            &interaction,
-            "interaction expired before its handler could start",
-        );
+        tracing::warn!("interaction expired before its handler could start");
         return;
     };
     let Some(response) = route_within_budget(&interaction, router, &budget).await else {
@@ -191,7 +184,7 @@ async fn route_within_budget(
     match tokio::time::timeout_at(budget.handler_deadline, routing).await {
         Ok(response) if Instant::now() < budget.handler_deadline => Some(response),
         Ok(_) | Err(_) => {
-            log_expired(interaction, "interaction handler exceeded its deadline");
+            tracing::warn!("interaction handler exceeded its deadline");
             None
         }
     }
@@ -209,10 +202,9 @@ async fn answer_within_budget(
         Ok(Ok(())) => {}
         Ok(Err(error)) => tracing::warn!(
             error = %error,
-            interaction_id = %interaction.id,
             "could not answer the interaction"
         ),
-        Err(_) => log_expired(interaction, "interaction answer exceeded its deadline"),
+        Err(_) => tracing::warn!("interaction answer exceeded its deadline"),
     }
 }
 
@@ -225,10 +217,6 @@ fn interaction_budget(arrived_at: Instant, now: Instant) -> Option<InteractionBu
         handler_deadline,
         answer_deadline: arrived_at + TOTAL_INTERACTION_BUDGET,
     })
-}
-
-fn log_expired(interaction: &InteractionEvent, message: &'static str) {
-    tracing::warn!(interaction_id = %interaction.id, message);
 }
 
 #[cfg(test)]

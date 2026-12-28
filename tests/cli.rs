@@ -52,6 +52,34 @@ fn preview_applies_the_operator_mask_without_a_token() {
 }
 
 #[test]
+fn announcement_registration_is_opt_in_without_leaking_ids() {
+    let default = binary().arg("--commands").output().unwrap();
+    assert!(default.status.success());
+    assert!(!output_text(&default).contains("\"announce\""));
+    for flag in ["--commands", "--check"] {
+        let output = binary()
+            .arg(flag)
+            .env("MATADOR_TOKEN", "local-marker")
+            .env("MATADOR_ANNOUNCERS", "123456:987654")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let text = output_text(&output);
+        assert!(text.contains("announce"));
+        assert!(!text.contains("123456") && !text.contains("987654"));
+        let invalid = binary()
+            .arg(flag)
+            .env("MATADOR_TOKEN", "local-marker")
+            .env("MATADOR_ANNOUNCERS", "private-marker")
+            .output()
+            .unwrap();
+        assert!(!invalid.status.success());
+        assert!(output_text(&invalid).contains("MATADOR_ANNOUNCERS"));
+        assert!(!output_text(&invalid).contains("private-marker"));
+    }
+}
+
+#[test]
 fn help_and_version_do_not_require_configuration() {
     for (flag, expected) in [("-h", "--check"), ("--version", env!("CARGO_PKG_VERSION"))] {
         let output = binary().arg(flag).output().unwrap();
@@ -78,6 +106,19 @@ fn check_describes_destructive_startup_without_connecting() {
         .unwrap();
     assert!(output.status.success());
     assert!(output_text(&output).contains("WARNING"));
+    assert!(!output_text(&output).contains("local-marker"));
+}
+
+#[test]
+fn probe_refuses_custom_origins_before_sending_credentials() {
+    let output = binary()
+        .arg("--probe")
+        .env("MATADOR_URL", "http://127.0.0.1:1")
+        .env("MATADOR_TOKEN", "local-marker")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output_text(&output).contains("--probe requires https://matador.chat"));
     assert!(!output_text(&output).contains("local-marker"));
 }
 

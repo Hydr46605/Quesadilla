@@ -1,15 +1,21 @@
 use std::ffi::OsString;
+use std::sync::Arc;
 
 use quesadilla::app::command_registration::CommandRegistration;
 use quesadilla::app::commands;
 use quesadilla::config::AppConfig;
-use quesadilla::error::Result;
+use quesadilla::error::{QuesadillaError, Result};
+use quesadilla::matador::client::MatadorClient;
+use quesadilla::matador::gateway::MatadorGateway;
 
 pub const HELP: &str = "\
 Usage: quesadilla [OPTION]
 
 With no arguments, replace the configured Matador command list and run the bot.
 Set MATADOR_TOKEN in the environment or in .env in the working directory.
+
+Online check (official Matador only):
+  --probe         Check bot identity and READY without registering or answering
 
 Offline options (choose one):
   --check         Validate configuration and show the registration plan
@@ -23,6 +29,7 @@ pub enum Action {
     Version,
     Commands,
     Check,
+    Probe,
 }
 
 impl Action {
@@ -38,21 +45,45 @@ impl Action {
             "--version" | "-V" => Some(Self::Version),
             "--commands" => Some(Self::Commands),
             "--check" => Some(Self::Check),
+            "--probe" => Some(Self::Probe),
             _ => None,
         }
     }
 }
 
+pub async fn probe(config: AppConfig) -> Result<()> {
+    if config.base_url.as_str() != "https://matador.chat/" {
+        return Err(QuesadillaError::InvalidOrigin(
+            "--probe requires https://matador.chat",
+        ));
+    }
+    let token = Arc::new(config.token);
+    let client = MatadorClient::new(config.base_url.clone(), Arc::clone(&token))?;
+    client
+        .probe_identity()
+        .await
+        .map_err(|_| QuesadillaError::ProbeFailed {
+            stage: "GET /api/v1/bot",
+        })?;
+    println!("Matador accepted the bot credentials.");
+    let gateway = MatadorGateway::new(config.base_url, token, config.gateway_shard);
+    gateway.probe_ready().await?;
+    println!("Received READY and disconnected. No commands or messages changed.");
+    Ok(())
+}
+
 pub fn print_commands() -> Result<()> {
-    let catalog = commands::catalog(AppConfig::load_showcase_needs()?);
+    let (mask, announcers) = AppConfig::load_command_settings()?;
+    let catalog = commands::configured_catalog(mask, announcers);
     println!("{}", serde_json::to_string_pretty(catalog.definitions())?);
     Ok(())
 }
 
-pub fn check(config: &AppConfig) {
+pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
     println!("Configuration valid locally. No network requests made.");
+    println!("/announce enabled: {}", announcers.enabled());
     match &config.command_registration {
-        CommandRegistration::Server(id) => println!("Replace commands on server {id}"),
+        CommandRegistration::Server(_) => println!("Replace commands on one configured server"),
         CommandRegistration::Global {
             prune_server_scoped_commands,
         } => {

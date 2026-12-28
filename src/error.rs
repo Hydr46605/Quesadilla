@@ -61,6 +61,10 @@ pub enum QuesadillaError {
     Json { line: usize, column: usize },
     #[error("gateway handshake failed with HTTP status {status}")]
     GatewayHandshake { status: u16 },
+    #[error("gateway closed before READY")]
+    GatewayClosedBeforeReady,
+    #[error("connection check failed at {stage}")]
+    ProbeFailed { stage: &'static str },
     #[error("WebSocket transport failed: {0}")]
     WebSocketTransport(&'static str),
     #[error("gateway configuration is invalid: {0}")]

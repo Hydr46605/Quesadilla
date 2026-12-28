@@ -1,7 +1,7 @@
-# Quesadilla multi-guild installation design
+# Server installations and command scope
 
 Date: 2026-12-28
-Status: approved for implementation
+Historical record for 0.5.0. See [the current architecture](README.md) for the active registration policy.
 
 ## Goal
 
@@ -28,9 +28,9 @@ Live observations on 2026-12-28 add these facts:
 
 The last two command operations and the server lifecycle payload shapes are therefore treated as live-observed or inferred contract, not as authoritative documented contract. Global `PUT` registration and the `READY` server list remain the authoritative paths.
 
-## Approved scope decision
+## Migration policy
 
-The owner approved cleanup opt-in. Quesadilla must never delete server-scoped command rows by default. An explicit configuration variable may enable that cleanup in global registration mode. Without that variable, server-scoped rows are left untouched.
+Quesadilla preserves server-scoped rows by default. Operators can explicitly enable cleanup during a migration to global registration.
 
 ## Non-goals
 
@@ -157,14 +157,7 @@ Contract tests cover:
 - no list/delete calls in the default path;
 - gateway shard query construction.
 
-A live smoke test uses the disposable test application only after static verification. It verifies global registration, opt-in cleanup of the currently duplicated server-scoped rows, gateway `READY`, and absence of secrets in logs. The server id values themselves may be logged as operational ids, but tokens must not appear.
-
-## Documentation updates
-
-- `docs/research/matador-api.md` records the newly verified `READY` shape, command-scope coexistence, command row list shape, `/bot` server count, sharding, and the non-authoritative lifecycle evidence.
-- `AGENTS.md` gains the multi-guild tenancy rule for future storage.
-- `.env.example` documents the new variables and removes `MATADOR_TEST_SERVER_ID`.
-- `CHANGELOG.md` and `Cargo.toml` move to `0.5.0` because this is a new feature with a declared configuration break in 0.x.
+See the [observations from 0.5.0](../matador.md#registration-observations) and [current verification procedure](../verification.md). Normal verification does not require deleting command rows.
 
 ## Completion criteria
 

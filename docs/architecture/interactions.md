@@ -1,7 +1,7 @@
-# Quesadilla native interaction surface design
+# Native interactions and bounded workers
 
 Date: 2026-12-28
-Status: autonomous design approved by the owner's delegation
+Historical record for 0.2.0 through 0.4.0. See [the current architecture](README.md) for the shipping behavior.
 
 ## Goal
 
@@ -13,10 +13,10 @@ The work is delivered as local, independently verified minor versions:
 2. v0.3.0 — typed contexts and interaction routing.
 3. v0.4.0 — owned runtime hardening and message endpoints.
 
-## Confirmed scope decisions
+## Scope
 
 - Matador's documented native embed equivalent is the `card`. Quesadilla uses the Matador term `Card` in code instead of introducing a second name for the same concept.
-- Discord Components V2 are not implemented. The owner clarified that the Discord documentation was a conceptual reference, not evidence that Matador exposes containers or separators.
+- The client models only Matador primitives. Compatibility with another platform is not evidence for a wire format.
 - Matador containers, separators, media galleries, and a `components` message field are not represented in the current official web client or embedded developer documentation. They remain outside the contract until Matador documents or emits them.
 - Storage is not implemented in these versions because no application behavior yet requires persistence. Creating a database abstraction now would be a hypothetical interface. The storage decision is documented below so the first persistent feature has a clear path.
 - Command permission requirements (`needs`) use a stringified integer bit mask in the live wire contract. Their bit semantics are not yet evidenced, so v0.2.0 models the mask type without inventing permission constants.

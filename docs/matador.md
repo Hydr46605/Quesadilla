@@ -1,6 +1,14 @@
-# Matador API research notes
+# Matador contracts and evidence
 
-Date: 2026-12-28
+Last reviewed: 2026-12-28. Matador may change behavior independently of this repository.
+
+| Evidence | What we rely on | What it does not establish |
+| --- | --- | --- |
+| Published bot documentation | Bot authentication, gateway, command replacement, native responses and time limits | Every shape of an incoming interaction |
+| Observations from a test application | `READY.servers`, command rows and component validation on the dates below | A stable guarantee across platform versions |
+| Quesadilla conventions | Component routing, announcement authorization, local timeouts and retry rules | A platform permission or a promise about delivery |
+
+The [verification guide](verification.md) separates the read-only probe from tests that write to a server.
 
 ## Sources
 
@@ -74,13 +82,15 @@ The documented action button styles are plain, `main: true`, or a named `color` 
 
 Commands have kind `chat` for slash commands, or `message`/`person` for context-menu commands. Command option kinds are `text`, `number`, `flag`, `person`, `channel`, and `role`. Options can be required, can carry static `choices`, and can set `suggest` so the application is asked for choices while a person types. In live registration observations, Matador normalizes permission requirements as `needs`, a stringified integer bit mask such as `"0"`; numeric JSON values are rejected for that field. The portal describes this as hiding commands, not granting the bot rights or authorizing a later interaction. Quesadilla accepts the operator's decimal Matador mask without assigning bit names from another service.
 
-### Application identity
+### Card appearance and application identity
 
 The developer portal offers **Change icon** for an application. The public site also describes decorations, frames and banners for accounts. Neither establishes a bot-token route or payload for changing a global profile. The published bot documentation reviewed on 2026-12-28 does not specify one. A card's `picture`, color or footer belongs to the message, not the application. No user session or private portal API is part of the bot client.
 
 Cards use `title`, `text`, `url`, `color`, `fields`, `footer`, and `picture` inputs. Card fields use `name` and `value`. Buttons are either action buttons (`id`, `label`, optional `main`) or link buttons (`label`, `url`). Menus use `id`, `hint`, and `choices` whose entries use `value` and `label`. Forms use `id`, `title`, and `fields` whose entries use `id`, `label`, and optional `long`.
 
-Disposable live probes on 2026-12-28, whose messages were deleted immediately afterwards, confirmed these validation facts:
+## Observed component behavior
+
+Tests on a disposable application on 2026-12-28 produced the following results:
 
 - card colors must look like `#fc2673`; named colors and three-digit hex colors are rejected with HTTP 422
 - cards need a title, text, picture, or fields
@@ -94,27 +104,33 @@ Disposable live probes on 2026-12-28, whose messages were deleted immediately af
 
 The same probes confirmed that context-menu command kinds `message` and `person` are accepted, and that command option fields `kind`, `required`, `choices`, and `suggest` round-trip in server-scoped registration. Context-menu command descriptions were returned as empty strings even when supplied, so Quesadilla does not rely on them being displayed.
 
+## Client conventions
+
 Interaction input payloads are less completely documented than response payloads. The unofficial Python client suggests that `options` may arrive either as an object mapping or as a list of named values, and that menu selections use a `values` array. Quesadilla therefore normalizes both option shapes at its boundary while treating that evidence as non-authoritative. Scalars are typed; nested objects or arrays inside option values are rejected rather than guessed.
 
 The same unofficial client treats a handler registered as `vote` as applicable to component ids such as `vote:yes`. Quesadilla adopts that as a local routing convention, not as confirmed Matador platform semantics: exact component registrations win first, then the part before the first colon may match a prefix handler, and the remainder is exposed as the component argument.
 
-## Live observations from the disposable Quesadilla test application
+For announcements the client requires consistent server, channel and person IDs at every step. This local check deliberately rejects events with missing context. In particular, a successful `READY` does not prove that Matador will include those IDs in form submissions or clicks on private previews. Test that flow on a dedicated installation before enabling it for others.
+
+## Registration observations
 
 On 2026-12-28, `PUT /api/v1/apps/{app}/commands?server={server}` created distinct command rows whose `server_id` matched the test server. `GET /api/v1/apps/{app}/commands` then returned both server-scoped rows and older global rows. Passing the same `server` query parameter to `GET` did not filter those rows in this observation, so Quesadilla treats it as a write-time registration scope rather than a proven read filter. Rows expose at least `id`, `name`, `app_id`, and nullable `server_id`; Quesadilla parses only the id and server scope needed for migration cleanup.
 
 `DELETE /api/v1/apps/{app}/commands/{command}` returned HTTP 204 when removing stale duplicated test commands. This endpoint is live-observed rather than part of the authoritative embedded documentation, so Quesadilla uses it only when an operator explicitly opts in to server-scoped row pruning in global registration mode. Repeating a scoped `PUT` left the same rows and ids in place, consistent with replacement rather than accumulation.
 
-`/api/v1/bot` exposes the application id and a numeric `servers` count, not the visible server id list. The authoritative runtime source for visible server ids in this scaffold is therefore the gateway `READY` event.
+`/api/v1/bot` exposes the application id and a numeric `servers` count, not the visible server id list. The gateway `READY` event supplies that list at runtime.
 
 During the version 0.5.0 smoke test, global registration succeeded without a `server` query, the explicit pruning opt-in removed three previously duplicated server-scoped rows, and an immediate second startup found zero remaining rows to prune. The same smoke reached `READY` with one visible server.
 
-## Webhook endpoints and signatures
+## Other platform features outside this client
+
+### Webhook endpoints and signatures
 
 Applications can also receive events at an HTTPS endpoint configured in the portal. Requests carry a `matador-signature` header containing a timestamp and HMAC-SHA256 signature. The signed value is the timestamp, a full stop, and the exact request body. Receivers should compare in constant time and reject timestamps older than five minutes. Event IDs support duplicate detection. Failed endpoint deliveries are retried after 10 seconds, 1 minute, 10 minutes, 1 hour, and 6 hours.
 
-Quesadilla's first increment uses the gateway instead of an inbound endpoint, so signature verification is deferred.
+Quesadilla has no inbound HTTP endpoint.
 
-## OAuth and OpenID Connect
+### OAuth and OpenID Connect
 
 Matador supports OAuth 2 and OpenID Connect. Discovery is available at:
 
@@ -162,6 +178,6 @@ Matador's terms prohibit breaking rate limits, collecting other people's informa
 
 - use only the official bot token model
 - keep message access limited to what the application needs
-- avoid bulk collection or long-term storage in this scaffold
+- avoid bulk collection and long-term storage of message content
 - treat tokens and interaction credentials as secrets
 - honor 429 responses and explicit timeouts

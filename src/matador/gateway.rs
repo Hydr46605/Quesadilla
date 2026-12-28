@@ -52,7 +52,6 @@ enum MessageDisposition {
     ConnectionClosed,
 }
 
-// Connection setup stays in one owned session boundary; splitting it would expose socket construction details.
 impl MatadorGateway {
     pub fn new(base_url: Url, token: Arc<BotToken>, shard: Option<GatewayShard>) -> Self {
         Self {
@@ -60,6 +59,27 @@ impl MatadorGateway {
             token,
             shard,
         }
+    }
+
+    /// Check one handshake and READY without reconnecting or dispatching interactions.
+    pub async fn probe_ready(&self) -> Result<()> {
+        let mut socket = self.connect().await?;
+        let mut state = GatewayReadState::new();
+        let mut discard = |_: GatewayEvent| std::future::ready(());
+        while !state.is_ready() {
+            let SocketRead::Message(message) = next_socket_message(&mut socket, &mut state).await?
+            else {
+                return Err(QuesadillaError::GatewayClosedBeforeReady);
+            };
+            let outcome = handle_socket_message(message, &mut discard, &mut state).await?;
+            if matches!(outcome, MessageDisposition::ConnectionClosed) {
+                return Err(QuesadillaError::GatewayClosedBeforeReady);
+            }
+        }
+        tokio::time::timeout(PING_WRITE_TIMEOUT, socket.close(None))
+            .await
+            .map_err(|_| gateway_timeout_error("close", PING_WRITE_TIMEOUT))??;
+        Ok(())
     }
 
     /// Deliver events in order after READY. The handler backpressures the socket;

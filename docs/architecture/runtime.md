@@ -1,7 +1,7 @@
-# Quesadilla design
+# Initial runtime and transport boundaries
 
 Date: 2026-12-28
-Status: historical v0.1.0 design; the native surface design is authoritative where they differ
+Historical record for 0.1.0. See [the current architecture](README.md) for the runtime in use today.
 
 ## Goal
 
@@ -127,4 +127,4 @@ cargo audit
 
 ## Repository hygiene
 
-The repository starts on `main` with a `.gitignore` for Rust and local environment files, plus `.gitattributes` for consistent LF line endings. `AGENTS.md` records verification commands and project conventions. `docs/research/matador-api.md` captures the research notes used by this design and identifies the authoritative public sources. Commits use Conventional Commits.
+The repository ignores local environment files and build products. See [Matador contracts](../matador.md) for sources and [Contributing](../../CONTRIBUTING.md) for verification commands.

@@ -36,13 +36,18 @@ async fn execute(action: Action) -> Result<()> {
         Action::Help => println!("{}", cli::HELP),
         Action::Version => println!("Quesadilla {}", env!("CARGO_PKG_VERSION")),
         Action::Commands => cli::print_commands()?,
-        Action::Check => cli::check(&AppConfig::load()?),
-        Action::Run => return run(AppConfig::load()?).await,
+        Action::Check => {
+            let (config, announcers) = AppConfig::load_with_announcers()?;
+            cli::check(&config, &announcers);
+        }
+        Action::Probe => cli::probe(AppConfig::load()?).await?,
+        Action::Run => return run().await,
     }
     Ok(())
 }
 
-async fn run(config: AppConfig) -> Result<()> {
+async fn run() -> Result<()> {
+    let (config, announcers) = AppConfig::load_with_announcers()?;
     initialize_tracing();
     let AppConfig {
         token,
@@ -55,7 +60,7 @@ async fn run(config: AppConfig) -> Result<()> {
     let client = MatadorClient::new(base_url.clone(), Arc::clone(&token))?;
     let gateway = MatadorGateway::new(base_url, token, gateway_shard);
     Bot::new(client, gateway, command_registration)
-        .with_commands(commands::catalog(showcase_needs))
+        .with_commands(commands::configured_catalog(showcase_needs, announcers))
         .run()
         .await
 }
