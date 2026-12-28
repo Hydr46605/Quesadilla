@@ -8,8 +8,6 @@ Quesadilla is a [Matador](https://matador.chat) bot written in Rust 2024. Draft 
 
 The repository includes an **unofficial, bot-only client** for the [Matador API](https://matador.chat/developers/docs). No database, inbound port or personal account credentials are required.
 
-This branch includes unreleased 1.1.0 features. Build from source for `/announce` and `--probe`. The [1.0.0 guide](https://github.com/Hydr46605/Quesadilla/blob/v1.0.0/README.md) matches the existing archives.
-
 ## Run the bot
 
 > [!IMPORTANT]
@@ -17,7 +15,9 @@ This branch includes unreleased 1.1.0 features. Build from source for `/announce
 
 ### Choose a build
 
-**Standalone:** Download the archive for your system from [Releases](https://github.com/Hydr46605/Quesadilla/releases). Verify the matching `.sha256` file, extract the archive and open a terminal in the extracted directory. The archive includes `.env.example`. Rust is not required.
+**Standalone:** Download the [latest release](https://github.com/Hydr46605/Quesadilla/releases/latest) for Windows x64, Linux x64 or macOS on Apple silicon. [Verify the checksum](#verification), extract the archive and open a terminal in the extracted directory. Each archive contains the executable, `.env.example` and `LICENSE`. Rust is not required.
+
+**Upgrading from 1.0.0:** Stop the bot and replace the executable. Keep your existing `.env`. Announcements remain disabled unless you set `MATADOR_ANNOUNCERS`.
 
 **From source:** Use a recent stable Rust toolchain, clone this repository and run these commands from its root. Neither command needs a token.
 
@@ -31,7 +31,7 @@ cargo run --locked -- --commands
 1. Create an application in the [developer portal](https://matador.chat/developers). Open **Bot** to issue a token. Use the app's invite link to add it to your test server.
 2. If you have no `.env` yet, copy [`.env.example`](.env.example) to `.env` in the directory where you will run Quesadilla. Keep this file private.
 3. Set `MATADOR_TOKEN` in `.env` or the process environment. Set the development server ID before starting. The built-in commands use interactions and do not require access to everyone's message content.
-4. Check the plan. On 1.1.0, optionally run `--probe` to test authentication and gateway access before starting the bot. Use the same working directory throughout.
+4. Check the registration plan with `--check`. To test authentication and gateway access without registering commands, run `--probe`. Use the same working directory throughout.
 
 | Build | Check locally | Start |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop w
 
 `--check` validates local settings, not credentials or installation. `--commands` prints the registration JSON without publisher IDs. `--version` and `--help` work without configuration. These four flags stay offline.
 
-`cargo run --locked -- --probe` contacts only `https://matador.chat`. It reads the bot identity, connects until `READY` and disconnects. The bot may appear online briefly. It does not register commands or send messages. See [what the probe verifies](docs/verification.md).
+`--probe` contacts only `https://matador.chat`. It reads the bot identity, connects until `READY` and disconnects. The bot may appear online briefly. It does not register commands or send messages. See [what the probe verifies](docs/verification.md).
 
 ### Try the commands
 
@@ -136,7 +136,15 @@ cargo build --locked
 cargo audit --deny warnings
 ```
 
-[Validation](.github/workflows/validate.yml) also checks workflows with actionlint and zizmor. The [release workflow](.github/workflows/release.yml) builds Windows x64, Linux x64 and macOS arm64 archives when a `vMAJOR.MINOR.PATCH` tag matches both the manifest and changelog. Check downloads with `sha256sum -c <archive>.sha256` or compare `Get-FileHash -Algorithm SHA256 <archive>` with the published checksum.
+[Validation](.github/workflows/validate.yml) also checks workflows with actionlint and zizmor. The [release workflow](.github/workflows/release.yml) builds Windows x64, Linux x64 and macOS arm64 archives when a `vMAJOR.MINOR.PATCH` tag matches both the manifest and changelog.
+
+To verify a download, put the archive and its `.sha256` file in the same directory. Replace `<archive>` with the full filename, including `.zip` or `.tar.gz`.
+
+| System | Check before extracting |
+| --- | --- |
+| Windows (PowerShell) | Compare `Get-FileHash -Algorithm SHA256 <archive>` with the hash in `<archive>.sha256`. |
+| Linux | `sha256sum -c <archive>.sha256` |
+| macOS | `shasum -a 256 -c <archive>.sha256` |
 
 ## Project resources
 

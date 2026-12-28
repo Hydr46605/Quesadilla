@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.0] - Unreleased
+## [1.1.0] - 2026-12-28
+
+Upgrading from 1.0.0? Keep your `.env` and replace the executable. Announcements are off by default. Use `--check` to review command scope before starting the bot.
 
 ### Added
 
@@ -17,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--check` reports the registration scope without printing the server ID. Interaction workers no longer log interaction IDs.
 - Conflicting context IDs no longer resolve to the first value. Announcement handlers refuse missing or ambiguous identities.
+
+### Verification
+
+The read-only probe reached `READY` on Matador. Local HTTP and WebSocket tests cover announcement previews, one-time confirmation, server isolation and reconnects. Posting announcements on a live server has not been verified.
 
 ## [1.0.0] - 2026-12-28
 

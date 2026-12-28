@@ -4,9 +4,13 @@ Run the [local checks](../README.md#verification) first. Use a dedicated bot and
 
 ## Read-only connection check
 
-```sh
-cargo run --locked -- --probe
-```
+Run the command for your build from the directory containing `.env`:
+
+| Build | Command |
+| --- | --- |
+| Windows archive | `.\quesadilla.exe --probe` |
+| Linux or macOS archive | `./quesadilla --probe` |
+| Source | `cargo run --locked -- --probe` |
 
 With the official origin, expect `Matador accepted the bot credentials.` followed by `Received READY and disconnected.` The probe makes one authenticated `GET /api/v1/bot` and one WebSocket connection. It waits up to 15 seconds for `READY` after the handshake. It neither retries nor starts a command handler. The account may briefly appear online.
 
@@ -25,7 +29,7 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
-## Coverage of this branch
+## Verification for 1.1.0
 
 | Check | Evidence |
 | --- | --- |
