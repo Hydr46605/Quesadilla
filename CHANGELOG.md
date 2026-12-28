@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-28
+
+### Added
+
+- Native Matador wire types and builders for cards, card colors, card pictures, action and link buttons, menus, choices, forms, and form fields.
+- Command definitions for chat, message-context, and person-context commands, typed option kinds, suggestions, choices, and stringified permission masks.
+- Full interaction response composition for content, cards, buttons, menus, forms, suggestions, privacy, wait, and update flags.
+- Local validation for documented or live-observed component limits, card content, menu choice counts, link URL schemes, credentials in URLs, component identifiers, and card color shape.
+- Research notes and design amendments from disposable live probes of Matador's native component behavior.
+
+### Changed
+
+- Interaction responses are validated before transport, including the documented maximum counts of 10 cards, 25 buttons, and 5 menus.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added

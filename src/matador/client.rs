@@ -148,6 +148,7 @@ impl MatadorClient {
             "/interactions/{interaction_id}/{}",
             encode_path_segment(token.as_str())
         );
+        response.validate()?;
         let request = RequestSpec::post("/interactions/{id}/{token}", path, INTERACTION_POLICY)
             .json(response)?;
         self.send(request).await?;

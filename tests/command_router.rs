@@ -7,33 +7,34 @@ use quesadilla::matador::interactions::InteractionToken;
 fn ping_answers_publicly() {
     let response = route_interaction(&interaction(Some("ping")));
 
-    assert_eq!(response.content, "Pong.");
-    assert!(!response.private);
+    assert_eq!(response.content(), Some("Pong."));
+    assert!(!response.is_private());
 }
 
 #[test]
 fn about_names_the_application_and_version() {
     let response = route_interaction(&interaction(Some("about")));
 
-    assert!(response.content.starts_with("Quesadilla "));
-    assert!(response.content.contains("Rust application bot"));
-    assert!(!response.private);
+    let content = response.content().expect("about response content");
+    assert!(content.starts_with("Quesadilla "));
+    assert!(content.contains("Rust application bot"));
+    assert!(!response.is_private());
 }
 
 #[test]
 fn unknown_commands_answer_privately() {
     let response = route_interaction(&interaction(Some("unknown")));
 
-    assert_eq!(response.content, "That command is not available.");
-    assert!(response.private);
+    assert_eq!(response.content(), Some("That command is not available."));
+    assert!(response.is_private());
 }
 
 #[test]
 fn missing_command_name_answers_privately() {
     let response = route_interaction(&interaction(None));
 
-    assert_eq!(response.content, "That command is not available.");
-    assert!(response.private);
+    assert_eq!(response.content(), Some("That command is not available."));
+    assert!(response.is_private());
 }
 
 fn interaction(name: Option<&str>) -> InteractionEvent {

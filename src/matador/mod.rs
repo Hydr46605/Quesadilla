@@ -1,5 +1,6 @@
 pub mod client;
 pub mod commands;
+pub mod components;
 pub mod events;
 pub mod gateway;
 mod gateway_state;

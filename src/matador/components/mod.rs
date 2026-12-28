@@ -1,0 +1,53 @@
+mod button;
+mod card;
+mod form;
+mod link;
+mod menu;
+
+pub use button::Button;
+pub use card::{Card, CardColor, CardField, CardPicture};
+pub use form::{Form, FormField};
+pub use link::LinkUrl;
+pub use menu::{Menu, MenuChoice};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{QuesadillaError, Result};
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ComponentId(String);
+
+impl ComponentId {
+    pub fn parse(value: &str) -> Result<Self> {
+        if value.is_empty() || value.chars().any(char::is_control) {
+            return Err(QuesadillaError::InvalidComponentId);
+        }
+        Ok(Self(value.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ComponentId {
+    type Error = QuesadillaError;
+
+    fn try_from(value: String) -> Result<Self> {
+        Self::parse(&value)
+    }
+}
+
+impl From<ComponentId> for String {
+    fn from(value: ComponentId) -> Self {
+        value.0
+    }
+}
+
+pub(crate) fn validate_label(value: &str) -> Result<()> {
+    if value.is_empty() || value.chars().any(char::is_control) {
+        return Err(QuesadillaError::InvalidComponentLabel);
+    }
+    Ok(())
+}

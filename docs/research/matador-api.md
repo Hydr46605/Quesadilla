@@ -55,7 +55,24 @@ POST /api/v1/interactions/{id}/{token}
 
 The interaction token is part of the path and must be treated as secret-like operational data. Commands must be answered within five seconds. A response can instead set `wait`, after which the real answer is due within fifteen minutes. `PATCH` edits the answer and `DELETE` withdraws it.
 
-Message responses can include `content`, `cards`, `buttons`, and `menus`. `private` restricts visibility to the invoker. The first Quesadilla increment uses only `content` and `private`.
+Message responses can include `content`, `cards`, `buttons`, and `menus`. `private` restricts visibility to the invoker. `update` changes the message that a component is attached to instead of creating a new message. `form` opens a form, and `choices` supplies suggestions for a `suggest` interaction. The first Quesadilla increment used only `content` and `private`; later increments use the native model described here.
+
+Commands have kind `chat` for slash commands, or `message`/`person` for context-menu commands. Command option kinds are `text`, `number`, `flag`, `person`, `channel`, and `role`. Options can be required, can carry static `choices`, and can set `suggest` so the application is asked for choices while a person types. In live registration observations, Matador normalizes permission requirements as `needs`, a stringified integer bit mask such as `"0"`; numeric JSON values are rejected for that field. The semantic mapping of individual permission bits is not yet part of Quesadilla's contract.
+
+Cards use `title`, `text`, `url`, `color`, `fields`, `footer`, and `picture` inputs. Card fields use `name` and `value`. Buttons are either action buttons (`id`, `label`, optional `main`) or link buttons (`label`, `url`). Menus use `id`, `hint`, and `choices` whose entries use `value` and `label`. Forms use `id`, `title`, and `fields` whose entries use `id`, `label`, and optional `long`.
+
+Disposable live probes on 2026-12-28, whose messages were deleted immediately afterwards, confirmed these validation facts:
+
+- card colors must look like `#fc2673`; named colors and three-digit hex colors are rejected with HTTP 422
+- cards need a title, text, picture, or fields
+- buttons need a label and either an id or a link
+- menus need an id and 1 to 25 choices
+- card `url` and `footer` inputs are accepted and returned normalized in message payloads
+- card `picture` is a string input, but arbitrary URLs are rejected; valid values appear to be Matador-hosted or platform-known picture identifiers
+- `preview` in returned cards is output state rather than a proven input field
+- Discord-style `components` and CV2 flag fields are ignored by the message API rather than returned as message content
+
+The same probes confirmed that context-menu command kinds `message` and `person` are accepted, and that command option fields `kind`, `required`, `choices`, and `suggest` round-trip in server-scoped registration. Context-menu command descriptions were returned as empty strings even when supplied, so Quesadilla does not rely on them being displayed.
 
 ## Live observations from the disposable Quesadilla test application
 

@@ -19,7 +19,7 @@ The work is delivered as local, independently verified minor versions:
 - Discord Components V2 are not implemented. The owner clarified that the Discord documentation was a conceptual reference, not evidence that Matador exposes containers or separators.
 - Matador containers, separators, media galleries, and a `components` message field are not represented in the current official web client or embedded developer documentation. They remain outside the contract until Matador documents or emits them.
 - Storage is not implemented in these versions because no application behavior yet requires persistence. Creating a database abstraction now would be a hypothetical interface. The storage decision is documented below so the first persistent feature has a clear path.
-- Command permission requirements (`needs`) are documented by Matador but their exact wire representation is not evidenced in the official documentation examples. They are deferred rather than guessed.
+- Command permission requirements (`needs`) use a stringified integer bit mask in the live wire contract. Their bit semantics are not yet evidenced, so v0.2.0 models the mask type without inventing permission constants.
 
 ## Alternatives considered
 
@@ -67,9 +67,10 @@ Commands support:
 - `chat` slash commands and context-menu commands of kind `message` or `person`
 - options of kind `text`, `number`, `flag`, `person`, `channel`, or `role`
 - optional `required`, `choices`, and `suggest` fields
+- optional permission masks in the evidenced stringified integer representation, without invented bit-name constants
 - omission of the default `chat` kind to preserve the proven registration payload shape
 
-Cards support the evidenced fields `title`, `text`, `url`, `color`, `fields`, and `footer`; card fields use `name` and `value`. A card color is validated as `#` followed by six hexadecimal digits. A live disposable-message probe confirmed that Matador accepts exactly that color shape and rejects named or three-digit colors. The output-only `preview` flag is not accepted as an input contract.
+Cards support the evidenced fields `title`, `text`, `url`, `color`, `fields`, `footer`, and `picture`; card fields use `name` and `value`. A card color is validated as `#` followed by six hexadecimal digits. A live disposable-message probe confirmed that Matador accepts exactly that color shape and rejects named or three-digit colors. The output-only `preview` flag is not accepted as an input contract.
 
 Buttons are a closed wire enum:
 
@@ -78,7 +79,7 @@ Buttons are a closed wire enum:
 
 This prevents an invalid button that contains both an action id and a link URL. Link URLs must use HTTP or HTTPS and must not contain credentials.
 
-Menus support `id`, `hint`, and `choices`; choices use `value` and `label`. Forms support `id`, `title`, and `fields`; form fields use `id`, `label`, and optional `long`. Component identifiers are non-empty strings without control characters. Colons remain valid because Matador uses the part after a colon as a component argument.
+Menus support `id`, `hint`, and `choices`; choices use `value` and `label`. Forms support `id`, `title`, and `fields`; form fields use `id`, `label`, and optional `long`. Menus are validated locally for the observed 1-to-25-choice range, and cards for the observed requirement of a title, text, picture, or fields. Component identifiers are non-empty strings without control characters. Colons remain valid because Matador uses the part after a colon as a component argument.
 
 Interaction responses support the documented fields:
 

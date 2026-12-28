@@ -14,6 +14,28 @@ pub enum QuesadillaError {
     InvalidBotToken,
     #[error("invalid interaction token: tokens must not be empty or contain control characters")]
     InvalidInteractionToken,
+    #[error("invalid component id: ids must not be empty or contain control characters")]
+    InvalidComponentId,
+    #[error("invalid component label: labels must not be empty or contain control characters")]
+    InvalidComponentLabel,
+    #[error("invalid card color: colours look like #fc2673")]
+    InvalidCardColor,
+    #[error("invalid link URL: only absolute http or https URLs without credentials are allowed")]
+    InvalidLinkUrl,
+    #[error("interaction response contains {count} {component}; Matador allows at most {limit}")]
+    InteractionComponentLimit {
+        component: &'static str,
+        count: usize,
+        limit: usize,
+    },
+    #[error("invalid card: cards need a title, text, picture, or fields")]
+    InvalidCard,
+    #[error("invalid card picture: pictures must not be empty or contain control characters")]
+    InvalidCardPicture,
+    #[error("invalid menu: menus need 1 to 25 choices")]
+    InvalidMenuChoices,
+    #[error("invalid form: forms need a title and at least one field")]
+    InvalidForm,
     #[error("failed to load .env: {reason}")]
     Dotenv { reason: String },
     #[error("Matador API {method} {route} failed with status {status} ({code}): {message}")]

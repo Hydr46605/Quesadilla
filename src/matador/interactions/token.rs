@@ -40,30 +40,3 @@ impl fmt::Debug for InteractionToken {
         formatter.write_str("InteractionToken(<redacted>)")
     }
 }
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct InteractionResponse {
-    pub content: String,
-    #[serde(skip_serializing_if = "should_skip_private")]
-    pub private: bool,
-}
-
-impl InteractionResponse {
-    pub fn public_message(content: impl Into<String>) -> Self {
-        Self {
-            content: content.into(),
-            private: false,
-        }
-    }
-
-    pub fn private_message(content: impl Into<String>) -> Self {
-        Self {
-            content: content.into(),
-            private: true,
-        }
-    }
-}
-
-fn should_skip_private(value: &bool) -> bool {
-    !*value
-}
