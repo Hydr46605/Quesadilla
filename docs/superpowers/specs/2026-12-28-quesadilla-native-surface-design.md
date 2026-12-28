@@ -116,9 +116,9 @@ Matador does not currently document the exact representation of interaction opti
 - an object mapping option names to scalar values
 - an array of objects with `name` or `id` plus `value`
 
-The normalized application representation is deterministic and typed. Scalar values are text, number, or boolean. Person, channel, and role ids remain text at the wire boundary and are parsed as `MatadorId` only by typed context accessors. Unknown non-scalar values are rejected at the boundary rather than silently coerced.
+The normalized application representation is deterministic and typed. Scalar values are text, number, or boolean; explicit null entries mean absence and are omitted. Person, channel, and role ids remain text at the wire boundary and are parsed as `MatadorId` only by typed context accessors. Unknown non-scalar values are rejected at the boundary rather than silently coerced.
 
-Contextual ids are extracted defensively from either direct `*_id` fields or nested objects with an `id` field. Missing context remains `None`; absent context is never replaced with a fake id.
+Contextual ids are extracted defensively from either direct `*_id` fields or nested objects with an `id` field. Malformed optional context is ignored without rejecting the interaction. Missing context remains `None`; absent context is never replaced with a fake id.
 
 ### Context object
 

@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- Typed interaction event parsing for command options, menu values, and optional contextual channel, server, person, and message ids.
+- Defensive normalization of interaction options from object or array wire shapes, with scalar-only values and explicit null-as-absence handling.
+- `InteractionContext` read model with typed option accessors, contextual ids, component arguments, and interaction-kind predicates.
+- Async `InteractionRouter` with command, button, menu, form, and suggestion handler registration, exact routing, and colon-prefix component routing.
+- `/showcase` scaffold command demonstrating native cards, action and link buttons, menus, forms, suggestions, and in-place updates.
+
+### Changed
+
+- Unknown or unsupported interactions now use interaction-neutral private error wording.
+- Gateway interaction payloads are boxed to keep gateway event representations compact as interaction data grows.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

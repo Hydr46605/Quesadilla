@@ -1,5 +1,5 @@
-use crate::app::command_router::route_interaction;
 use crate::app::commands;
+use crate::app::interaction_router::InteractionRouter;
 use crate::error::Result;
 use crate::matador::client::MatadorClient;
 use crate::matador::events::GatewayEvent;
@@ -28,9 +28,10 @@ impl Bot {
     pub async fn run(self) -> Result<()> {
         self.register_commands().await?;
         let client = &self.client;
+        let router = commands::interaction_router();
         let listening = self
             .gateway
-            .listen(|event| respond_to_gateway_event(client, event));
+            .listen(|event| respond_to_gateway_event(client, &router, event));
 
         tokio::select! {
             result = listening => result,
@@ -56,11 +57,15 @@ impl Bot {
     }
 }
 
-async fn respond_to_gateway_event(client: &MatadorClient, event: GatewayEvent) {
+async fn respond_to_gateway_event(
+    client: &MatadorClient,
+    router: &InteractionRouter,
+    event: GatewayEvent,
+) {
     match event {
         GatewayEvent::Ready => tracing::info!("gateway is ready"),
         GatewayEvent::Interaction(interaction) => {
-            let response = route_interaction(&interaction);
+            let response = router.route(&interaction).await;
             if let Err(error) = client
                 .answer_interaction(&interaction.id, &interaction.token, &response)
                 .await
