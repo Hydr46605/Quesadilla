@@ -10,13 +10,44 @@ pub enum Button {
     Link(LinkButton),
 }
 
+/// Matador's named action colors are distinct from the `main` emphasis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ButtonColor {
+    Red,
+    Green,
+    Blue,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+enum ActionStyle {
+    Plain {},
+    Main { main: bool },
+    Colored { color: ButtonColor },
+}
+
 impl Button {
     pub fn action(id: ComponentId, label: impl Into<String>) -> Result<Self> {
-        Ok(Self::Action(ActionButton::new(id, label, false)?))
+        Self::styled(id, label, ActionStyle::Plain {})
     }
 
     pub fn main_action(id: ComponentId, label: impl Into<String>) -> Result<Self> {
-        Ok(Self::Action(ActionButton::new(id, label, true)?))
+        Self::styled(id, label, ActionStyle::Main { main: true })
+    }
+
+    pub fn colored_action(
+        id: ComponentId,
+        label: impl Into<String>,
+        color: ButtonColor,
+    ) -> Result<Self> {
+        Self::styled(id, label, ActionStyle::Colored { color })
+    }
+
+    fn styled(id: ComponentId, label: impl Into<String>, style: ActionStyle) -> Result<Self> {
+        let label = label.into();
+        validate_label(&label)?;
+        Ok(Self::Action(ActionButton { id, label, style }))
     }
 
     pub fn link(label: impl Into<String>, url: &str) -> Result<Self> {
@@ -28,16 +59,8 @@ impl Button {
 pub struct ActionButton {
     id: ComponentId,
     label: String,
-    #[serde(skip_serializing_if = "is_false")]
-    main: bool,
-}
-
-impl ActionButton {
-    fn new(id: ComponentId, label: impl Into<String>, main: bool) -> Result<Self> {
-        let label = label.into();
-        validate_label(&label)?;
-        Ok(Self { id, label, main })
-    }
+    #[serde(flatten)]
+    style: ActionStyle,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -55,8 +78,4 @@ impl LinkButton {
             url: LinkUrl::parse(url)?,
         })
     }
-}
-
-fn is_false(value: &bool) -> bool {
-    !*value
 }

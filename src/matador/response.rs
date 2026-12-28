@@ -2,11 +2,13 @@ use futures_util::StreamExt;
 use reqwest::{Response, StatusCode};
 
 use crate::error::{QuesadillaError, Result};
+use crate::matador::client::request::{RequestSpec, Route};
+use crate::matador::token::BotToken;
 
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const UNKNOWN_ERROR_CODE: &str = "unknown";
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Default, serde::Deserialize)]
 struct ApiErrorBody {
     code: Option<String>,
     message: Option<String>,
@@ -14,56 +16,51 @@ struct ApiErrorBody {
 
 pub(crate) async fn read_api_response(
     response: Response,
-    method: &str,
-    route: &'static str,
+    request: &RequestSpec,
+    token: &BotToken,
 ) -> Result<Vec<u8>> {
     let status = response.status();
     let body = read_response_body(response).await?;
     if status.is_success() {
         return Ok(body);
     }
-    let context = ErrorContext {
-        method,
-        route,
-        status,
+    // An interaction error can echo the secret path in raw or encoded form.
+    let details = match request.route {
+        Route::Interaction => ApiErrorBody::default(),
+        Route::Standard(_) => safe_error_details(&body, token),
     };
-    Err(matador_api_error(context, &body))
+    Err(matador_api_error(request, status, details))
 }
 
-struct ErrorContext<'a> {
-    method: &'a str,
-    route: &'static str,
+fn matador_api_error(
+    request: &RequestSpec,
     status: StatusCode,
-}
-
-struct ErrorText {
-    code: String,
-    message: String,
-}
-
-fn matador_api_error(context: ErrorContext<'_>, body: &[u8]) -> QuesadillaError {
-    let text = extract_error_text(body, context.status);
+    details: ApiErrorBody,
+) -> QuesadillaError {
     QuesadillaError::MatadorApi {
-        method: context.method.to_owned(),
-        route: context.route,
-        status: context.status.as_u16(),
-        code: sanitize_error_text(text.code),
-        message: sanitize_error_text(text.message),
+        method: request.method.to_string(),
+        route: request.route.pattern(),
+        status: status.as_u16(),
+        code: details
+            .code
+            .unwrap_or_else(|| UNKNOWN_ERROR_CODE.to_owned()),
+        message: details
+            .message
+            .unwrap_or_else(|| status.canonical_reason().unwrap_or("HTTP error").to_owned()),
     }
 }
 
-fn extract_error_text(body: &[u8], status: StatusCode) -> ErrorText {
-    let error_body = serde_json::from_slice::<ApiErrorBody>(body).ok();
-    let fallback = fallback_error_text(body, status);
-    match error_body {
-        Some(error) => ErrorText {
-            code: error.code.unwrap_or_else(|| UNKNOWN_ERROR_CODE.to_owned()),
-            message: error.message.unwrap_or(fallback),
-        },
-        None => ErrorText {
-            code: UNKNOWN_ERROR_CODE.to_owned(),
-            message: fallback,
-        },
+fn safe_error_details(body: &[u8], token: &BotToken) -> ApiErrorBody {
+    let parsed = serde_json::from_slice::<ApiErrorBody>(body).unwrap_or_default();
+    let safe = |value: String| {
+        if value.contains(token.as_str()) || value.contains("/interactions/") {
+            return None;
+        }
+        Some(sanitize_error_text(value))
+    };
+    ApiErrorBody {
+        code: parsed.code.and_then(safe),
+        message: parsed.message.and_then(safe),
     }
 }
 
@@ -82,17 +79,10 @@ async fn read_response_body(response: Response) -> Result<Vec<u8>> {
     Ok(body)
 }
 
-fn fallback_error_text(body: &[u8], status: StatusCode) -> String {
-    if body.is_empty() {
-        return status.canonical_reason().unwrap_or("HTTP error").to_owned();
-    }
-    let length = body.len().min(200);
-    String::from_utf8_lossy(&body[..length]).into_owned()
-}
-
 fn sanitize_error_text(value: String) -> String {
     value
         .chars()
+        .take(200)
         .map(|character| {
             if character.is_control() {
                 ' '

@@ -1,9 +1,22 @@
 use serde::{Serialize, Serializer};
 
+use crate::error::{QuesadillaError, Result};
+
+/// Matador's decimal `needs` field controls command visibility, not runtime authorization.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PermissionMask(u64);
 
 impl PermissionMask {
+    pub fn parse(value: &str) -> Result<Self> {
+        if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(QuesadillaError::InvalidPermissionMask);
+        }
+        value
+            .parse::<u64>()
+            .map(Self)
+            .map_err(|_| QuesadillaError::InvalidPermissionMask)
+    }
+
     pub fn zero() -> Self {
         Self(0)
     }

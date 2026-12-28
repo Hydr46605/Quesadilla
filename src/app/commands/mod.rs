@@ -2,30 +2,78 @@ pub mod about;
 pub mod ping;
 pub mod showcase;
 
+use std::future::Future;
+
+use crate::app::interaction_context::InteractionContext;
 use crate::app::interaction_router::InteractionRouter;
-use crate::matador::commands::CommandDefinition;
+use crate::matador::commands::{CommandDefinition, PermissionMask};
+use crate::matador::interactions::InteractionResponse;
+
+/// Commands are registered once, under the same name for HTTP and gateway dispatch.
+#[derive(Default)]
+pub struct CommandCatalog {
+    definitions: Vec<CommandDefinition>,
+    router: InteractionRouter,
+}
+
+impl CommandCatalog {
+    pub fn register<F, Fut>(&mut self, definition: CommandDefinition, handler: F)
+    where
+        F: Fn(InteractionContext) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = InteractionResponse> + Send + 'static,
+    {
+        self.router.command(definition.name(), handler);
+        self.definitions.push(definition);
+    }
+
+    pub fn definitions(&self) -> &[CommandDefinition] {
+        &self.definitions
+    }
+
+    pub fn into_router(self) -> InteractionRouter {
+        self.router
+    }
+
+    fn register_help(&mut self) {
+        let help = CommandDefinition::chat("help", "List the bot commands");
+        let lines = self
+            .definitions
+            .iter()
+            .chain([&help])
+            .filter(|command| !command.is_restricted())
+            .map(|command| format!("/{}: {}", command.name(), command.description()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.register(help, move |_| {
+            std::future::ready(InteractionResponse::private_message(lines.clone()))
+        });
+    }
+}
+
+pub fn catalog(showcase_needs: PermissionMask) -> CommandCatalog {
+    let mut catalog = CommandCatalog::default();
+    catalog.register(ping::definition(), |_| async { ping::response() });
+    catalog.register(about::definition(), |_| async { about::response() });
+    catalog.register(
+        showcase::definition().needs(showcase_needs),
+        |context| async move { showcase::response(&context) },
+    );
+    register_showcase(&mut catalog.router);
+    catalog
+        .router
+        .button(about::STYLE_BUTTON, |context| async move {
+            about::change_style(&context)
+        });
+    catalog.register_help();
+    catalog
+}
 
 pub fn definitions() -> Vec<CommandDefinition> {
-    vec![
-        ping::definition(),
-        about::definition(),
-        showcase::definition(),
-    ]
+    catalog(PermissionMask::zero()).definitions
 }
 
 pub fn interaction_router() -> InteractionRouter {
-    let mut router = InteractionRouter::new();
-    register_commands(&mut router);
-    register_showcase(&mut router);
-    router
-}
-
-fn register_commands(router: &mut InteractionRouter) {
-    router.command(ping::NAME, |_| async { ping::response() });
-    router.command(about::NAME, |_| async { about::response() });
-    router.command(showcase::NAME, |context| async move {
-        showcase::response(&context)
-    });
+    catalog(PermissionMask::zero()).into_router()
 }
 
 fn register_showcase(router: &mut InteractionRouter) {

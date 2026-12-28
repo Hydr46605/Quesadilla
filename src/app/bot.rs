@@ -1,9 +1,13 @@
-use crate::app::command_registration::{self, CommandRegistration};
-use crate::app::commands;
-use crate::app::interaction_workers::InteractionWorkers;
-use crate::app::server_installations::ServerInstallations;
+use std::future::Future;
 use std::sync::Arc;
 
+#[cfg(unix)]
+use tokio::signal::unix::{SignalKind, signal};
+
+use crate::app::command_registration::{self, CommandRegistration};
+use crate::app::commands::{self, CommandCatalog};
+use crate::app::interaction_workers::InteractionWorkers;
+use crate::app::server_installations::ServerInstallations;
 use crate::error::Result;
 use crate::matador::client::MatadorClient;
 use crate::matador::events::{GatewayEvent, InteractionEvent, ReadyEvent};
@@ -14,6 +18,7 @@ pub struct Bot {
     client: MatadorClient,
     gateway: MatadorGateway,
     command_registration: CommandRegistration,
+    commands: Option<CommandCatalog>,
 }
 
 impl Bot {
@@ -26,39 +31,67 @@ impl Bot {
             client,
             gateway,
             command_registration,
+            commands: None,
         }
     }
 
-    pub async fn run(self) -> Result<()> {
-        self.register_commands().await?;
-        let router = Arc::new(commands::interaction_router());
-        let workers = InteractionWorkers::new(self.client.clone(), router);
-        let installations = ServerInstallations::default();
-        let listening = self
-            .gateway
-            .listen(|event| submit_gateway_event(&workers, &installations, event));
+    #[must_use]
+    pub fn with_commands(mut self, commands: CommandCatalog) -> Self {
+        self.commands = Some(commands);
+        self
+    }
 
-        let result = tokio::select! {
-            result = listening => result,
-            signal = tokio::signal::ctrl_c() => {
-                signal?;
-                tracing::info!("shutdown requested");
-                Ok(())
-            }
-        };
+    pub async fn run(self) -> Result<()> {
+        self.run_until(shutdown_signal()).await
+    }
+
+    /// Stop receiving events before draining workers, even if the signal fails.
+    pub async fn run_until(self, shutdown: impl Future<Output = Result<()>>) -> Result<()> {
+        let catalog = self
+            .commands
+            .unwrap_or_else(|| commands::catalog(Default::default()));
+        tokio::pin!(shutdown);
+        tokio::select! {
+            biased;
+            signal = &mut shutdown => return signal,
+            registration = command_registration::register_commands(
+                &self.client, catalog.definitions(), &self.command_registration
+            ) => registration?,
+        }
+        let router = Arc::new(catalog.into_router());
+        let workers = InteractionWorkers::new(self.client, router);
+        let result = listen_until(&self.gateway, &workers, shutdown).await;
         workers.shutdown().await;
         result
     }
+}
 
-    async fn register_commands(&self) -> Result<()> {
-        let definitions = commands::definitions();
-        command_registration::register_commands(
-            &self.client,
-            &definitions,
-            &self.command_registration,
-        )
-        .await
+async fn listen_until(
+    gateway: &MatadorGateway,
+    workers: &InteractionWorkers,
+    shutdown: impl Future<Output = Result<()>>,
+) -> Result<()> {
+    let installations = ServerInstallations::default();
+    let listening = gateway.listen(|event| submit_gateway_event(workers, &installations, event));
+    tokio::select! {
+        result = listening => result,
+        signal = shutdown => signal,
     }
+}
+
+#[cfg(unix)]
+async fn shutdown_signal() -> Result<()> {
+    let mut terminate = signal(SignalKind::terminate())?;
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result?,
+        _ = terminate.recv() => {}
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+async fn shutdown_signal() -> Result<()> {
+    Ok(tokio::signal::ctrl_c().await?)
 }
 
 async fn submit_gateway_event(
@@ -91,7 +124,7 @@ fn record_server_deleted(installations: &ServerInstallations, server_id: ServerI
 }
 
 async fn submit_interaction(workers: &InteractionWorkers, interaction: Box<InteractionEvent>) {
-    if !workers.submit(interaction).await {
-        tracing::warn!("interaction workers are closed; dropping an interaction");
+    if let Err(error) = workers.submit(interaction).await {
+        tracing::warn!(%error, "dropping an interaction");
     }
 }

@@ -2,6 +2,7 @@ use serde::Serialize;
 
 use crate::matador::commands::{CommandOption, PermissionMask};
 
+#[must_use]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CommandDefinition {
     name: String,
@@ -14,7 +15,20 @@ pub struct CommandDefinition {
     needs: PermissionMask,
 }
 
+// Construction and read-only catalog access share the same serialized command shape.
 impl CommandDefinition {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn description(&self) -> &str {
+        &self.about
+    }
+
+    pub(crate) fn is_restricted(&self) -> bool {
+        !self.needs.is_zero()
+    }
+
     pub fn chat(name: impl Into<String>, about: impl Into<String>) -> Self {
         Self::new(name, about, CommandKind::Chat)
     }

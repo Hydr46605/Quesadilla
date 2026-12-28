@@ -8,6 +8,7 @@ pub const UPDATE_BUTTON: &str = "showcase:update";
 pub const FORM_BUTTON: &str = "showcase:form";
 pub const MENU: &str = "showcase:menu";
 pub const FORM: &str = "showcase-feedback";
+const TOPICS: [&str; 4] = ["matador", "components", "cards", "rust"];
 
 pub fn definition() -> CommandDefinition {
     CommandDefinition::chat(NAME, "Show native Matador interaction components").with_option(
@@ -18,8 +19,12 @@ pub fn definition() -> CommandDefinition {
 }
 
 pub fn response(context: &InteractionContext) -> InteractionResponse {
-    let topic = context.text_option("topic").unwrap_or("native components");
+    let topic = context
+        .text_option("topic")
+        .filter(|topic| TOPICS.contains(topic))
+        .unwrap_or("native components");
     InteractionResponse::public_message("Matador native component showcase.")
+        .without_previews()
         .with_card(showcase_card(topic))
         .with_button(action_button(UPDATE_BUTTON, "Update this card"))
         .with_button(action_button(FORM_BUTTON, "Open a form"))
@@ -45,17 +50,26 @@ pub fn form_response() -> InteractionResponse {
 }
 
 pub fn menu_response(context: &InteractionContext) -> InteractionResponse {
-    let selected = context.values().join(", ");
-    InteractionResponse::private_message(format!("You picked: {selected}."))
+    match context.values() {
+        [selected] if matches!(selected.as_str(), "cards" | "buttons" | "forms") => {
+            InteractionResponse::private_message(format!("You picked: {selected}."))
+        }
+        _ => InteractionResponse::private_message("Pick one of the listed components."),
+    }
 }
 
 pub fn feedback_response(context: &InteractionContext) -> InteractionResponse {
-    let feedback = context.text_option("impression").unwrap_or("nothing yet");
-    InteractionResponse::private_message(format!("Feedback received: {feedback}"))
+    let message = match context.text_option("impression") {
+        Some(text) if !text.trim().is_empty() => {
+            "Form received. This demo does not store your feedback."
+        }
+        _ => "The form contained no feedback.",
+    };
+    InteractionResponse::private_message(message)
 }
 
 pub fn suggestions() -> InteractionResponse {
-    InteractionResponse::suggestions(["matador", "components", "cards", "rust"])
+    InteractionResponse::suggestions(TOPICS)
 }
 
 fn showcase_card(topic: &str) -> Card {
@@ -66,7 +80,7 @@ fn showcase_card(topic: &str) -> Card {
         .expect("valid showcase color")
         .field("Primitive", "card")
         .field("Buttons", "action and link")
-        .footer("Quesadilla scaffold")
+        .footer("Quesadilla for Matador")
 }
 
 fn action_button(id: &str, label: &str) -> Button {

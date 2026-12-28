@@ -1,6 +1,7 @@
 use quesadilla::matador::events::{
     GatewayEvent, InteractionKind, InteractionOptionValue, parse_gateway_event,
 };
+use quesadilla::matador::interactions::InteractionToken;
 
 #[test]
 fn parses_ready_events() {
@@ -115,7 +116,10 @@ fn parses_interaction_events() {
         panic!("expected an interaction");
     };
     assert_eq!(interaction.id.as_str(), "123");
-    assert_eq!(interaction.token.as_str(), "token-one");
+    assert_eq!(
+        interaction.token,
+        InteractionToken::parse("token-one").unwrap()
+    );
     assert_eq!(interaction.kind, Some(InteractionKind::Chat));
     assert_eq!(interaction.name.as_deref(), Some("ping"));
 }
@@ -271,4 +275,30 @@ fn repeated_array_option_names_are_rejected_instead_of_overwritten() {
     );
 
     assert!(result.is_err());
+}
+
+#[test]
+fn rejects_ambiguous_or_incomplete_options_even_when_null() {
+    for options in [
+        r#"{"choice":null,"choice":true}"#,
+        r#"[{"name":"choice","value":null},{"id":"choice","value":"x"}]"#,
+        r#"[{"id":"choice","name":"other","value":true}]"#,
+        r#"[{"name":"choice"}]"#,
+        r#"[["choice",true]]"#,
+        r#"{" ":false}"#,
+    ] {
+        let event = format!(
+            r#"{{"t":"INTERACTION","d":{{"id":"1","token":"fixture","options":{options}}}}}"#
+        );
+        assert!(parse_gateway_event(&event).is_err(), "accepted {options}");
+    }
+}
+
+#[test]
+fn malformed_types_do_not_echo_untrusted_json_values() {
+    let error = parse_gateway_event(
+        r#"{"t":"INTERACTION","d":{"id":"1","token":"fixture","values":"private-marker"}}"#,
+    )
+    .unwrap_err();
+    assert!(!format!("{error} {error:?}").contains("private-marker"));
 }

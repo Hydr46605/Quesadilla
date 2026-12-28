@@ -1,6 +1,7 @@
 use quesadilla::app::commands;
 use quesadilla::app::interaction_context::InteractionContext;
 use quesadilla::app::interaction_router::InteractionRouter;
+use quesadilla::matador::commands::PermissionMask;
 use quesadilla::matador::events::{
     GatewayEvent, InteractionContextIds, InteractionEvent, InteractionKind, InteractionOptions,
     parse_gateway_event,
@@ -8,6 +9,67 @@ use quesadilla::matador::events::{
 use quesadilla::matador::ids::MatadorId;
 use quesadilla::matador::interactions::{InteractionResponse, InteractionToken};
 use serde_json::json;
+
+#[tokio::test]
+async fn help_uses_the_registered_names_and_omits_permission_gated_commands() {
+    let catalog = commands::catalog(PermissionMask::from_bits(32));
+    let definitions = serde_json::to_value(catalog.definitions()).unwrap();
+    let router = catalog.into_router();
+    let response = router
+        .route(&interaction(InteractionKind::Chat, "help"))
+        .await;
+    assert!(response.is_private());
+    let help = response.content().unwrap();
+    for command in definitions.as_array().unwrap() {
+        let name = command["name"].as_str().unwrap();
+        if name == "showcase" {
+            assert_eq!(command["needs"], "32");
+            assert!(!help.contains("/showcase"));
+        } else {
+            assert!(command.get("needs").is_none());
+            assert!(help.contains(&format!("/{name}:")));
+        }
+    }
+}
+
+#[tokio::test]
+async fn each_about_button_updates_only_the_private_card() {
+    let router = commands::interaction_router();
+    let about = router
+        .route(&interaction(InteractionKind::Chat, "about"))
+        .await;
+    let wire = serde_json::to_value(about).unwrap();
+    assert_eq!(wire["private"], true);
+    let buttons = wire["buttons"].as_array().unwrap();
+    assert_eq!(buttons.len(), 3);
+    for button in buttons {
+        let name = button["id"].as_str().unwrap();
+        let reply = router
+            .route(&interaction(InteractionKind::Button, name))
+            .await;
+        let update = serde_json::to_value(reply).unwrap();
+        assert_eq!(update["update"], true);
+        assert_eq!(update["private"], true);
+        assert_ne!(update["cards"][0]["color"], wire["cards"][0]["color"]);
+        assert_eq!(update["buttons"], wire["buttons"]);
+    }
+}
+
+#[tokio::test]
+async fn showcase_never_rebroadcasts_mentions_or_form_input() {
+    let router = commands::interaction_router();
+    for payload in [
+        r#"{"kind":"chat","name":"showcase","options":{"topic":"<@123>"}}"#,
+        r#"{"kind":"menu","name":"showcase:menu","values":["<@123>"]}"#,
+        r#"{"kind":"form","name":"showcase-feedback","options":{"impression":"<@123>"}}"#,
+    ] {
+        let mut event: serde_json::Value = serde_json::from_str(payload).unwrap();
+        event["id"] = json!("1");
+        event["token"] = json!("fixture");
+        let response = router.route(&serde_json::from_value(event).unwrap()).await;
+        assert!(!serde_json::to_string(&response).unwrap().contains("<@123>"));
+    }
+}
 
 #[tokio::test]
 // 25 lines: the regression scenario compares two existing commands and the unknown-command fallback together.

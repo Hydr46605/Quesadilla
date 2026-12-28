@@ -1,11 +1,10 @@
 mod interaction;
+mod options;
 mod ready;
 mod server_lifecycle;
 
-pub use interaction::{
-    InteractionContextIds, InteractionEvent, InteractionKind, InteractionOptionValue,
-    InteractionOptions,
-};
+pub use interaction::{InteractionContextIds, InteractionEvent, InteractionKind};
+pub use options::{InteractionOptionValue, InteractionOptions};
 pub use ready::ReadyEvent;
 
 use serde::Deserialize;
@@ -36,7 +35,22 @@ struct InteractionEnvelope {
 
 pub fn parse_gateway_event(text: &str) -> Result<GatewayEvent> {
     let event_type: GatewayEventType = serde_json::from_str(text)?;
-    match event_type.event_type.as_str() {
+    decode_event(&event_type.event_type, text)
+}
+
+pub(super) fn session_event(text: &str) -> Result<GatewayEvent> {
+    let event_type: GatewayEventType = serde_json::from_str(text)?;
+    match decode_event(&event_type.event_type, text) {
+        Err(error) if event_type.event_type == "INTERACTION" => {
+            tracing::warn!(%error, "discarding malformed interaction");
+            Ok(GatewayEvent::Ignored)
+        }
+        result => result,
+    }
+}
+
+fn decode_event(event_type: &str, text: &str) -> Result<GatewayEvent> {
+    match event_type {
         "READY" => ready::parse_ready_event(text).map(GatewayEvent::Ready),
         "SERVER_CREATE" => server_lifecycle_event(text, GatewayEvent::ServerCreated),
         "SERVER_DELETE" => server_lifecycle_event(text, GatewayEvent::ServerDeleted),

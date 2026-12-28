@@ -1,22 +1,22 @@
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::error::{QuesadillaError, Result};
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
 pub struct InteractionToken(String);
 
 impl InteractionToken {
     pub fn parse(value: &str) -> Result<Self> {
-        if value.is_empty() || value.chars().any(char::is_control) {
+        if matches!(value, "" | "." | "..") || value.chars().any(char::is_control) {
             return Err(QuesadillaError::InvalidInteractionToken);
         }
         Ok(Self(value.to_owned()))
     }
 
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 }
@@ -26,12 +26,6 @@ impl TryFrom<String> for InteractionToken {
 
     fn try_from(value: String) -> Result<Self> {
         Self::parse(&value)
-    }
-}
-
-impl From<InteractionToken> for String {
-    fn from(value: InteractionToken) -> Self {
-        value.0
     }
 }
 

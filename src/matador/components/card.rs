@@ -3,7 +3,7 @@ use serde::{Serialize, Serializer};
 use crate::error::{QuesadillaError, Result};
 use crate::matador::components::LinkUrl;
 
-// Cohesive wire builder: methods compose one card, while transport validation stays centralized.
+#[must_use]
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Card {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -63,8 +63,14 @@ impl Card {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if self.title.is_some()
-            || self.text.is_some()
+        if self
+            .title
+            .as_ref()
+            .is_some_and(|title| !title.trim().is_empty())
+            || self
+                .text
+                .as_ref()
+                .is_some_and(|text| !text.trim().is_empty())
             || self.picture.is_some()
             || !self.fields.is_empty()
         {
@@ -118,7 +124,7 @@ pub struct CardPicture(String);
 
 impl CardPicture {
     pub fn parse(value: &str) -> Result<Self> {
-        if value.is_empty() || value.chars().any(char::is_control) {
+        if value.trim().is_empty() || value.chars().any(char::is_control) {
             return Err(QuesadillaError::InvalidCardPicture);
         }
         Ok(Self(value.to_owned()))

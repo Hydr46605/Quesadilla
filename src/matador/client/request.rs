@@ -24,69 +24,70 @@ pub(crate) const DEFAULT_POLICY: RequestPolicy = RequestPolicy {
     timeout: DEFAULT_TIMEOUT,
     rate_limit_retries: MAX_RATE_LIMIT_RETRIES,
 };
-pub(crate) const INTERACTION_POLICY: RequestPolicy = RequestPolicy {
+const INTERACTION_POLICY: RequestPolicy = RequestPolicy {
     timeout: INTERACTION_TIMEOUT,
     rate_limit_retries: 0,
 };
 
+pub(crate) enum Route {
+    Standard(&'static str),
+    Interaction,
+}
+
+impl Route {
+    pub(crate) fn pattern(&self) -> &'static str {
+        match self {
+            Self::Standard(pattern) => pattern,
+            Self::Interaction => "/interactions/{id}/{token}",
+        }
+    }
+}
+
+pub(super) enum InteractionAction {
+    Answer,
+    Edit,
+    Withdraw,
+}
+
 pub(crate) struct RequestSpec {
     pub(crate) method: Method,
-    pub(crate) route: &'static str,
+    pub(crate) route: Route,
     pub(crate) path: String,
     pub(crate) query: Vec<(&'static str, String)>,
     pub(crate) body: Option<Vec<u8>>,
     pub(crate) policy: RequestPolicy,
 }
 
-// 63 lines: constructors assemble one wire request shape; splitting them would duplicate the same policy types.
 impl RequestSpec {
-    // 4 parameters: method, stable route name, concrete path, and policy are independent wire-request parts.
-    fn new(
-        method: Method,
-        route: &'static str,
-        path: impl Into<String>,
-        policy: RequestPolicy,
-    ) -> Self {
+    pub(super) fn new(method: Method, route: &'static str, path: impl Into<String>) -> Self {
         Self {
             method,
-            route,
+            route: Route::Standard(route),
             path: path.into(),
+            query: Vec::new(),
+            body: None,
+            policy: DEFAULT_POLICY,
+        }
+    }
+
+    pub(super) fn interaction(
+        action: InteractionAction,
+        id: &MatadorId,
+        token: &InteractionToken,
+    ) -> Self {
+        let (method, policy) = match action {
+            InteractionAction::Answer => (Method::POST, INTERACTION_POLICY),
+            InteractionAction::Edit => (Method::PATCH, DEFAULT_POLICY),
+            InteractionAction::Withdraw => (Method::DELETE, DEFAULT_POLICY),
+        };
+        Self {
+            method,
+            route: Route::Interaction,
+            path: format!("/interactions/{id}/{}", encode_path_segment(token.as_str())),
             query: Vec::new(),
             body: None,
             policy,
         }
-    }
-
-    pub(crate) fn get(route: &'static str, path: impl Into<String>, policy: RequestPolicy) -> Self {
-        Self::new(Method::GET, route, path, policy)
-    }
-
-    pub(crate) fn put(route: &'static str, path: impl Into<String>, policy: RequestPolicy) -> Self {
-        Self::new(Method::PUT, route, path, policy)
-    }
-
-    pub(crate) fn post(
-        route: &'static str,
-        path: impl Into<String>,
-        policy: RequestPolicy,
-    ) -> Self {
-        Self::new(Method::POST, route, path, policy)
-    }
-
-    pub(crate) fn patch(
-        route: &'static str,
-        path: impl Into<String>,
-        policy: RequestPolicy,
-    ) -> Self {
-        Self::new(Method::PATCH, route, path, policy)
-    }
-
-    pub(crate) fn delete(
-        route: &'static str,
-        path: impl Into<String>,
-        policy: RequestPolicy,
-    ) -> Self {
-        Self::new(Method::DELETE, route, path, policy)
     }
 
     pub(crate) fn query(mut self, key: &'static str, value: impl Into<String>) -> Self {
@@ -123,13 +124,6 @@ fn calculate_rate_limit_delay(response: &Response) -> Duration {
         .filter(|seconds| seconds.is_finite())
         .unwrap_or(DEFAULT_RATE_LIMIT_DELAY_SECONDS);
     Duration::from_secs_f64(seconds.clamp(0.1, MAX_RETRY_AFTER_SECONDS))
-}
-
-pub(crate) fn interaction_path(interaction_id: &MatadorId, token: &InteractionToken) -> String {
-    format!(
-        "/interactions/{interaction_id}/{}",
-        encode_path_segment(token.as_str())
-    )
 }
 
 fn encode_path_segment(value: &str) -> String {

@@ -7,18 +7,18 @@ use reqwest::Url;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::handshake::client::Request;
-use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Bytes, Error as WebSocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_config};
 
 use crate::error::{QuesadillaError, Result};
-use crate::matador::events::{GatewayEvent, parse_gateway_event};
+use crate::matador::events::{GatewayEvent, session_event};
 use crate::matador::gateway_shard::GatewayShard;
 use crate::matador::gateway_state::{
     GatewayReadState, GatewaySessionReadiness, READ_TIMEOUT, READY_TIMEOUT, ReconnectState,
 };
+use crate::matador::origin::validate_origin;
 use crate::matador::token::BotToken;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -29,6 +29,7 @@ const MAX_GATEWAY_WRITE_BUFFER_BYTES: usize = 256 * 1024;
 
 type MatadorSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+/// One Matador WebSocket, optionally scoped to a zero-based shard.
 pub struct MatadorGateway {
     base_url: Url,
     token: Arc<BotToken>,
@@ -61,6 +62,8 @@ impl MatadorGateway {
         }
     }
 
+    /// Deliver events in order after READY. The handler backpressures the socket;
+    /// enqueue long-running work rather than waiting for it here.
     pub async fn listen<HandleEvent, EventFuture>(&self, mut on_event: HandleEvent) -> Result<()>
     where
         HandleEvent: FnMut(GatewayEvent) -> EventFuture,
@@ -70,7 +73,7 @@ impl MatadorGateway {
         loop {
             let outcome = self.receive_events(&mut on_event).await;
             let result = match outcome.result {
-                Err(error) if is_authentication_error(&error) => return Err(error),
+                Err(error) if is_permanent_failure(&error) => return Err(error),
                 result => result,
             };
             reconnect.record_connection_end(outcome.readiness)?;
@@ -87,27 +90,23 @@ impl MatadorGateway {
         HandleEvent: FnMut(GatewayEvent) -> EventFuture,
         EventFuture: Future<Output = ()>,
     {
+        let mut socket = match self.connect().await {
+            Ok(socket) => socket,
+            Err(error) => {
+                return SessionOutcome {
+                    readiness: GatewaySessionReadiness::NotReady,
+                    result: Err(error),
+                };
+            }
+        };
         let mut state = GatewayReadState::new();
-        let result = self.run_session(on_event, &mut state).await;
+        let result = read_messages(&mut socket, on_event, &mut state).await;
         let readiness = if state.is_ready() {
             GatewaySessionReadiness::Ready
         } else {
             GatewaySessionReadiness::NotReady
         };
         SessionOutcome { readiness, result }
-    }
-
-    async fn run_session<HandleEvent, EventFuture>(
-        &self,
-        on_event: &mut HandleEvent,
-        state: &mut GatewayReadState,
-    ) -> Result<()>
-    where
-        HandleEvent: FnMut(GatewayEvent) -> EventFuture,
-        EventFuture: Future<Output = ()>,
-    {
-        let mut socket = self.connect().await?;
-        read_messages(&mut socket, on_event, state).await
     }
 
     async fn connect(&self) -> Result<MatadorSocket> {
@@ -122,10 +121,9 @@ impl MatadorGateway {
     fn connect_request(&self) -> Result<Request> {
         let url = gateway_url_for(&self.base_url, self.shard)?;
         let mut request = url.as_str().into_client_request()?;
-        let authorization = format!("Bot {}", self.token.as_str());
-        let header_value = HeaderValue::from_str(&authorization)
-            .map_err(|error| QuesadillaError::GatewayConfiguration(error.to_string()))?;
-        request.headers_mut().insert("authorization", header_value);
+        request
+            .headers_mut()
+            .insert("authorization", self.token.authorization()?);
         Ok(request)
     }
 }
@@ -217,11 +215,13 @@ where
     HandleEvent: FnMut(GatewayEvent) -> EventFuture,
     EventFuture: Future<Output = ()>,
 {
-    let event = parse_gateway_event(text)?;
+    let event = session_event(text)?;
     if matches!(event, GatewayEvent::Ready(_)) {
         state.mark_ready();
     }
-    on_event(event).await;
+    if state.is_ready() && !matches!(event, GatewayEvent::Ignored) {
+        on_event(event).await;
+    }
     Ok(MessageDisposition::Continue)
 }
 
@@ -261,14 +261,11 @@ fn gateway_websocket_config() -> WebSocketConfig {
 }
 
 fn gateway_url_for(base_url: &Url, shard: Option<GatewayShard>) -> Result<Url> {
-    let scheme = match base_url.scheme() {
-        "https" => "wss",
-        "http" => "ws",
-        scheme => {
-            return Err(QuesadillaError::GatewayConfiguration(format!(
-                "unsupported scheme {scheme}"
-            )));
-        }
+    validate_origin(base_url).map_err(QuesadillaError::InvalidOrigin)?;
+    let scheme = if base_url.scheme() == "https" {
+        "wss"
+    } else {
+        "ws"
     };
     let mut url = base_url.clone();
     url.set_scheme(scheme).map_err(|_| {
@@ -288,11 +285,14 @@ fn gateway_timeout_error(operation: &'static str, timeout: Duration) -> Quesadil
     }
 }
 
-fn is_authentication_error(error: &QuesadillaError) -> bool {
+fn is_permanent_failure(error: &QuesadillaError) -> bool {
     match error {
-        QuesadillaError::WebSocketTransport(WebSocketError::Http(response)) => {
-            matches!(response.status().as_u16(), 401 | 403)
+        QuesadillaError::GatewayHandshake { status } => {
+            (300..500).contains(status) && !matches!(status, 408 | 429)
         }
+        QuesadillaError::GatewayConfiguration(_)
+        | QuesadillaError::InvalidOrigin(_)
+        | QuesadillaError::InvalidBotToken => true,
         _ => false,
     }
 }

@@ -4,7 +4,7 @@ Date: 2026-12-28
 
 ## Sources
 
-- Public Matador site and embedded developer documentation: <https://matador.chat/> and `/developers/docs`
+- Public Matador site and [developer documentation](https://matador.chat/developers/docs), including the embedded *Building on Matador* text in web build `e3066297e521`
 - OpenID Connect discovery document: <https://matador.chat/.well-known/openid-configuration>
 - Public crates.io metadata for the `matador` crate name
 - Public PyPI and repository metadata for the unofficial `matador-chat` Python package
@@ -66,9 +66,17 @@ PATCH,DELETE /channels/{channel}/messages/{message}
 
 Quesadilla implements only the application-needed `POST`, `PATCH`, and `DELETE` operations. Message reads, edits history, reactions, threads, pins, and other channel administration routes remain intentionally outside the narrow client until a real feature needs them.
 
-Message responses can include `content`, `cards`, `buttons`, and `menus`. `private` restricts visibility to the invoker. `update` changes the message that a component is attached to instead of creating a new message. `form` opens a form, and `choices` supplies suggestions for a `suggest` interaction. The first Quesadilla increment used only `content` and `private`; later increments use the native model described here.
+Message responses can include `content`, `cards`, `buttons`, and `menus`. `private` restricts visibility to the invoker. `update` changes the message that a component is attached to instead of creating a new message. `form` opens a form, and `choices` supplies suggestions for a `suggest` interaction. Matador documents `previews: false` for both channel messages and answers. This input is distinct from the `preview` marker on an automatically generated card.
 
-Commands have kind `chat` for slash commands, or `message`/`person` for context-menu commands. Command option kinds are `text`, `number`, `flag`, `person`, `channel`, and `role`. Options can be required, can carry static `choices`, and can set `suggest` so the application is asked for choices while a person types. In live registration observations, Matador normalizes permission requirements as `needs`, a stringified integer bit mask such as `"0"`; numeric JSON values are rejected for that field. The semantic mapping of individual permission bits is not yet part of Quesadilla's contract.
+An interaction PATCH replaces the entire answer. Repeat `update` on an edit of an in-place update. A channel message PATCH instead keeps omitted fields and removes a component list when explicitly sent as `[]`. The current channel builder omits empty lists and does not express explicit list removal.
+
+The documented action button styles are plain, `main: true`, or a named `color` (`red`, `green`, `blue`). Quesadilla uses the named colors for the `/about` card. The platform can turn explicit person or role mentions inside a card into notifications. The showcase therefore uses a fixed topic list rather than copying arbitrary text into a public card.
+
+Commands have kind `chat` for slash commands, or `message`/`person` for context-menu commands. Command option kinds are `text`, `number`, `flag`, `person`, `channel`, and `role`. Options can be required, can carry static `choices`, and can set `suggest` so the application is asked for choices while a person types. In live registration observations, Matador normalizes permission requirements as `needs`, a stringified integer bit mask such as `"0"`; numeric JSON values are rejected for that field. The portal describes this as hiding commands, not granting the bot rights or authorizing a later interaction. Quesadilla accepts the operator's decimal Matador mask without assigning bit names from another service.
+
+### Application identity
+
+The developer portal offers **Change icon** for an application. The public site also describes decorations, frames and banners for accounts. Neither establishes a bot-token route or payload for changing a global profile. The published bot documentation reviewed on 2026-12-28 does not specify one. A card's `picture`, color or footer belongs to the message, not the application. No user session or private portal API is part of the bot client.
 
 Cards use `title`, `text`, `url`, `color`, `fields`, `footer`, and `picture` inputs. Card fields use `name` and `value`. Buttons are either action buttons (`id`, `label`, optional `main`) or link buttons (`label`, `url`). Menus use `id`, `hint`, and `choices` whose entries use `value` and `label`. Forms use `id`, `title`, and `fields` whose entries use `id`, `label`, and optional `long`.
 

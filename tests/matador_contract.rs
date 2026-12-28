@@ -1,14 +1,64 @@
+use std::sync::Arc;
+
 use quesadilla::error::QuesadillaError;
 use quesadilla::matador::client::MatadorClient;
 use quesadilla::matador::commands::CommandDefinition;
 use quesadilla::matador::ids::MatadorId;
 use quesadilla::matador::interactions::{InteractionResponse, InteractionToken};
+use quesadilla::matador::token::BotToken;
+use reqwest::Url;
 use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 mod contract_fixtures;
 use contract_fixtures::{contract_client, json_error, json_response, matador_id, server_id};
+
+#[test]
+fn direct_client_construction_also_checks_the_origin() {
+    let credential = Arc::new(BotToken::parse("fixture").unwrap());
+    for source in [
+        "http://example.org",
+        "https://user@example.org",
+        "https://example.org/?x",
+    ] {
+        let client = MatadorClient::new(Url::parse(source).unwrap(), credential.clone());
+        assert!(matches!(client, Err(QuesadillaError::InvalidOrigin(_))));
+    }
+}
+
+#[tokio::test]
+async fn interaction_diagnostics_discard_reflected_paths_and_credentials() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(json_error(
+            400,
+            "path-marker",
+            "/interactions/123/path%2Dmarker",
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let token = InteractionToken::parse("path-marker").unwrap();
+    let error = answer_ping(&contract_client(&server), &matador_id("123"), &token)
+        .await
+        .unwrap_err();
+    assert!(!format!("{error} {error:?}").contains("marker"));
+    assert_eq!(into_matador_api_error(error).status, 400);
+}
+
+#[tokio::test]
+async fn bot_credentials_and_raw_error_pages_never_reach_diagnostics() {
+    for response in [
+        json_error(403, "contract-token", "Bot contract-token"),
+        ResponseTemplate::new(502).set_body_string("contract-token"),
+    ] {
+        let server = MockServer::start().await;
+        mount_get_response(&server, "/api/v1/bot", response, 1).await;
+        let error = bot_application_error(&server).await;
+        assert!(!format!("{error} {error:?}").contains("contract-token"));
+    }
+}
 
 #[tokio::test]
 async fn bot_application_sends_the_bot_authorization_header() {

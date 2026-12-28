@@ -5,10 +5,13 @@ use crate::matador::components::{
     Button, Card, MAX_BUTTONS, MAX_CARDS, MAX_MENUS, Menu, validate_cards, validate_component_count,
 };
 
+#[must_use]
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct MessagePayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previews: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     cards: Vec<Card>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -24,6 +27,12 @@ impl MessagePayload {
 
     pub fn with_content(mut self, content: impl Into<String>) -> Self {
         self.content = Some(content.into());
+        self
+    }
+
+    /// On PATCH, `false` removes existing automatic link previews.
+    pub fn without_previews(mut self) -> Self {
+        self.previews = Some(false);
         self
     }
 

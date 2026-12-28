@@ -1,72 +1,117 @@
-# Quesadilla
+[![Quesadilla. Open the animated wordmark.](docs/art/banner.png)](docs/art/animation.gif)
 
-Quesadilla is a Rust bot application for [Matador.chat](https://matador.chat). It is a small but production-oriented foundation for a multi-guild Matador application: typed wire boundaries, global command registration, native interaction components, bounded interaction workers, gateway recovery, rate-limit awareness, and explicit security constraints.
+**[Run the bot](#run-the-bot) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification) · [Changelog](CHANGELOG.md)**
 
-The current application is still a scaffold rather than a finished product. It ships three working commands that exercise the runtime and Matador's native interaction surface.
+Quesadilla is a standalone [Matador](https://matador.chat) bot written in Rust 2024. Follow `/ping` from a WebSocket event to a JSON answer, then try cards, buttons, menus and forms with `/showcase`.
 
-## Features
+The repository includes its own **unofficial, bot-only client** for the [Matador API](https://matador.chat/developers/docs). It needs no database, inbound port or user account credentials.
 
-- Multi-guild command registration through Matador's global application command list.
-- Optional single-server command registration for development.
-- Typed server ids, interaction context ids, and zero-based gateway shard configuration.
-- `READY`-authoritative tracking of visible server installations, with opportunistic server lifecycle updates.
-- Native Matador cards, buttons, menus, forms, suggestions, private responses, and in-place updates.
-- Interaction responses inside Matador's deadline, with bounded workers, cancellation, panic isolation, backpressure, and owned shutdown.
-- Hardened HTTP and WebSocket boundaries: no credential-following redirects, explicit timeouts, bounded response bodies and frames, sanitized diagnostics, and typed tokens.
-- Opt-in cleanup of obsolete server-scoped command rows during migration to global commands.
-- GitHub Actions validation and tag-driven cross-platform releases.
+## Run the bot
 
-## Requirements
+> [!IMPORTANT]
+> Starting the bot **replaces the entire command list** in the selected scope. Use a dedicated application. For a first run, set `MATADOR_COMMAND_SERVER_ID` to a development server. Without it, registration is global.
 
-- A recent stable Rust toolchain with `rustfmt` and `clippy`.
-- A Matador application and bot token from the Matador developer portal.
-- The bot application installed in at least one Matador server for server-visible behavior.
+### Choose a build
 
-## Quick start
+**Standalone:** Download the archive for your system from [Releases](https://github.com/Hydr46605/Quesadilla/releases) when available. Verify the matching `.sha256` file, then extract the archive and open a terminal in the extracted directory. The archive includes `.env.example`. Rust is not required.
 
-Clone the repository, then create a local environment file:
+**From source:** Use a recent stable Rust toolchain, clone this repository and run these commands from its root. Neither command needs a token.
 
 ```sh
-cp .env.example .env
+cargo build --locked
+cargo run --locked -- --commands
 ```
 
-On Windows PowerShell, use:
+### Connect to Matador
 
-```powershell
-Copy-Item .env.example .env
+1. Create an application in the [developer portal](https://matador.chat/developers). Open **Bot** to issue a token. Use the app's invite link to add it to your test server.
+2. If you have no `.env` yet, copy [`.env.example`](.env.example) to `.env` in the directory where you will run Quesadilla. Keep this file private.
+3. Set `MATADOR_TOKEN` in `.env` or the process environment. Set the development server ID before starting. The built-in commands use interactions and do not require access to everyone's message content.
+4. Check the plan, then run the bot using the same working directory.
+
+| Build | Check locally | Start |
+| --- | --- | --- |
+| Windows archive | `.\quesadilla.exe --check` | `.\quesadilla.exe` |
+| Linux or macOS archive | `./quesadilla --check` | `./quesadilla` |
+| Source | `cargo run --locked -- --check` | `cargo run --locked` |
+
+Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop with Ctrl+C. On Unix, SIGTERM also starts a graceful shutdown.
+
+`--check` validates local settings, not credentials or installation. `--commands` prints the JSON registration payload, including configured permission masks. `--version` and `--help` work without configuration. None of these flags sends a request.
+
+### Try the commands
+
+| Command | What happens |
+| --- | --- |
+| `/ping` | Sends a public `Pong.` |
+| `/help` | Lists unrestricted commands privately, using the same descriptions as registration. |
+| `/about` | Opens a private version card. Choose Chili, Lime or Blue corn to recolor it in place. |
+| `/showcase` | Suggests topics and sends a public card. Open the form, pick a menu entry or update the card. Form and menu replies are private. The bot does not store submissions. |
+
+The `/about` buttons change only the card. To change the app icon, use **Change icon** in the portal. The repository includes a [512 px icon](docs/art/icon.png), [banner](docs/art/banner.png) and [original artwork and animation](docs/art/README.md). Matador's published bot contract does not specify a bot-token operation for editing the global avatar, banner or decorations.
+
+## Follow a ping
+
+```mermaid
+sequenceDiagram
+    participant M as Matador
+    participant Q as Quesadilla
+    participant H as Handler
+    Q->>M: Replace scoped or global commands
+    M-->>Q: READY over WebSocket
+    M-->>Q: INTERACTION /ping
+    Q->>H: Queue and route by kind and name
+    H-->>Q: Public message "Pong."
+    Q->>M: POST one interaction answer
 ```
 
-Edit `.env` and set `MATADOR_TOKEN` to the bot token. Never commit this file.
+[Gateway decoding](src/matador/events/mod.rs) turns the event into typed Rust values. [Eight workers](src/app/interaction_workers.rs) share a queue of 64. The [router](src/app/interaction_router.rs) runs the [ping handler](src/app/commands/ping.rs) and the [client](src/matador/client.rs) sends its answer.
 
-Run the bot:
+Matador allows five seconds. Quesadilla budgets 4.5 seconds locally, including queue time, and reserves the final second for the answer. It cancels late handlers and never retries the first answer. [The runtime test](tests/runtime.rs) exercises this route with a local gateway and HTTP server.
 
-```sh
-cargo run
+## Add a command
+
+In [the command catalog](src/app/commands/mod.rs), call `register_greeting(&mut catalog);` before `catalog.register_help();`. Add this function in the same module, reusing its imports. `cargo test` also compiles this example from the README.
+
+```rust
+use quesadilla::app::commands::CommandCatalog;
+use quesadilla::matador::commands::CommandDefinition;
+use quesadilla::matador::interactions::InteractionResponse;
+
+fn register_greeting(catalog: &mut CommandCatalog) {
+    let greeting = CommandDefinition::chat("hello", "Send a private greeting");
+    catalog.register(greeting, |_| async {
+        InteractionResponse::private_message("Hello from Quesadilla!")
+    });
+}
+
+let mut catalog = CommandCatalog::default();
+register_greeting(&mut catalog);
+assert_eq!(catalog.definitions()[0].name(), "hello");
 ```
 
-At startup Quesadilla replaces the application's command list, connects to the gateway, waits for `READY`, and then answers interactions. By default commands are registered globally for every server where the application is installed.
+Only the function belongs in the module. The final three lines exercise it in isolation. Run `cargo run --locked -- --commands` to inspect the new definition before starting the bot.
+
+For a command with options, start with [showcase](src/app/commands/showcase.rs) and [its routing tests](tests/interaction_router.rs). Extract values through `InteractionContext`. Component IDs match exactly first, then fall back to the prefix before `:`. That fallback is a local convention, not a Matador permission check.
 
 ## Configuration
 
-| Variable | Required | Meaning |
-| --- | --- | --- |
-| `MATADOR_TOKEN` | Yes | Bot token from the Matador developer portal. |
-| `MATADOR_URL` | No | Matador base URL. Defaults to `https://matador.chat`. Plain HTTP is accepted only for loopback contract tests. |
-| `MATADOR_COMMAND_SERVER_ID` | No | Explicit single-server development scope for command registration. Omit it for normal multi-guild global registration. |
-| `MATADOR_DELETE_SERVER_SCOPED_COMMANDS` | No | Exactly `true` or `false`; default `false`. When `true` in global mode, server-scoped command rows are deleted after global registration. This is a migration cleanup switch, not a routine synchronization feature. |
-| `MATADOR_GATEWAY_SHARD` | No | Zero-based shard pair in exactly `index,count` form, for example `0,4`. One process owns one gateway connection and at most one shard pair. |
+The process environment overrides `.env`. Only the working directory's `.env` is read, as UTF-8, up to 64 KiB. Omit unused settings rather than leaving empty values.
 
-`MATADOR_TEST_SERVER_ID` was removed. If it is still present and non-empty, startup fails explicitly; use `MATADOR_COMMAND_SERVER_ID` for development scoping.
+| Variable | Meaning |
+| --- | --- |
+| `MATADOR_TOKEN` | Required to start or check. Use a bot token, never a user session. |
+| `MATADOR_URL` | Defaults to `https://matador.chat`. Use a trusted HTTPS origin without a path, query, fragment or credentials. HTTP is for loopback tests only. |
+| `MATADOR_COMMAND_SERVER_ID` | Decimal server ID for development. Omit for global registration. Replaces `MATADOR_TEST_SERVER_ID`. |
+| `MATADOR_SHOWCASE_NEEDS` | Decimal Matador permission mask for `/showcase`. Zero adds no requirement. Use Matador values, not bit assignments from another platform. |
+| `MATADOR_GATEWAY_SHARD` | Zero-based `index,count`, e.g. `0,4`. Run one process per shard. Direct messages go to shard zero. |
+| `MATADOR_DELETE_SERVER_SCOPED_COMMANDS` | Defaults to `false`. Setting `true` in global mode **deletes all server-scoped command rows** after registration. Turn it off after migration. |
 
-## Available commands
+`needs` controls command visibility. It grants no bot permissions and does not authorize actions on buttons or forms. Never use the in-memory list of visible servers for authorization.
 
-- `/ping` — checks that the bot is answering.
-- `/about` — describes the bot.
-- `/showcase` — demonstrates native cards, action and link buttons, menus, forms, suggestions, private responses, and interaction updates.
+## Verification
 
-## Development
-
-Run the complete local verification sequence before delivering changes:
+Install `rustfmt`, `clippy` and `cargo-audit` for development. Tests use loopback servers and synthetic inputs. They never require a real bot token.
 
 ```sh
 cargo fmt --check
@@ -76,75 +121,6 @@ cargo build --locked
 cargo audit --deny warnings
 ```
 
-`cargo audit` requires the `cargo-audit` executable. The committed `Cargo.lock` is part of the contract; do not let Cargo update it silently during verification.
+[Validation](.github/workflows/validate.yml) also checks workflows with actionlint and zizmor. The [release workflow](.github/workflows/release.yml) builds Windows x64, Linux x64 and macOS arm64 archives when a `vMAJOR.MINOR.PATCH` tag matches both the manifest and changelog. Check downloads with `sha256sum -c <archive>.sha256` or compare `Get-FileHash -Algorithm SHA256 <archive>` with the published checksum.
 
-Tests are deterministic. HTTP boundary tests use local `wiremock` servers, WebSocket behavior uses loopback servers, and no test requires a real Matador token.
-
-## Continuous validation
-
-`.github/workflows/validate.yml` runs on pushes to `main`, pull requests, manual dispatch, and a weekly schedule. It validates:
-
-- GitHub Actions workflow syntax with a pinned, checksum-verified `actionlint` binary;
-- GitHub Actions security audits with a pinned, checksum-verified `zizmor` binary;
-- formatting;
-- Clippy with warnings denied;
-- tests;
-- build;
-- RustSec advisories with `cargo audit --deny warnings`.
-
-GitHub Actions dependencies are pinned to commit SHAs, checkouts do not persist credentials, and workflow permissions are least-privilege.
-
-## Releases
-
-Release tags use exactly `vMAJOR.MINOR.PATCH`. A valid release tag must satisfy three conditions:
-
-1. the tag version matches `version` in `Cargo.toml`;
-2. `CHANGELOG.md` has a matching entry;
-3. the tagged source passes the complete validation sequence.
-
-Pushing a tag such as `v0.5.0` starts `.github/workflows/release.yml`. The workflow builds release binaries for:
-
-- Linux `x86_64-unknown-linux-gnu` as `.tar.gz`;
-- Windows `x86_64-pc-windows-msvc` as `.zip`;
-- macOS `aarch64-apple-darwin` as `.tar.gz`.
-
-Every archive contains the binary and `.env.example`. Each archive has a `.sha256` file, and the release job verifies those checksums before publishing. To verify a downloaded archive locally, run `sha256sum -c <archive>.sha256` on Linux or macOS with GNU coreutils, or compare the hash with `Get-FileHash -Algorithm SHA256` on Windows.
-
-For a maintainer, the release sequence is:
-
-```sh
-git tag -a vX.Y.Z -m "Quesadilla vX.Y.Z"
-git push origin vX.Y.Z
-```
-
-Push release tags individually. GitHub does not create tag push events when more than three tags are pushed in one push operation.
-
-## Project layout
-
-```text
-src/
-  main.rs                  composition root
-  config.rs                validated environment configuration
-  app/                     application behavior and interaction routing
-  matador/                 typed Matador wire, HTTP, WebSocket, and rate-limit boundary
-tests/                     deterministic unit and contract tests
-docs/research/             verified Matador platform observations
-docs/superpowers/specs/    approved design documents
-.github/workflows/         validation and release automation
-```
-
-## Security notes
-
-- Keep bot tokens and interaction tokens out of source, tests, documentation, logs, and diagnostics.
-- Do not use Quesadilla as a selfbot or automate normal user accounts; Matador bots must come from the developer portal.
-- Treat `MATADOR_DELETE_SERVER_SCOPED_COMMANDS=true` as destructive migration cleanup. It deletes server-scoped command rows for the application.
-- The in-memory installation set is observational only. Do not use it as an authorization oracle; Matador remains authoritative for interaction delivery.
-- HTTP responses, WebSocket messages, retries, redirects, and interaction deadlines are deliberately bounded at the transport boundary.
-
-## Further documentation
-
-- [Matador API research](docs/research/matador-api.md)
-- [Initial design](docs/superpowers/specs/2026-12-28-quesadilla-design.md)
-- [Native interaction surface design](docs/superpowers/specs/2026-12-28-quesadilla-native-surface-design.md)
-- [Multi-guild installation design](docs/superpowers/specs/2026-12-28-quesadilla-multi-guild-design.md)
-- [Changelog](CHANGELOG.md)
+See [Matador API notes](docs/research/matador-api.md) for the evidence behind the client and [design records](docs/superpowers/specs/) for earlier decisions. Never share tokens, `.env` files, raw gateway events or interaction URLs in an issue.

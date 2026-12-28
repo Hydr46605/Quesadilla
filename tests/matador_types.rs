@@ -46,6 +46,8 @@ fn bot_tokens_are_redacted_in_debug_output() {
 #[test]
 fn interaction_tokens_reject_control_characters() {
     assert!(InteractionToken::parse("first\nsecond").is_err());
+    assert!(InteractionToken::parse(".").is_err());
+    assert!(InteractionToken::parse("..").is_err());
 }
 
 #[test]

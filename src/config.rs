@@ -1,9 +1,16 @@
+use std::collections::HashMap;
+use std::env::VarError;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
+
 use reqwest::Url;
 
 use crate::app::command_registration::CommandRegistration;
 use crate::error::{QuesadillaError, Result};
+use crate::matador::commands::PermissionMask;
 use crate::matador::gateway_shard::GatewayShard;
 use crate::matador::ids::ServerId;
+use crate::matador::origin::validate_origin;
 use crate::matador::token::BotToken;
 
 const TOKEN_VARIABLE: &str = "MATADOR_TOKEN";
@@ -11,8 +18,10 @@ const URL_VARIABLE: &str = "MATADOR_URL";
 const COMMAND_SERVER_VARIABLE: &str = "MATADOR_COMMAND_SERVER_ID";
 const PRUNE_COMMANDS_VARIABLE: &str = "MATADOR_DELETE_SERVER_SCOPED_COMMANDS";
 const SHARD_VARIABLE: &str = "MATADOR_GATEWAY_SHARD";
+const SHOWCASE_NEEDS_VARIABLE: &str = "MATADOR_SHOWCASE_NEEDS";
 const REMOVED_TEST_SERVER_VARIABLE: &str = "MATADOR_TEST_SERVER_ID";
 const DEFAULT_MATADOR_URL: &str = "https://matador.chat";
+const MAX_DOTENV_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug)]
 pub struct AppConfig {
@@ -20,6 +29,7 @@ pub struct AppConfig {
     pub base_url: Url,
     pub command_registration: CommandRegistration,
     pub gateway_shard: Option<GatewayShard>,
+    pub showcase_needs: PermissionMask,
 }
 
 #[derive(Default)]
@@ -29,24 +39,33 @@ pub struct EnvironmentValues<'a> {
     pub command_server_id: Option<&'a str>,
     pub delete_server_scoped_commands: Option<&'a str>,
     pub gateway_shard: Option<&'a str>,
+    pub showcase_needs: Option<&'a str>,
     pub test_server_id: Option<&'a str>,
 }
 
 impl AppConfig {
+    /// The offline command preview needs only the registration mask, never a token.
+    pub fn load_showcase_needs() -> Result<PermissionMask> {
+        let value = setting(SHOWCASE_NEEDS_VARIABLE, &load_dotenv()?)?;
+        parse_showcase_needs(value.as_deref())
+    }
+
     pub fn load() -> Result<Self> {
-        load_dotenv()?;
-        let token = environment_variable(TOKEN_VARIABLE);
-        let base_url = environment_variable(URL_VARIABLE);
-        let command_server_id = environment_variable(COMMAND_SERVER_VARIABLE);
-        let delete_server_scoped_commands = environment_variable(PRUNE_COMMANDS_VARIABLE);
-        let gateway_shard = environment_variable(SHARD_VARIABLE);
-        let test_server_id = environment_variable(REMOVED_TEST_SERVER_VARIABLE);
+        let file = load_dotenv()?;
+        let token = setting(TOKEN_VARIABLE, &file)?;
+        let base_url = setting(URL_VARIABLE, &file)?;
+        let command_server_id = setting(COMMAND_SERVER_VARIABLE, &file)?;
+        let delete_server_scoped_commands = setting(PRUNE_COMMANDS_VARIABLE, &file)?;
+        let gateway_shard = setting(SHARD_VARIABLE, &file)?;
+        let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, &file)?;
+        let test_server_id = setting(REMOVED_TEST_SERVER_VARIABLE, &file)?;
         Self::parse(EnvironmentValues {
             token: token.as_deref(),
             base_url: base_url.as_deref(),
             command_server_id: command_server_id.as_deref(),
             delete_server_scoped_commands: delete_server_scoped_commands.as_deref(),
             gateway_shard: gateway_shard.as_deref(),
+            showcase_needs: showcase_needs.as_deref(),
             test_server_id: test_server_id.as_deref(),
         })
     }
@@ -54,7 +73,7 @@ impl AppConfig {
     pub fn parse(input: EnvironmentValues<'_>) -> Result<Self> {
         reject_removed_test_server_id(input.test_server_id)?;
         let token = parse_token_input(input.token)?;
-        let base_url = parse_base_url(non_empty_value(input.base_url))?;
+        let base_url = parse_base_url(input.base_url)?;
         let command_registration = parse_command_registration(
             input.command_server_id,
             input.delete_server_scoped_commands,
@@ -66,12 +85,29 @@ impl AppConfig {
             base_url,
             command_registration,
             gateway_shard,
+            showcase_needs: parse_showcase_needs(input.showcase_needs)?,
         })
     }
 }
 
-fn environment_variable(name: &str) -> Option<String> {
-    std::env::var(name).ok()
+fn parse_showcase_needs(value: Option<&str>) -> Result<PermissionMask> {
+    value
+        .map_or(Ok(PermissionMask::zero()), PermissionMask::parse)
+        .map_err(|error| QuesadillaError::InvalidConfiguration {
+            name: SHOWCASE_NEEDS_VARIABLE,
+            reason: error.to_string(),
+        })
+}
+
+fn setting(name: &'static str, file: &HashMap<String, String>) -> Result<Option<String>> {
+    match std::env::var(name) {
+        Ok(value) => Ok(Some(value)),
+        Err(VarError::NotPresent) => Ok(file.get(name).cloned()),
+        Err(VarError::NotUnicode(_)) => Err(QuesadillaError::InvalidConfiguration {
+            name,
+            reason: "expected valid Unicode".to_owned(),
+        }),
+    }
 }
 
 fn reject_removed_test_server_id(value: Option<&str>) -> Result<()> {
@@ -84,14 +120,42 @@ fn reject_removed_test_server_id(value: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn load_dotenv() -> Result<()> {
-    match dotenvy::dotenv() {
-        Ok(_) => Ok(()),
-        Err(error) if error.not_found() => Ok(()),
-        Err(error) => Err(QuesadillaError::Dotenv {
-            reason: error.to_string(),
+fn load_dotenv() -> Result<HashMap<String, String>> {
+    match File::open(".env") {
+        Ok(file) => parse_dotenv(file),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(HashMap::new()),
+        Err(_) => Err(QuesadillaError::Dotenv {
+            reason: "cannot open file",
         }),
     }
+}
+
+fn parse_dotenv(reader: impl Read) -> Result<HashMap<String, String>> {
+    let mut contents = String::new();
+    let mut limited = reader.take(MAX_DOTENV_BYTES + 1);
+    limited
+        .read_to_string(&mut contents)
+        .map_err(|_| QuesadillaError::Dotenv {
+            reason: "cannot read UTF-8 text",
+        })?;
+    if limited.limit() == 0 {
+        return Err(QuesadillaError::Dotenv {
+            reason: "file exceeds 64 KiB",
+        });
+    }
+    dotenv_settings(&contents)
+}
+
+fn dotenv_settings(contents: &str) -> Result<HashMap<String, String>> {
+    let mut settings = HashMap::new();
+    let text = contents.trim_start_matches('\u{feff}');
+    for entry in dotenvy::from_read_iter(text.as_bytes()) {
+        let (name, value) = entry.map_err(|_| QuesadillaError::Dotenv {
+            reason: "invalid assignment",
+        })?;
+        settings.entry(name).or_insert(value);
+    }
+    Ok(settings)
 }
 
 fn non_empty_value(value: Option<&str>) -> Option<&str> {
@@ -99,9 +163,17 @@ fn non_empty_value(value: Option<&str>) -> Option<&str> {
 }
 
 fn parse_token_input(value: Option<&str>) -> Result<BotToken> {
-    let value = non_empty_value(value).ok_or(QuesadillaError::MissingEnvironmentVariable {
-        name: TOKEN_VARIABLE,
-    })?;
+    let value = value.filter(|text| !text.is_empty()).ok_or(
+        QuesadillaError::MissingEnvironmentVariable {
+            name: TOKEN_VARIABLE,
+        },
+    )?;
+    if value == "replace-with-the-bot-token-from-the-developer-portal" {
+        return Err(QuesadillaError::InvalidConfiguration {
+            name: TOKEN_VARIABLE,
+            reason: "replace the example value with your bot token".to_owned(),
+        });
+    }
     parse_token(value)
 }
 
@@ -168,6 +240,9 @@ fn parse_gateway_shard(value: Option<&str>) -> Result<Option<GatewayShard>> {
 }
 
 fn parse_shard_number(value: &str, part: &'static str) -> Result<u32> {
+    if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(invalid_shard_error("use decimal digits only"));
+    }
     value.parse::<u32>().map_err(|_| {
         invalid_shard_error(match part {
             "index" => "index must be a decimal unsigned integer",
@@ -185,42 +260,48 @@ fn invalid_shard_error(reason: &'static str) -> QuesadillaError {
 
 fn parse_base_url(value: Option<&str>) -> Result<Url> {
     let source = value.unwrap_or(DEFAULT_MATADOR_URL);
+    if source
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return Err(invalid_url_error(
+            "unexpected whitespace or control character",
+        ));
+    }
     let url = Url::parse(source).map_err(|error| QuesadillaError::InvalidConfiguration {
         name: URL_VARIABLE,
         reason: error.to_string(),
     })?;
 
-    validate_base_url(&url)?;
+    validate_origin(&url).map_err(invalid_url_error)?;
     Ok(url)
-}
-
-fn validate_base_url(url: &Url) -> Result<()> {
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(invalid_url_error("the scheme must be http or https"));
-    }
-    if url.scheme() == "http" && !is_loopback_host(url.host_str()) {
-        return Err(invalid_url_error(
-            "plain http is allowed only for a local mock server",
-        ));
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(invalid_url_error("the URL must not contain credentials"));
-    }
-    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
-        return Err(invalid_url_error(
-            "the URL must be an origin such as https://matador.chat",
-        ));
-    }
-    Ok(())
-}
-
-fn is_loopback_host(host: Option<&str>) -> bool {
-    matches!(host, Some("localhost" | "127.0.0.1" | "::1"))
 }
 
 fn invalid_url_error(reason: &str) -> QuesadillaError {
     QuesadillaError::InvalidConfiguration {
         name: URL_VARIABLE,
         reason: reason.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dotenv_reads_bom_and_keeps_the_first_assignment() {
+        let settings = parse_dotenv("\u{feff}KEY=first\nKEY=second\n".as_bytes()).unwrap();
+        assert_eq!(settings["KEY"], "first");
+    }
+
+    #[test]
+    fn dotenv_errors_never_echo_the_line() {
+        let error = parse_dotenv("KEY=private-marker bad syntax".as_bytes()).unwrap_err();
+        assert!(!format!("{error:?} {error}").contains("private-marker"));
+    }
+
+    #[test]
+    fn dotenv_read_is_bounded() {
+        assert!(parse_dotenv(std::io::repeat(b' ')).is_err());
     }
 }

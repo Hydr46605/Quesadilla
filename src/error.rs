@@ -1,4 +1,5 @@
 use thiserror::Error;
+use tokio_tungstenite::tungstenite::Error as WebSocketError;
 
 pub type Result<T> = std::result::Result<T, QuesadillaError>;
 
@@ -10,9 +11,13 @@ pub enum QuesadillaError {
     InvalidConfiguration { name: &'static str, reason: String },
     #[error("invalid Matador id: ids must be base-10 unsigned 64-bit integers")]
     InvalidMatadorId,
+    #[error("expected a decimal unsigned 64-bit Matador permission mask")]
+    InvalidPermissionMask,
     #[error("invalid bot token: tokens must be printable ASCII without whitespace")]
     InvalidBotToken,
-    #[error("invalid interaction token: tokens must not be empty or contain control characters")]
+    #[error(
+        "invalid interaction token: expected a nonempty, non-dot path segment without controls"
+    )]
     InvalidInteractionToken,
     #[error("invalid component id: ids must not be empty or contain control characters")]
     InvalidComponentId,
@@ -37,7 +42,9 @@ pub enum QuesadillaError {
     #[error("invalid form: forms need a title and at least one field")]
     InvalidForm,
     #[error("failed to load .env: {reason}")]
-    Dotenv { reason: String },
+    Dotenv { reason: &'static str },
+    #[error("invalid Matador origin: {0}")]
+    InvalidOrigin(&'static str),
     #[error("Matador API {method} {route} failed with status {status} ({code}): {message}")]
     MatadorApi {
         method: String,
@@ -50,10 +57,12 @@ pub enum QuesadillaError {
     ResponseBodyTooLarge { limit: usize },
     #[error("HTTP transport failed: {0}")]
     HttpTransport(#[from] reqwest::Error),
-    #[error("failed to encode or decode JSON: {0}")]
-    Json(#[from] serde_json::Error),
+    #[error("invalid JSON payload at line {line}, column {column}")]
+    Json { line: usize, column: usize },
+    #[error("gateway handshake failed with HTTP status {status}")]
+    GatewayHandshake { status: u16 },
     #[error("WebSocket transport failed: {0}")]
-    WebSocketTransport(#[from] tokio_tungstenite::tungstenite::Error),
+    WebSocketTransport(&'static str),
     #[error("gateway configuration is invalid: {0}")]
     GatewayConfiguration(String),
     #[error("gateway {operation} timed out after {timeout_ms} ms")]
@@ -65,4 +74,27 @@ pub enum QuesadillaError {
     GatewayReconnectsExhausted { attempts: u32 },
     #[error("shutdown signal failed: {0}")]
     ShutdownSignal(#[from] std::io::Error),
+}
+
+impl From<serde_json::Error> for QuesadillaError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json {
+            line: error.line(),
+            column: error.column(),
+        }
+    }
+}
+
+impl From<tokio_tungstenite::tungstenite::Error> for QuesadillaError {
+    fn from(error: tokio_tungstenite::tungstenite::Error) -> Self {
+        match error {
+            WebSocketError::Http(response) => Self::GatewayHandshake {
+                status: response.status().as_u16(),
+            },
+            WebSocketError::Io(_) => Self::WebSocketTransport("I/O error"),
+            WebSocketError::Tls(_) => Self::WebSocketTransport("TLS error"),
+            WebSocketError::Capacity(_) => Self::WebSocketTransport("size limit exceeded"),
+            _ => Self::WebSocketTransport("connection or protocol error"),
+        }
+    }
 }

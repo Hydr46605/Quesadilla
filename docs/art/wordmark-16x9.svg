@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-label="Quesadilla">
+  <title>Quesadilla</title>
+  <defs>
+    <linearGradient id="sfondo" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="895">
+      <stop offset="0" stop-color="#0f0f0f"/>
+      <stop offset="0.078212" stop-color="#0d0d0d"/>
+      <stop offset="0.18994" stop-color="#0a0a0a"/>
+      <stop offset="0.3352" stop-color="#070707"/>
+      <stop offset="0.45251" stop-color="#070707"/>
+      <stop offset="0.53408" stop-color="#080808"/>
+      <stop offset="0.58101" stop-color="#0b0b0b"/>
+      <stop offset="0.6257" stop-color="#0f0f0f"/>
+      <stop offset="0.65363" stop-color="#121212"/>
+      <stop offset="0.67933" stop-color="#151515"/>
+      <stop offset="0.69609" stop-color="#181818"/>
+      <stop offset="0.69609" stop-color="#060606"/>
+      <stop offset="0.71508" stop-color="#060606"/>
+      <stop offset="0.77095" stop-color="#040404"/>
+      <stop offset="0.83799" stop-color="#020202"/>
+      <stop offset="0.88268" stop-color="#010101"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <linearGradient id="lettere" gradientUnits="userSpaceOnUse" x1="0" y1="39.16" x2="0" y2="111.80">
+      <stop offset="0" stop-color="#fefefe"/>
+      <stop offset="0.0078125" stop-color="#fefefe"/>
+      <stop offset="0.0078125" stop-color="#f6f6f6"/>
+      <stop offset="0.0625" stop-color="#f6f6f6"/>
+      <stop offset="0.25781" stop-color="#f9f9f9"/>
+      <stop offset="0.45312" stop-color="#fbfbfb"/>
+      <stop offset="0.76562" stop-color="#fdfdfd"/>
+      <stop offset="1" stop-color="#fefefe"/>
+    </linearGradient>
+    <linearGradient id="iniziale" gradientUnits="userSpaceOnUse" x1="0" y1="651.42" x2="0" y2="1000.68">
+      <stop offset="0" stop-color="#fefefe"/>
+      <stop offset="0.0078125" stop-color="#fefefe"/>
+      <stop offset="0.0078125" stop-color="#f6f6f6"/>
+      <stop offset="0.0625" stop-color="#f6f6f6"/>
+      <stop offset="0.25781" stop-color="#f9f9f9"/>
+      <stop offset="0.45312" stop-color="#fbfbfb"/>
+      <stop offset="0.76562" stop-color="#fdfdfd"/>
+      <stop offset="1" stop-color="#fefefe"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1254" transform="scale(1 0.8612440191)" fill="url(#sfondo)"/>
+  <g transform="scale(.8612440191)" fill="url(#lettere)" fill-rule="evenodd">
+    <g transform="translate(307.66 553) scale(1.762)">
+      <g transform="scale(.208) translate(-303.3 -463.15)" fill="url(#iniziale)">
+        <path id="anello" d="M520.15 317.55H731.44
+          C848.85 317.55 940.32 418.33 940.32 538.41V725
+          C940.32 733.81 936.54 736.51 928.2 732.5L811.4 674.5
+          C809.1 673.36 808.6 672.05 808.6 668V559.28
+          C808.6 506.53 763.62 454.48 712.15 454.48H541.11
+          C488.84 454.48 435.86 502.8 435.86 564.25V695.14
+          C435.86 744.06 474.19 801.72 538.45 801.72H631.7
+          C636.33 801.72 637.32 802.4 638.14 804.5
+          C640.33 810.12 663.63 868.95 685 928.3
+          C687.89 936.33 683.96 939.1 677 939.1H529.91
+          C417.72 939.1 303.3 844.45 303.3 711.01V533.91
+          C303.3 415.91 409.52 317.55 520.15 317.55Z"/>
+        <path id="cursore" d="M639.55 696.3
+          C639.55 678.89 654.22 660.95 678.5 660.95
+          C693.93 660.95 703.28 665 763.67 695.5L930.78 780.9
+          C935.2 783.17 954.05 792.77 954.05 810.8
+          C954.05 821.63 949.99 842.86 896.18 882.84
+          C891.32 886.45 837.83 928.12 786 957.15
+          C773.75 964.01 766.25 966.45 759.68 966.45
+          C747.33 966.45 739.15 959.64 732.01 942.43
+          C705.95 879.65 656.53 754.51 653.01 745.5
+          C641.23 715.3 639.55 706.49 639.55 696.3Z"/>
+      </g>
+      <path transform="translate(146 0)" d="M3 0H24Q27 0 27 3V55
+      C27 69 33 76 46 76C59 76 68 67 68 53V3Q68 0 71 0H92Q95 0 95 3V95
+      Q95 98 92 98H73Q70 98 70 95V87C64 96 53 100 39 100C14 100 0 84 0 58V3Q0 0 3 0Z"/>
+      <path transform="translate(252 0)" d="M0 47C0 17 20-2 50-2C80-2 98 18 98 47V55Q98 58 95 58H27
+      C29 72 37 79 51 79C61 79 67 76 71 71Q72 69 75 69H94Q97 69 96 72
+      C90 90 74 100 50 100C20 100 0 81 0 51Z
+      M27 40H72C71 27 62 19 50 19C37 19 29 26 27 40Z"/>
+      <path transform="translate(359 0)" d="M43-2C67-2 84 8 86 27Q86.4 30 83 30H63Q61 30 60 28
+      C58 21 51 18 42 18C32 18 27 21 27 27
+      C27 33 32 35 50 38C76 42 88 50 88 68
+      C88 89 71 100 44 100C18 100 1 89 0 70Q-.2 67 3 67H23Q26 67 27 70
+      C29 77 36 80 45 80C56 80 62 77 62 71C62 65 57 63 39 60
+      C14 56 1 49 1 30C1 10 18-2 43-2Z"/>
+      <path transform="translate(456 0)" d="M103 3V95Q103 98 100 98H80Q77 98 77 95V87
+      C70 96 59 100 45 100C18 100 0 80 0 51V47C0 18 18-2 45-2
+      C59-2 70 3 77 11V3Q77 0 80 0H100Q103 0 103 3Z
+      M27 47V51C27 66 36 76 51.5 76S76 66 76 51V47C76 32 67 22 51.5 22S27 32 27 47Z"/>
+      <path transform="translate(570 0)" d="M103 -28V95Q103 98 100 98H80Q77 98 77 95V87
+      C70 96 59 100 45 100C18 100 0 80 0 51V47C0 18 18-2 45-2
+      C59-2 70 3 76 11V-28Q76-31 79-31H100Q103-31 103-28Z
+      M27 47V51C27 66 36 76 51.5 76S76 66 76 51V47C76 32 67 22 51.5 22S27 32 27 47Z"/>
+      <path transform="translate(689 0)" d="M3 0H24Q27 0 27 3V95Q27 98 24 98H3Q0 98 0 95V3Q0 0 3 0Z
+      M11-38H16C24-38 28-34 28-26V-23C28-15 24-11 16-11H11C3-11-1-15-1-23V-26C-1-34 3-38 11-38Z"/>
+      <path transform="translate(732 0)" d="M3-31H24Q27-31 27-28V95Q27 98 24 98H3Q0 98 0 95V-28Q0-31 3-31Z"/>
+      <path transform="translate(775 0)" d="M3-31H24Q27-31 27-28V95Q27 98 24 98H3Q0 98 0 95V-28Q0-31 3-31Z"/>
+      <path transform="translate(813 0)" d="M103 3V95Q103 98 100 98H80Q77 98 77 95V87
+      C70 96 59 100 45 100C18 100 0 80 0 51V47C0 18 18-2 45-2
+      C59-2 70 3 77 11V3Q77 0 80 0H100Q103 0 103 3Z
+      M27 47V51C27 66 36 76 51.5 76S76 66 76 51V47C76 32 67 22 51.5 22S27 32 27 47Z"/>
+    </g>
+  </g>
+</svg>

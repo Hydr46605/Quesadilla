@@ -30,7 +30,7 @@ async fn worker_count_bounds_concurrent_handlers() {
     let workers =
         InteractionWorkers::with_limits(test_client(&server), router, WorkerLimits::new(2, 4));
     for _ in 0..3 {
-        assert!(workers.submit(interaction("hold")).await);
+        workers.submit(interaction("hold")).await.unwrap();
     }
     wait_for_count(&started, 2).await;
     for _ in 0..8 {
@@ -64,9 +64,9 @@ async fn full_queues_backpressure_the_gateway_submission_path() {
     ));
     let workers =
         InteractionWorkers::with_limits(test_client(&server), router, WorkerLimits::new(1, 1));
-    assert!(workers.submit(interaction("hold")).await);
+    workers.submit(interaction("hold")).await.unwrap();
     wait_for_count(&active, 1).await;
-    assert!(workers.submit(interaction("hold")).await);
+    workers.submit(interaction("hold")).await.unwrap();
 
     assert!(
         workers
@@ -103,8 +103,8 @@ async fn panicking_handlers_do_not_kill_their_worker() {
         WorkerLimits::new(1, 2),
     );
 
-    assert!(workers.submit(interaction("panic")).await);
-    assert!(workers.submit(interaction("quick")).await);
+    workers.submit(interaction("panic")).await.unwrap();
+    workers.submit(interaction("quick")).await.unwrap();
     wait_for_flag(&quick_finished).await;
     workers.shutdown().await;
 
@@ -144,11 +144,11 @@ async fn expired_handlers_are_cancelled_and_workers_continue() {
         Arc::new(router),
         WorkerLimits::new(1, 2),
     );
-    assert!(workers.submit(interaction("block")).await);
+    workers.submit(interaction("block")).await.unwrap();
     wait_for_flag(&block_started).await;
 
     tokio::time::advance(Duration::from_millis(3_501)).await;
-    assert!(workers.submit(interaction("quick")).await);
+    workers.submit(interaction("quick")).await.unwrap();
     wait_for_flag(&quick_finished).await;
     workers.shutdown().await;
 
@@ -176,7 +176,7 @@ async fn shutdown_aborts_handlers_that_do_not_stop_inside_the_grace_period() {
         Arc::new(router),
         WorkerLimits::new(1, 1),
     );
-    assert!(workers.submit(interaction("block")).await);
+    workers.submit(interaction("block")).await.unwrap();
     wait_for_flag(&block_started).await;
 
     let shutdown = tokio::spawn(async move { workers.shutdown().await });
@@ -194,6 +194,29 @@ fn interaction_budget_reserves_answer_time_inside_the_total_deadline() {
     let arrived = Instant::now();
     assert!(interaction_budget(arrived, arrived + Duration::from_millis(3_499)).is_some());
     assert!(interaction_budget(arrived, arrived + Duration::from_millis(3_500)).is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn queue_wait_expires_without_inserting_stale_work() {
+    let (sender, mut receiver) = mpsc::channel(1);
+    let workers = InteractionWorkers {
+        sender,
+        tasks: JoinSet::new(),
+    };
+    workers.submit(interaction("first")).await.unwrap();
+    let result = workers.submit(interaction("second")).await;
+    assert_eq!(result, Err(SubmissionError::Expired));
+    assert_eq!(
+        receiver.try_recv().unwrap().interaction.name.as_deref(),
+        Some("first")
+    );
+    assert!(receiver.is_empty());
+    drop(receiver);
+    assert_eq!(
+        workers.submit(interaction("third")).await,
+        Err(SubmissionError::Closed)
+    );
+    workers.shutdown().await;
 }
 
 // 4 parameters/23 lines: the gate and three independent counters make concurrent execution externally observable.

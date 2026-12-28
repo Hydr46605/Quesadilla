@@ -14,6 +14,7 @@ const WORKER_COUNT: usize = 8;
 const QUEUE_CAPACITY: usize = 64;
 const TOTAL_INTERACTION_BUDGET: Duration = Duration::from_millis(4_500);
 const ANSWER_RESERVE: Duration = Duration::from_secs(1);
+const HANDLER_BUDGET: Duration = TOTAL_INTERACTION_BUDGET.saturating_sub(ANSWER_RESERVE);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(1);
 
 type SharedReceiver = Arc<Mutex<mpsc::Receiver<InteractionJob>>>;
@@ -53,6 +54,14 @@ pub struct InteractionWorkers {
     tasks: JoinSet<()>,
 }
 
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SubmissionError {
+    #[error("interaction workers are closed")]
+    Closed,
+    #[error("interaction expired waiting for queue space")]
+    Expired,
+}
+
 impl InteractionWorkers {
     pub fn new(client: MatadorClient, router: Arc<InteractionRouter>) -> Self {
         Self::with_limits(client, router, WorkerLimits::default())
@@ -72,14 +81,21 @@ impl InteractionWorkers {
         Self { sender, tasks }
     }
 
-    pub async fn submit(&self, interaction: Box<InteractionEvent>) -> bool {
-        self.sender
-            .send(InteractionJob {
-                interaction,
-                arrived_at: Instant::now(),
-            })
+    pub async fn submit(&self, interaction: Box<InteractionEvent>) -> Result<(), SubmissionError> {
+        let arrived_at = Instant::now();
+        let deadline = arrived_at + HANDLER_BUDGET;
+        let slot = tokio::time::timeout_at(deadline, self.sender.reserve())
             .await
-            .is_ok()
+            .map_err(|_| SubmissionError::Expired)?
+            .map_err(|_| SubmissionError::Closed)?;
+        if Instant::now() >= deadline {
+            return Err(SubmissionError::Expired);
+        }
+        slot.send(InteractionJob {
+            interaction,
+            arrived_at,
+        });
+        Ok(())
     }
 
     pub async fn shutdown(self) {
@@ -173,8 +189,8 @@ async fn route_within_budget(
 ) -> Option<InteractionResponse> {
     let routing = router.route(interaction);
     match tokio::time::timeout_at(budget.handler_deadline, routing).await {
-        Ok(response) => Some(response),
-        Err(_) => {
+        Ok(response) if Instant::now() < budget.handler_deadline => Some(response),
+        Ok(_) | Err(_) => {
             log_expired(interaction, "interaction handler exceeded its deadline");
             None
         }
@@ -201,7 +217,7 @@ async fn answer_within_budget(
 }
 
 fn interaction_budget(arrived_at: Instant, now: Instant) -> Option<InteractionBudget> {
-    let handler_deadline = arrived_at + TOTAL_INTERACTION_BUDGET - ANSWER_RESERVE;
+    let handler_deadline = arrived_at + HANDLER_BUDGET;
     if now >= handler_deadline {
         return None;
     }

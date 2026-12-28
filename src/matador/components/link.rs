@@ -7,6 +7,12 @@ pub struct LinkUrl(String);
 
 impl LinkUrl {
     pub fn parse(value: &str) -> Result<Self> {
+        if value
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+        {
+            return Err(QuesadillaError::InvalidLinkUrl);
+        }
         let url = reqwest::Url::parse(value).map_err(|_| QuesadillaError::InvalidLinkUrl)?;
         if !is_allowed_url(&url) {
             return Err(QuesadillaError::InvalidLinkUrl);

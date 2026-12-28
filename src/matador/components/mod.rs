@@ -4,7 +4,7 @@ mod form;
 mod link;
 mod menu;
 
-pub use button::Button;
+pub use button::{Button, ButtonColor};
 pub use card::{Card, CardColor, CardField, CardPicture};
 pub use form::{Form, FormField};
 pub use link::LinkUrl;
@@ -24,7 +24,7 @@ pub struct ComponentId(String);
 
 impl ComponentId {
     pub fn parse(value: &str) -> Result<Self> {
-        if value.is_empty() || value.chars().any(char::is_control) {
+        if value.trim().is_empty() || value.chars().any(char::is_control) {
             return Err(QuesadillaError::InvalidComponentId);
         }
         Ok(Self(value.to_owned()))
@@ -50,7 +50,7 @@ impl From<ComponentId> for String {
 }
 
 pub(crate) fn validate_label(value: &str) -> Result<()> {
-    if value.is_empty() || value.chars().any(char::is_control) {
+    if value.trim().is_empty() || value.chars().any(char::is_control) {
         return Err(QuesadillaError::InvalidComponentLabel);
     }
     Ok(())

@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-28
+
+### Added
+
+- Offline `--help`, `--version`, `--commands` and `--check` modes. The check reports command scope, destructive cleanup, shard and permission settings without contacting Matador.
+- A command catalog pairs each definition with its handler. `/help` lists unrestricted commands privately.
+- `/about` now opens a private card with three native color buttons. Each choice updates that card, not the application profile.
+- `MATADOR_SHOWCASE_NEEDS` sets the decimal Matador permission mask for `/showcase` visibility. Zero remains the default.
+- Native `previews: false` for answers and channel messages, and typed red, green and blue action buttons.
+- A local end-to-end test covers registration, READY, malformed interaction recovery, a `/ping` answer and shutdown.
+- The English guide includes a tested command example and links to the project's original artwork, animation and PNG exports.
+
+### Changed
+
+- Startup reads `.env` only from the working directory, without mutating the process environment. Files must be UTF-8 and at most 64 KiB. Process variables take precedence.
+- Empty or padded origins, padded tokens, the example token and signed shard numbers now fail validation. Move any parent-directory `.env` before upgrading.
+- Rust callers now receive a typed result from worker submission. Tokens no longer expose public string accessors or interaction-token serialization. Transport and payload errors retain less remote detail.
+- Ctrl+C can stop registration as well as the gateway. Unix processes also handle SIGTERM.
+
+### Fixed
+
+- The gateway waits for READY before dispatch, starts its READY deadline after connecting and skips malformed interactions without discarding the session.
+- Queue waits count against the handler deadline. Idle channel windows expire on subsequent traffic.
+- Duplicate option keys, missing array values and ambiguous option names fail parsing. Showcase replies no longer repeat arbitrary user input.
+- HTTP and WebSocket clients validate origins independently. Interaction errors omit response bodies, and diagnostics omit malformed dotenv lines, raw gateway errors and transport traces.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added

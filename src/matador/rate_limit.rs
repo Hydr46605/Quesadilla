@@ -10,7 +10,30 @@ const MAX_CHANNEL_MESSAGES: usize = 10;
 
 #[derive(Default)]
 pub(crate) struct ChannelMessageLimiter {
-    windows: Mutex<HashMap<MatadorId, VecDeque<Instant>>>,
+    windows: Mutex<ChannelWindows>,
+}
+
+#[derive(Default)]
+struct ChannelWindows {
+    sends: HashMap<MatadorId, VecDeque<Instant>>,
+    last_cleanup: Option<Instant>,
+}
+
+impl ChannelWindows {
+    fn expire_idle_channels(&mut self, now: Instant) {
+        if self
+            .last_cleanup
+            .is_some_and(|last| now.duration_since(last) < CHANNEL_WINDOW)
+        {
+            return;
+        }
+        self.sends.retain(|_, sends| {
+            sends
+                .back()
+                .is_some_and(|last| now.duration_since(*last) < CHANNEL_WINDOW)
+        });
+        self.last_cleanup = Some(now);
+    }
 }
 
 impl ChannelMessageLimiter {
@@ -23,7 +46,8 @@ impl ChannelMessageLimiter {
     fn delay_before_slot(&self, channel_id: &MatadorId) -> Option<Duration> {
         let mut windows = self.lock_windows();
         let now = Instant::now();
-        let sends = windows.entry(channel_id.clone()).or_default();
+        windows.expire_idle_channels(now);
+        let sends = windows.sends.entry(channel_id.clone()).or_default();
         discard_expired_sends(sends, now);
         if sends.len() < MAX_CHANNEL_MESSAGES {
             sends.push_back(now);
@@ -32,7 +56,7 @@ impl ChannelMessageLimiter {
         Some(remaining_window_delay(sends, now))
     }
 
-    fn lock_windows(&self) -> MutexGuard<'_, HashMap<MatadorId, VecDeque<Instant>>> {
+    fn lock_windows(&self) -> MutexGuard<'_, ChannelWindows> {
         self.windows
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -66,6 +90,21 @@ fn discard_expired_sends(sends: &mut VecDeque<Instant>, now: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn expiring_idle_channels_keeps_unexpired_slots() {
+        let limiter = ChannelMessageLimiter::default();
+        let idle = MatadorId::parse("123").unwrap();
+        let active = MatadorId::parse("456").unwrap();
+        limiter.wait_for_slot(&idle).await;
+        tokio::time::advance(CHANNEL_WINDOW / 2).await;
+        for _ in 0..MAX_CHANNEL_MESSAGES {
+            limiter.wait_for_slot(&active).await;
+        }
+        tokio::time::advance(CHANNEL_WINDOW / 2).await;
+        assert_eq!(limiter.delay_before_slot(&active), Some(CHANNEL_WINDOW / 2));
+        assert!(!limiter.lock_windows().sends.contains_key(&idle));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn the_eleventh_send_waits_for_the_documented_channel_window() {

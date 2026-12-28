@@ -12,6 +12,28 @@ fn parses_default_global_configuration() {
 }
 
 #[test]
+fn permission_masks_are_unsigned_and_never_fall_back_on_bad_input() {
+    for value in ["", " 1", "+1", "0x1", "-1", "18446744073709551616"] {
+        let input = EnvironmentValues {
+            showcase_needs: Some(value),
+            ..valid_input()
+        };
+        assert_invalid_variable(
+            AppConfig::parse(input).unwrap_err(),
+            "MATADOR_SHOWCASE_NEEDS",
+        );
+    }
+    let input = EnvironmentValues {
+        showcase_needs: Some("18446744073709551615"),
+        ..valid_input()
+    };
+    assert_eq!(
+        AppConfig::parse(input).unwrap().showcase_needs.bits(),
+        u64::MAX
+    );
+}
+
+#[test]
 fn parses_command_server_registration() {
     let mut input = valid_input();
     input.command_server_id = Some("123456789012345678");
@@ -87,13 +109,46 @@ fn parses_gateway_shard() {
 
 #[test]
 fn rejects_malformed_gateway_shards() {
-    for shard in ["0", "zero,4", "0,zero", "4,4", "0,0", "0,1,2"] {
+    for shard in [
+        "0", "zero,4", "0,zero", "4,4", "0,0", "0,1,2", "+0,4", "0,+4",
+    ] {
         let mut input = valid_input();
         input.gateway_shard = Some(shard);
         let error = AppConfig::parse(input).expect_err("malformed shard is invalid");
 
         assert_invalid_variable(error, "MATADOR_GATEWAY_SHARD");
     }
+}
+
+#[test]
+fn rejects_padded_tokens_and_ambiguous_origins() {
+    for token in [
+        " padded",
+        "padded\n",
+        "replace-with-the-bot-token-from-the-developer-portal",
+    ] {
+        let input = EnvironmentValues {
+            token: Some(token),
+            ..valid_input()
+        };
+        assert_invalid_variable(AppConfig::parse(input).unwrap_err(), "MATADOR_TOKEN");
+    }
+    for url in ["", " https://matador.chat", "https://mata\tdor.chat"] {
+        let input = EnvironmentValues {
+            base_url: Some(url),
+            ..valid_input()
+        };
+        assert_invalid_variable(AppConfig::parse(input).unwrap_err(), "MATADOR_URL");
+    }
+}
+
+#[test]
+fn accepts_ipv6_loopback_for_contract_tests() {
+    let input = EnvironmentValues {
+        base_url: Some("http://[::1]:9000"),
+        ..valid_input()
+    };
+    assert!(AppConfig::parse(input).is_ok());
 }
 
 #[test]

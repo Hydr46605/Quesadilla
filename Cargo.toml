@@ -1,11 +1,19 @@
 [package]
 name = "quesadilla"
-version = "0.5.0"
+version = "1.0.0"
+description = "A standalone Matador bot and a working Rust example for native interactions"
 edition = "2024"
 publish = false
 
 [lints.rust]
 unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+let_underscore_future = "deny"
+todo = "deny"
+unimplemented = "deny"
 
 [dependencies]
 dotenvy = "=0.15.7"

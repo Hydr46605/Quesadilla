@@ -3,10 +3,58 @@ use quesadilla::matador::commands::{
     CommandDefinition, CommandOption, CommandOptionKind, PermissionMask,
 };
 use quesadilla::matador::components::{
-    Button, Card, ComponentId, Form, FormField, Menu, MenuChoice,
+    Button, ButtonColor, Card, ComponentId, Form, FormField, Menu, MenuChoice,
 };
 use quesadilla::matador::interactions::InteractionResponse;
+use quesadilla::matador::messages::MessagePayload;
 use serde_json::json;
+
+#[test]
+fn action_colors_do_not_set_main() {
+    for (color, name) in [
+        (ButtonColor::Blue, "blue"),
+        (ButtonColor::Red, "red"),
+        (ButtonColor::Green, "green"),
+    ] {
+        let button = Button::colored_action(component_id("choose"), "Choose", color).unwrap();
+        assert_eq!(
+            serde_json::to_value(button).unwrap(),
+            json!({"id":"choose","label":"Choose","color":name})
+        );
+    }
+    let plain = Button::action(component_id("choose"), "Choose").unwrap();
+    assert_eq!(
+        serde_json::to_value(plain).unwrap(),
+        json!({"id":"choose","label":"Choose"})
+    );
+}
+
+#[test]
+fn disabling_link_previews_is_explicit_in_answers_and_message_edits() {
+    let answer = InteractionResponse::public_message("example").without_previews();
+    let edit = MessagePayload::default().without_previews();
+    assert_eq!(
+        serde_json::to_value(answer).unwrap(),
+        json!({"content":"example","previews":false})
+    );
+    assert_eq!(
+        serde_json::to_value(edit).unwrap(),
+        json!({"previews":false})
+    );
+    assert_eq!(
+        serde_json::to_value(MessagePayload::new("example")).unwrap(),
+        json!({"content":"example"})
+    );
+}
+
+#[test]
+fn blank_components_and_ambiguous_links_are_not_valid() {
+    assert!(ComponentId::parse("  ").is_err());
+    assert!(Button::action(component_id("choose"), " ").is_err());
+    assert!(Card::new().text(" ").title("").validate().is_err());
+    assert!(Card::new().picture(" ").is_err());
+    assert!(Button::link("Open", "https://exam\nple.org").is_err());
+}
 
 #[test]
 fn card_serializes_the_documented_shape() {

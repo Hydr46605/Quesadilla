@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+#[must_use]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CommandOption {
     name: String,
