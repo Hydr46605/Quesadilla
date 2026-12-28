@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- Bounded interaction workers with eight workers, sixty-four queued interactions, gateway backpressure, end-to-end deadline enforcement, handler cancellation, panic isolation, and owned graceful shutdown.
+- Interaction follow-up client operations for editing (`PATCH`) and withdrawing (`DELETE`) answers.
+- `MessagePayload` and narrow channel-message send, edit, and delete client operations.
+- A client-owned per-channel sliding-window limiter for the documented ten messages per eight seconds.
+- Contract and unit coverage for follow-up methods, message paths, local payload validation, worker deadlines, bounded concurrency, queue backpressure, panic recovery, and shutdown abortion.
+
+### Changed
+
+- Gateway interactions are now processed concurrently inside the bounded worker owner instead of sequentially in the gateway read loop.
+- Shared component count validation is centralized for interaction responses and channel messages.
+- HTTP request construction and retry helpers are separated from the public client operations.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

@@ -1,0 +1,252 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, atomic::AtomicBool};
+
+use futures_util::FutureExt;
+use tokio::sync::Semaphore;
+use wiremock::matchers::method;
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::*;
+use crate::matador::ids::MatadorId;
+use crate::matador::interactions::{InteractionResponse, InteractionToken};
+use crate::matador::token::BotToken;
+use reqwest::Url;
+
+#[tokio::test]
+async fn worker_count_bounds_concurrent_handlers() {
+    let server = MockServer::start().await;
+    mount_answer_success(&server).await;
+    let gate = Arc::new(Semaphore::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
+    let max_active = Arc::new(AtomicUsize::new(0));
+    let started = Arc::new(AtomicUsize::new(0));
+    let router = Arc::new(gated_router(
+        gate.clone(),
+        active.clone(),
+        max_active.clone(),
+        started.clone(),
+    ));
+    let workers = InteractionWorkers::with_limits(test_client(&server), router, 2, 4);
+    for _ in 0..3 {
+        assert!(workers.submit(interaction("hold")).await);
+    }
+    wait_for_count(&started, 2).await;
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(started.load(Ordering::SeqCst), 2);
+    assert_eq!(active.load(Ordering::SeqCst), 2);
+
+    gate.add_permits(1);
+    wait_for_count(&started, 3).await;
+    gate.add_permits(10);
+    workers.shutdown().await;
+
+    assert_eq!(max_active.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn full_queues_backpressure_the_gateway_submission_path() {
+    let server = MockServer::start().await;
+    mount_answer_success(&server).await;
+    let gate = Arc::new(Semaphore::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
+    let max_active = Arc::new(AtomicUsize::new(0));
+    let started = Arc::new(AtomicUsize::new(0));
+    let router = Arc::new(gated_router(
+        gate.clone(),
+        active.clone(),
+        max_active,
+        started,
+    ));
+    let workers = InteractionWorkers::with_limits(test_client(&server), router, 1, 1);
+    assert!(workers.submit(interaction("hold")).await);
+    wait_for_count(&active, 1).await;
+    assert!(workers.submit(interaction("hold")).await);
+
+    assert!(
+        workers
+            .submit(interaction("third"))
+            .now_or_never()
+            .is_none()
+    );
+
+    gate.add_permits(10);
+    workers.shutdown().await;
+}
+
+#[tokio::test]
+async fn panicking_handlers_do_not_kill_their_worker() {
+    let server = MockServer::start().await;
+    mount_answer_success(&server).await;
+    let quick_finished = Arc::new(AtomicBool::new(false));
+    let mut router = InteractionRouter::new();
+    router.command("panic", |_| async { panic!("deliberate test panic") });
+    router.command("quick", {
+        let quick_finished = quick_finished.clone();
+        move |_| {
+            let quick_finished = quick_finished.clone();
+            async move {
+                quick_finished.store(true, Ordering::SeqCst);
+                InteractionResponse::public_message("quick")
+            }
+        }
+    });
+    let workers = InteractionWorkers::with_limits(test_client(&server), Arc::new(router), 1, 2);
+
+    assert!(workers.submit(interaction("panic")).await);
+    assert!(workers.submit(interaction("quick")).await);
+    wait_for_flag(&quick_finished).await;
+    workers.shutdown().await;
+
+    assert!(quick_finished.load(Ordering::SeqCst));
+}
+
+#[tokio::test(start_paused = true)]
+async fn expired_handlers_are_cancelled_and_workers_continue() {
+    let server = MockServer::start().await;
+    mount_answer_success(&server).await;
+    let block_started = Arc::new(AtomicBool::new(false));
+    let quick_finished = Arc::new(AtomicBool::new(false));
+    let mut router = InteractionRouter::new();
+    router.command("block", {
+        let block_started = block_started.clone();
+        move |_| {
+            let block_started = block_started.clone();
+            async move {
+                block_started.store(true, Ordering::SeqCst);
+                std::future::pending::<InteractionResponse>().await
+            }
+        }
+    });
+    router.command("quick", {
+        let quick_finished = quick_finished.clone();
+        move |_| {
+            let quick_finished = quick_finished.clone();
+            async move {
+                quick_finished.store(true, Ordering::SeqCst);
+                InteractionResponse::public_message("quick")
+            }
+        }
+    });
+    let workers = InteractionWorkers::with_limits(test_client(&server), Arc::new(router), 1, 2);
+    assert!(workers.submit(interaction("block")).await);
+    wait_for_flag(&block_started).await;
+
+    tokio::time::advance(Duration::from_millis(3_501)).await;
+    assert!(workers.submit(interaction("quick")).await);
+    wait_for_flag(&quick_finished).await;
+    workers.shutdown().await;
+
+    assert!(quick_finished.load(Ordering::SeqCst));
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_aborts_handlers_that_do_not_stop_inside_the_grace_period() {
+    let server = MockServer::start().await;
+    let block_started = Arc::new(AtomicBool::new(false));
+    let mut router = InteractionRouter::new();
+    router.command("block", {
+        let block_started = block_started.clone();
+        move |_| {
+            let block_started = block_started.clone();
+            async move {
+                block_started.store(true, Ordering::SeqCst);
+                std::future::pending::<InteractionResponse>().await
+            }
+        }
+    });
+    let workers = InteractionWorkers::with_limits(test_client(&server), Arc::new(router), 1, 1);
+    assert!(workers.submit(interaction("block")).await);
+    wait_for_flag(&block_started).await;
+
+    let shutdown = tokio::spawn(async move { workers.shutdown().await });
+    tokio::task::yield_now().await;
+    tokio::time::advance(SHUTDOWN_GRACE + Duration::from_millis(1)).await;
+    tokio::task::yield_now().await;
+    shutdown
+        .now_or_never()
+        .expect("shutdown completes after the grace period")
+        .expect("shutdown task does not panic");
+}
+
+#[test]
+fn interaction_budget_reserves_answer_time_inside_the_total_deadline() {
+    let arrived = Instant::now();
+    assert!(interaction_budget(arrived, arrived + Duration::from_millis(3_499)).is_some());
+    assert!(interaction_budget(arrived, arrived + Duration::from_millis(3_500)).is_none());
+}
+
+fn gated_router(
+    gate: Arc<Semaphore>,
+    active: Arc<AtomicUsize>,
+    max_active: Arc<AtomicUsize>,
+    started: Arc<AtomicUsize>,
+) -> InteractionRouter {
+    let mut router = InteractionRouter::new();
+    router.command("hold", move |_| {
+        let gate = gate.clone();
+        let active = active.clone();
+        let max_active = max_active.clone();
+        let started = started.clone();
+        async move {
+            started.fetch_add(1, Ordering::SeqCst);
+            let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+            max_active.fetch_max(current, Ordering::SeqCst);
+            let _permit = gate.acquire_owned().await.expect("gate remains open");
+            active.fetch_sub(1, Ordering::SeqCst);
+            InteractionResponse::public_message("done")
+        }
+    });
+    router
+}
+
+async fn mount_answer_success(server: &MockServer) {
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(server)
+        .await;
+}
+
+async fn wait_for_count(counter: &AtomicUsize, expected: usize) {
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if counter.load(Ordering::SeqCst) == expected {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("counter did not reach {expected}"));
+}
+
+async fn wait_for_flag(flag: &AtomicBool) {
+    for _ in 0..100 {
+        if flag.load(Ordering::SeqCst) {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("flag was not set");
+}
+
+fn interaction(name: &str) -> Box<InteractionEvent> {
+    Box::new(InteractionEvent {
+        id: MatadorId::parse("123").expect("valid id"),
+        token: InteractionToken::parse("interaction-token").expect("valid token"),
+        kind: Some(crate::matador::events::InteractionKind::Chat),
+        name: Some(name.to_owned()),
+        options: Default::default(),
+        values: Vec::new(),
+        context: Default::default(),
+    })
+}
+
+fn test_client(server: &MockServer) -> MatadorClient {
+    MatadorClient::new(
+        Url::parse(&server.uri()).expect("valid mock server URL"),
+        Arc::new(BotToken::parse("worker-token").expect("valid token")),
+    )
+    .expect("valid client")
+}

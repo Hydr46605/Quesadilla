@@ -1,11 +1,10 @@
 use serde::Serialize;
 
-use crate::error::{QuesadillaError, Result};
-use crate::matador::components::{Button, Card, Form, Menu};
-
-const MAX_CARDS: usize = 10;
-const MAX_BUTTONS: usize = 25;
-const MAX_MENUS: usize = 5;
+use crate::error::Result;
+use crate::matador::components::{
+    Button, Card, Form, MAX_BUTTONS, MAX_CARDS, MAX_MENUS, Menu, validate_cards,
+    validate_component_count,
+};
 
 // Cohesive wire builder: its methods compose one response object, and validation stays centralized.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -102,29 +101,11 @@ impl InteractionResponse {
     }
 
     pub fn validate(&self) -> Result<()> {
-        validate_count("cards", self.cards.len(), MAX_CARDS)?;
-        validate_count("buttons", self.buttons.len(), MAX_BUTTONS)?;
-        validate_count("menus", self.menus.len(), MAX_MENUS)?;
+        validate_component_count("cards", self.cards.len(), MAX_CARDS)?;
+        validate_component_count("buttons", self.buttons.len(), MAX_BUTTONS)?;
+        validate_component_count("menus", self.menus.len(), MAX_MENUS)?;
         validate_cards(&self.cards)
     }
-}
-
-fn validate_count(component: &'static str, count: usize, limit: usize) -> Result<()> {
-    if count > limit {
-        return Err(QuesadillaError::InteractionComponentLimit {
-            component,
-            count,
-            limit,
-        });
-    }
-    Ok(())
-}
-
-fn validate_cards(cards: &[Card]) -> Result<()> {
-    for card in cards {
-        card.validate()?;
-    }
-    Ok(())
 }
 
 fn is_false(value: &bool) -> bool {

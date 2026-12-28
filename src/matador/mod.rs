@@ -6,5 +6,7 @@ pub mod gateway;
 mod gateway_state;
 pub mod ids;
 pub mod interactions;
+pub mod messages;
+mod rate_limit;
 mod response;
 pub mod token;

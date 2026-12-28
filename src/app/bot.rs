@@ -1,5 +1,7 @@
 use crate::app::commands;
-use crate::app::interaction_router::InteractionRouter;
+use crate::app::interaction_workers::InteractionWorkers;
+use std::sync::Arc;
+
 use crate::error::Result;
 use crate::matador::client::MatadorClient;
 use crate::matador::events::GatewayEvent;
@@ -27,20 +29,22 @@ impl Bot {
 
     pub async fn run(self) -> Result<()> {
         self.register_commands().await?;
-        let client = &self.client;
-        let router = commands::interaction_router();
+        let router = Arc::new(commands::interaction_router());
+        let workers = InteractionWorkers::new(self.client.clone(), router);
         let listening = self
             .gateway
-            .listen(|event| respond_to_gateway_event(client, &router, event));
+            .listen(|event| submit_gateway_event(&workers, event));
 
-        tokio::select! {
+        let result = tokio::select! {
             result = listening => result,
             signal = tokio::signal::ctrl_c() => {
                 signal?;
                 tracing::info!("shutdown requested");
                 Ok(())
             }
-        }
+        };
+        workers.shutdown().await;
+        result
     }
     async fn register_commands(&self) -> Result<()> {
         let application = self.client.fetch_bot_application().await?;
@@ -57,24 +61,12 @@ impl Bot {
     }
 }
 
-async fn respond_to_gateway_event(
-    client: &MatadorClient,
-    router: &InteractionRouter,
-    event: GatewayEvent,
-) {
+async fn submit_gateway_event(workers: &InteractionWorkers, event: GatewayEvent) {
     match event {
         GatewayEvent::Ready => tracing::info!("gateway is ready"),
         GatewayEvent::Interaction(interaction) => {
-            let response = router.route(&interaction).await;
-            if let Err(error) = client
-                .answer_interaction(&interaction.id, &interaction.token, &response)
-                .await
-            {
-                tracing::warn!(
-                    error = %error,
-                    interaction_id = %interaction.id,
-                    "could not answer the interaction"
-                );
+            if !workers.submit(interaction).await {
+                tracing::warn!("interaction workers are closed; dropping an interaction");
             }
         }
         GatewayEvent::Ignored => {}

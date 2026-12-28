@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use quesadilla::error::QuesadillaError;
@@ -6,11 +5,12 @@ use quesadilla::matador::client::MatadorClient;
 use quesadilla::matador::commands::CommandDefinition;
 use quesadilla::matador::ids::MatadorId;
 use quesadilla::matador::interactions::{InteractionResponse, InteractionToken};
-use quesadilla::matador::token::BotToken;
-use reqwest::Url;
 use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+mod common;
+use common::{contract_client, json_response, matador_id};
 
 #[tokio::test]
 async fn bot_application_sends_the_bot_authorization_header() {
@@ -249,10 +249,6 @@ fn into_matador_api_error(error: QuesadillaError) -> MatadorApiErrorParts {
     }
 }
 
-fn json_response(status: u16, body: serde_json::Value) -> ResponseTemplate {
-    ResponseTemplate::new(status).set_body_json(body)
-}
-
 fn json_error(status: u16, code: &str, message: &str) -> ResponseTemplate {
     json_response(
         status,
@@ -280,16 +276,4 @@ impl Respond for RateLimitThenSuccess {
             json_response(200, json!({ "id": "123" }))
         }
     }
-}
-
-fn contract_client(server: &MockServer) -> MatadorClient {
-    MatadorClient::new(
-        Url::parse(&server.uri()).expect("valid mock server URL"),
-        Arc::new(BotToken::parse("contract-token").expect("valid token")),
-    )
-    .expect("valid client")
-}
-
-fn matador_id(value: &str) -> MatadorId {
-    MatadorId::parse(value).expect("valid id")
 }

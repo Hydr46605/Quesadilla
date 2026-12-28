@@ -1,100 +1,31 @@
-use std::sync::Arc;
-use std::time::Duration;
+mod request;
 
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RETRY_AFTER};
-use reqwest::{Client, Method, Response, StatusCode, Url};
-use serde::Serialize;
+use std::sync::Arc;
+
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
+use reqwest::{Client, Response, StatusCode, Url};
 
 use crate::error::Result;
 use crate::matador::commands::CommandDefinition;
 use crate::matador::ids::MatadorId;
 use crate::matador::interactions::{InteractionResponse, InteractionToken};
+use crate::matador::messages::MessagePayload;
+use crate::matador::rate_limit::ChannelMessageLimiter;
 use crate::matador::response::read_api_response;
 use crate::matador::token::BotToken;
+use request::{
+    DEFAULT_POLICY, DEFAULT_TIMEOUT, INTERACTION_POLICY, RequestSpec, interaction_path,
+    wait_before_retry,
+};
 
 const API_BASE_PATH: &str = "/api/v1";
-const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
-const INTERACTION_TIMEOUT: Duration = Duration::from_secs(4);
-const MAX_RATE_LIMIT_RETRIES: usize = 3;
-const MAX_RETRY_AFTER_SECONDS: f64 = 60.0;
-const DEFAULT_RATE_LIMIT_DELAY_SECONDS: f64 = 1.0;
 
-#[derive(Clone, Copy)]
-struct RequestPolicy {
-    timeout: Duration,
-    rate_limit_retries: usize,
-}
-
-const DEFAULT_POLICY: RequestPolicy = RequestPolicy {
-    timeout: DEFAULT_TIMEOUT,
-    rate_limit_retries: MAX_RATE_LIMIT_RETRIES,
-};
-const INTERACTION_POLICY: RequestPolicy = RequestPolicy {
-    timeout: INTERACTION_TIMEOUT,
-    rate_limit_retries: 0,
-};
-
-struct RequestSpec {
-    method: Method,
-    route: &'static str,
-    path: String,
-    query: Vec<(&'static str, String)>,
-    body: Option<Vec<u8>>,
-    policy: RequestPolicy,
-}
-
-impl RequestSpec {
-    fn get(route: &'static str, path: impl Into<String>, policy: RequestPolicy) -> Self {
-        Self {
-            method: Method::GET,
-            route,
-            path: path.into(),
-            query: Vec::new(),
-            body: None,
-            policy,
-        }
-    }
-
-    fn put(route: &'static str, path: impl Into<String>, policy: RequestPolicy) -> Self {
-        Self {
-            method: Method::PUT,
-            route,
-            path: path.into(),
-            query: Vec::new(),
-            body: None,
-            policy,
-        }
-    }
-
-    fn post(route: &'static str, path: impl Into<String>, policy: RequestPolicy) -> Self {
-        Self {
-            method: Method::POST,
-            route,
-            path: path.into(),
-            query: Vec::new(),
-            body: None,
-            policy,
-        }
-    }
-
-    fn query(mut self, key: &'static str, value: impl Into<String>) -> Self {
-        self.query.push((key, value.into()));
-        self
-    }
-
-    fn json<Body>(mut self, body: &Body) -> Result<Self>
-    where
-        Body: Serialize + ?Sized,
-    {
-        self.body = Some(serde_json::to_vec(body)?);
-        Ok(self)
-    }
-}
-
+#[derive(Clone)]
 pub struct MatadorClient {
     http: Client,
     base_url: Url,
     token: Arc<BotToken>,
+    channel_messages: Arc<ChannelMessageLimiter>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -113,6 +44,7 @@ impl MatadorClient {
             http,
             base_url,
             token,
+            channel_messages: Arc::new(ChannelMessageLimiter::default()),
         })
     }
 
@@ -144,13 +76,82 @@ impl MatadorClient {
         token: &InteractionToken,
         response: &InteractionResponse,
     ) -> Result<()> {
-        let path = format!(
-            "/interactions/{interaction_id}/{}",
-            encode_path_segment(token.as_str())
-        );
+        let path = interaction_path(interaction_id, token);
         response.validate()?;
         let request = RequestSpec::post("/interactions/{id}/{token}", path, INTERACTION_POLICY)
             .json(response)?;
+        self.send(request).await?;
+        Ok(())
+    }
+
+    pub async fn edit_interaction_answer(
+        &self,
+        interaction_id: &MatadorId,
+        token: &InteractionToken,
+        response: &InteractionResponse,
+    ) -> Result<()> {
+        let path = interaction_path(interaction_id, token);
+        response.validate()?;
+        let request = RequestSpec::patch("/interactions/{id}/{token}", path, DEFAULT_POLICY)
+            .json(response)?;
+        self.send(request).await?;
+        Ok(())
+    }
+
+    pub async fn withdraw_interaction_answer(
+        &self,
+        interaction_id: &MatadorId,
+        token: &InteractionToken,
+    ) -> Result<()> {
+        let path = interaction_path(interaction_id, token);
+        let request = RequestSpec::delete("/interactions/{id}/{token}", path, DEFAULT_POLICY);
+        self.send(request).await?;
+        Ok(())
+    }
+
+    pub async fn send_message(
+        &self,
+        channel_id: &MatadorId,
+        message: &MessagePayload,
+    ) -> Result<()> {
+        message.validate()?;
+        self.channel_messages.wait_for_slot(channel_id).await;
+        let path = format!("/channels/{channel_id}/messages");
+        let request = RequestSpec::post("/channels/{channel}/messages", path, DEFAULT_POLICY)
+            .json(message)?;
+        self.send(request).await?;
+        Ok(())
+    }
+
+    pub async fn edit_message(
+        &self,
+        channel_id: &MatadorId,
+        message_id: &MatadorId,
+        message: &MessagePayload,
+    ) -> Result<()> {
+        message.validate()?;
+        let path = format!("/channels/{channel_id}/messages/{message_id}");
+        let request = RequestSpec::patch(
+            "/channels/{channel}/messages/{message}",
+            path,
+            DEFAULT_POLICY,
+        )
+        .json(message)?;
+        self.send(request).await?;
+        Ok(())
+    }
+
+    pub async fn delete_message(
+        &self,
+        channel_id: &MatadorId,
+        message_id: &MatadorId,
+    ) -> Result<()> {
+        let path = format!("/channels/{channel_id}/messages/{message_id}");
+        let request = RequestSpec::delete(
+            "/channels/{channel}/messages/{message}",
+            path,
+            DEFAULT_POLICY,
+        );
         self.send(request).await?;
         Ok(())
     }
@@ -195,37 +196,4 @@ impl MatadorClient {
         }
         url
     }
-}
-
-async fn wait_before_retry(response: &Response, route: &'static str, attempt: usize) {
-    let delay = calculate_rate_limit_delay(response);
-    tracing::warn!(
-        route,
-        attempt = attempt + 1,
-        delay_ms = delay.as_millis(),
-        "Matador rate limited the request; retrying"
-    );
-    tokio::time::sleep(delay).await;
-}
-
-fn calculate_rate_limit_delay(response: &Response) -> Duration {
-    let seconds = response
-        .headers()
-        .get(RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<f64>().ok())
-        .unwrap_or(DEFAULT_RATE_LIMIT_DELAY_SECONDS);
-    Duration::from_secs_f64(seconds.clamp(0.1, MAX_RETRY_AFTER_SECONDS))
-}
-
-fn encode_path_segment(value: &str) -> String {
-    let mut encoded = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    encoded
 }

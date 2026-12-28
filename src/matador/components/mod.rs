@@ -14,6 +14,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{QuesadillaError, Result};
 
+pub(crate) const MAX_CARDS: usize = 10;
+pub(crate) const MAX_BUTTONS: usize = 25;
+pub(crate) const MAX_MENUS: usize = 5;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ComponentId(String);
@@ -48,6 +52,28 @@ impl From<ComponentId> for String {
 pub(crate) fn validate_label(value: &str) -> Result<()> {
     if value.is_empty() || value.chars().any(char::is_control) {
         return Err(QuesadillaError::InvalidComponentLabel);
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_component_count(
+    component: &'static str,
+    count: usize,
+    limit: usize,
+) -> Result<()> {
+    if count > limit {
+        return Err(QuesadillaError::InteractionComponentLimit {
+            component,
+            count,
+            limit,
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_cards(cards: &[Card]) -> Result<()> {
+    for card in cards {
+        card.validate()?;
     }
     Ok(())
 }
