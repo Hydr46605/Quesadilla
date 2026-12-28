@@ -6,7 +6,94 @@ use quesadilla::matador::events::{
 fn parses_ready_events() {
     let event = parse_gateway_event(r#"{"t":"READY","d":{"servers":[]}}"#).expect("valid event");
 
-    assert_eq!(event, GatewayEvent::Ready);
+    assert_eq!(event, GatewayEvent::Ready(Default::default()));
+}
+
+#[test]
+fn ready_events_keep_only_visible_server_ids() {
+    let event = parse_gateway_event(
+        r#"{"t":"READY","d":{"servers":[{"id":"2","name":"two","members":[],"channels":[]},{"id":"1","name":"one"},{"id":"2"}]}}"#,
+    )
+    .expect("valid READY");
+
+    let GatewayEvent::Ready(ready) = event else {
+        panic!("expected READY");
+    };
+    let mut server_ids: Vec<_> = ready.server_ids().iter().map(|id| id.as_str()).collect();
+    server_ids.sort_unstable();
+    assert_eq!(server_ids, ["1", "2"]);
+    assert!(!format!("{ready:?}").contains("two"));
+}
+
+#[test]
+fn parses_server_lifecycle_ids_from_supported_shapes() {
+    for payload in [
+        r#""123""#,
+        r#"{"id":"123"}"#,
+        r#"{"server_id":"123"}"#,
+        r#"{"id":false,"server_id":"123"}"#,
+        r#"{"server":"123"}"#,
+        r#"{"server":{"id":"123"}}"#,
+        r#"{"server":{"server":{"id":"123"}}}"#,
+    ] {
+        let text = format!(r#"{{"t":"SERVER_CREATE","d":{payload}}}"#);
+        let event = parse_gateway_event(&text).expect("valid lifecycle event");
+
+        let GatewayEvent::ServerCreated(server_id) = event else {
+            panic!("expected SERVER_CREATE");
+        };
+        assert_eq!(server_id.as_str(), "123");
+    }
+}
+
+#[test]
+fn parses_server_delete_ids() {
+    let event =
+        parse_gateway_event(r#"{"t":"SERVER_DELETE","d":"123"}"#).expect("valid SERVER_DELETE");
+
+    assert!(matches!(event, GatewayEvent::ServerDeleted(server_id) if server_id.as_str() == "123"));
+}
+
+#[test]
+fn ignores_unknown_or_invalid_server_lifecycle_shapes() {
+    for payload in [
+        r#"{"unexpected":true}"#,
+        r#""not-an-id""#,
+        r#"{"server":{"unexpected":true}}"#,
+        r#"{"server":{"server":{"server":{"id":"123"}}}}"#,
+    ] {
+        let create = format!(r#"{{"t":"SERVER_CREATE","d":{payload}}}"#);
+        let delete = format!(r#"{{"t":"SERVER_DELETE","d":{payload}}}"#);
+
+        assert_eq!(
+            parse_gateway_event(&create).expect("valid JSON"),
+            GatewayEvent::Ignored
+        );
+        assert_eq!(
+            parse_gateway_event(&delete).expect("valid JSON"),
+            GatewayEvent::Ignored
+        );
+    }
+}
+
+#[test]
+fn lifecycle_events_without_payload_stay_ignored() {
+    for event_type in ["SERVER_CREATE", "SERVER_DELETE"] {
+        let text = format!(r#"{{"t":"{event_type}"}}"#);
+
+        assert_eq!(
+            parse_gateway_event(&text).expect("valid event type"),
+            GatewayEvent::Ignored
+        );
+    }
+}
+
+#[test]
+fn server_update_events_stay_ignored() {
+    let event = parse_gateway_event(r#"{"t":"SERVER_UPDATE","d":{"id":"123"}}"#)
+        .expect("valid SERVER_UPDATE");
+
+    assert_eq!(event, GatewayEvent::Ignored);
 }
 
 #[test]

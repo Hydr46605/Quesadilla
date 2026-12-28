@@ -39,3 +39,5 @@ The project-local `.cargo/config.toml` keeps build artifacts in `target/` becaus
 ## Storage readiness
 
 No database abstraction exists yet because no feature requires persistence. When the first persistent feature appears, use SQLx with committed migrations, SQLite for local development/tests, and PostgreSQL for shared or production deployments. Name repository modules after the feature rather than creating a generic storage manager. Keep database URLs and credentials outside source control and redact diagnostics.
+
+Persistent features must be multi-guild tenant-aware from their first migration. Server-owned rows carry an explicit server id rather than relying on one configured server, while direct-message or global state uses an explicit nullable or separate scope. The in-memory server installation directory is observational and must not become an authorization oracle; Matador remains authoritative for interaction delivery.

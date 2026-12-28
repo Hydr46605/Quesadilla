@@ -4,6 +4,7 @@ pub mod commands;
 pub mod components;
 pub mod events;
 pub mod gateway;
+pub mod gateway_shard;
 mod gateway_state;
 pub mod ids;
 pub mod interactions;

@@ -29,7 +29,9 @@ Bots hear events through one WebSocket at:
 /api/v1/gateway
 ```
 
-The same bot authorization header is used. Every event has a type in `t` and data in `d`. `READY` arrives first and carries the state the bot can see. If the connection drops, clients reconnect with increasing delay; the next `READY` brings the bot up to date. Large bots can shard with `?shard=0,4`; direct messages go to shard zero.
+The same bot authorization header is used. Every event has a type in `t` and data in `d`. `READY` arrives first and carries the state the bot can see. Live observation confirms that the test application's `READY` payload contains a top-level `servers` array whose entries include an `id` alongside server metadata, channels, members, and roles. Quesadilla keeps only those ids and discards the rest at the boundary. If the connection drops, clients reconnect with increasing delay; the next `READY` brings the bot up to date. Large bots can shard with `?shard=index,count`; the index is zero-based, so shard zero of four uses `?shard=0,4`. Direct messages go to shard zero.
+
+The gateway event vocabulary includes `SERVER_CREATE`, `SERVER_UPDATE`, and `SERVER_DELETE`. Their exact payload shapes are not part of the authoritative embedded documentation. Quesadilla treats create/delete id extraction as opportunistic, ignores unsupported shapes, and relies on the next authoritative `READY` for repair.
 
 Developer-portal switches control how much data a bot receives:
 
@@ -45,7 +47,7 @@ Command registration replaces the application's whole command list with one requ
 PUT /api/v1/apps/{app}/commands
 ```
 
-For development, the `server` query parameter scopes registration to one server.
+Without a query parameter this writes the global multi-server command list. For development, the `server` query parameter scopes registration to one server.
 
 An incoming command produces an `INTERACTION` event. The response endpoint is:
 
@@ -90,9 +92,13 @@ The same unofficial client treats a handler registered as `vote` as applicable t
 
 ## Live observations from the disposable Quesadilla test application
 
-On 2026-12-28, `PUT /api/v1/apps/{app}/commands?server={server}` created distinct command rows whose `server_id` matched the test server. `GET /api/v1/apps/{app}/commands` then returned both server-scoped rows and older global rows. Passing the same `server` query parameter to `GET` did not filter those rows in this observation, so Quesadilla treats it as a write-time registration scope rather than a proven read filter.
+On 2026-12-28, `PUT /api/v1/apps/{app}/commands?server={server}` created distinct command rows whose `server_id` matched the test server. `GET /api/v1/apps/{app}/commands` then returned both server-scoped rows and older global rows. Passing the same `server` query parameter to `GET` did not filter those rows in this observation, so Quesadilla treats it as a write-time registration scope rather than a proven read filter. Rows expose at least `id`, `name`, `app_id`, and nullable `server_id`; Quesadilla parses only the id and server scope needed for migration cleanup.
 
-`DELETE /api/v1/apps/{app}/commands/{command}` returned HTTP 204 when removing the two stale global test commands. After cleanup, only the server-scoped `/ping` and `/about` rows remained. Repeating the scoped `PUT` during the final smoke test left the same two rows and ids in place, consistent with replacement rather than accumulation.
+`DELETE /api/v1/apps/{app}/commands/{command}` returned HTTP 204 when removing stale duplicated test commands. This endpoint is live-observed rather than part of the authoritative embedded documentation, so Quesadilla uses it only when an operator explicitly opts in to server-scoped row pruning in global registration mode. Repeating a scoped `PUT` left the same rows and ids in place, consistent with replacement rather than accumulation.
+
+`/api/v1/bot` exposes the application id and a numeric `servers` count, not the visible server id list. The authoritative runtime source for visible server ids in this scaffold is therefore the gateway `READY` event.
+
+During the version 0.5.0 smoke test, global registration succeeded without a `server` query, the explicit pruning opt-in removed three previously duplicated server-scoped rows, and an immediate second startup found zero remaining rows to prune. The same smoke reached `READY` with one visible server.
 
 ## Webhook endpoints and signatures
 

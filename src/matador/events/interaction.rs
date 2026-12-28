@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Deserializer};
 
-use crate::matador::ids::MatadorId;
+use crate::matador::ids::{MatadorId, ServerId};
 use crate::matador::interactions::InteractionToken;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -25,7 +25,7 @@ pub struct InteractionEvent {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InteractionContextIds {
     pub channel_id: Option<MatadorId>,
-    pub server_id: Option<MatadorId>,
+    pub server_id: Option<ServerId>,
     pub person_id: Option<MatadorId>,
     pub message_id: Option<MatadorId>,
 }
@@ -140,7 +140,7 @@ impl From<ContextWire> for InteractionContextIds {
     fn from(wire: ContextWire) -> Self {
         Self {
             channel_id: merge_id(wire.channel_id, wire.channel),
-            server_id: merge_id(wire.server_id, wire.server),
+            server_id: merge_id(wire.server_id, wire.server).map(ServerId::from_matador_id),
             person_id: merge_id(wire.person_id, wire.person)
                 .or_else(|| merge_id(wire.user_id, wire.user)),
             message_id: merge_id(wire.message_id, wire.message),

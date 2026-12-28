@@ -15,6 +15,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_conf
 
 use crate::error::{QuesadillaError, Result};
 use crate::matador::events::{GatewayEvent, parse_gateway_event};
+use crate::matador::gateway_shard::GatewayShard;
 use crate::matador::gateway_state::{
     GatewayReadState, GatewaySessionReadiness, READ_TIMEOUT, READY_TIMEOUT, ReconnectState,
 };
@@ -31,6 +32,7 @@ type MatadorSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 pub struct MatadorGateway {
     base_url: Url,
     token: Arc<BotToken>,
+    shard: Option<GatewayShard>,
 }
 
 struct SessionOutcome {
@@ -49,10 +51,14 @@ enum MessageDisposition {
     ConnectionClosed,
 }
 
-// 73 lines: connection setup is part of one owned session boundary; splitting it would expose socket construction details.
+// Connection setup stays in one owned session boundary; splitting it would expose socket construction details.
 impl MatadorGateway {
-    pub fn new(base_url: Url, token: Arc<BotToken>) -> Self {
-        Self { base_url, token }
+    pub fn new(base_url: Url, token: Arc<BotToken>, shard: Option<GatewayShard>) -> Self {
+        Self {
+            base_url,
+            token,
+            shard,
+        }
     }
 
     pub async fn listen<HandleEvent, EventFuture>(&self, mut on_event: HandleEvent) -> Result<()>
@@ -114,7 +120,7 @@ impl MatadorGateway {
     }
 
     fn connect_request(&self) -> Result<Request> {
-        let url = gateway_url_for(&self.base_url)?;
+        let url = gateway_url_for(&self.base_url, self.shard)?;
         let mut request = url.as_str().into_client_request()?;
         let authorization = format!("Bot {}", self.token.as_str());
         let header_value = HeaderValue::from_str(&authorization)
@@ -212,7 +218,7 @@ where
     EventFuture: Future<Output = ()>,
 {
     let event = parse_gateway_event(text)?;
-    if matches!(event, GatewayEvent::Ready) {
+    if matches!(event, GatewayEvent::Ready(_)) {
         state.mark_ready();
     }
     on_event(event).await;
@@ -254,7 +260,7 @@ fn gateway_websocket_config() -> WebSocketConfig {
         .max_write_buffer_size(MAX_GATEWAY_WRITE_BUFFER_BYTES)
 }
 
-fn gateway_url_for(base_url: &Url) -> Result<Url> {
+fn gateway_url_for(base_url: &Url, shard: Option<GatewayShard>) -> Result<Url> {
     let scheme = match base_url.scheme() {
         "https" => "wss",
         "http" => "ws",
@@ -269,6 +275,9 @@ fn gateway_url_for(base_url: &Url) -> Result<Url> {
         QuesadillaError::GatewayConfiguration("cannot use the WebSocket scheme".to_owned())
     })?;
     url.set_path("/api/v1/gateway");
+    if let Some(shard) = shard {
+        url.set_query(Some(&format!("shard={shard}")));
+    }
     Ok(url)
 }
 
@@ -301,8 +310,20 @@ mod tests {
     #[test]
     fn gateway_url_uses_websocket_tls_scheme() {
         let base_url = Url::parse("https://matador.chat").expect("valid URL");
-        let gateway = gateway_url_for(&base_url).expect("valid gateway URL");
+        let gateway = gateway_url_for(&base_url, None).expect("valid gateway URL");
         assert_eq!(gateway.as_str(), "wss://matador.chat/api/v1/gateway");
+    }
+
+    #[test]
+    fn gateway_url_includes_the_configured_zero_based_shard_pair() {
+        let base_url = Url::parse("https://matador.chat").expect("valid URL");
+        let shard = GatewayShard::new(0, 4).expect("valid shard");
+        let gateway = gateway_url_for(&base_url, Some(shard)).expect("valid gateway URL");
+
+        assert_eq!(
+            gateway.as_str(),
+            "wss://matador.chat/api/v1/gateway?shard=0,4"
+        );
     }
 
     #[test]
@@ -321,7 +342,7 @@ mod tests {
             let (stream, _) = listener.accept().await.expect("accepted connection");
             let mut socket = accept_async(stream).await.expect("WebSocket accepted");
             socket
-                .send(Message::text(r#"{"t":"READY","d":{}}"#))
+                .send(Message::text(r#"{"t":"READY","d":{"servers":[]}}"#))
                 .await
                 .expect("READY sent");
             socket.close(None).await.expect("close sent");
@@ -377,7 +398,7 @@ mod tests {
         let mut count_ready = move |event: GatewayEvent| {
             let seen_ready = Arc::clone(&seen_ready);
             async move {
-                if matches!(event, GatewayEvent::Ready) {
+                if matches!(event, GatewayEvent::Ready(_)) {
                     seen_ready.fetch_add(1, Ordering::SeqCst);
                 }
             }
@@ -414,6 +435,6 @@ mod tests {
     fn gateway_for(address: SocketAddr) -> MatadorGateway {
         let url = Url::parse(&format!("http://{address}")).expect("valid local URL");
         let token = BotToken::parse("test-token").expect("valid token");
-        MatadorGateway::new(url, Arc::new(token))
+        MatadorGateway::new(url, Arc::new(token), None)
     }
 }

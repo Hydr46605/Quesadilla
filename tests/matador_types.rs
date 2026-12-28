@@ -1,4 +1,4 @@
-use quesadilla::matador::ids::MatadorId;
+use quesadilla::matador::ids::{MatadorId, ServerId};
 use quesadilla::matador::interactions::InteractionToken;
 use quesadilla::matador::token::BotToken;
 
@@ -18,6 +18,22 @@ fn matador_ids_reject_values_beyond_u64() {
 fn matador_ids_reject_signs_and_empty_values() {
     assert!(MatadorId::parse("+123").is_err());
     assert!(MatadorId::parse("").is_err());
+}
+
+#[test]
+fn server_ids_validate_the_same_wire_boundary_as_matador_ids() {
+    assert!(ServerId::parse("18446744073709551615").is_ok());
+    assert!(ServerId::parse("18446744073709551616").is_err());
+    assert!(ServerId::parse("server-one").is_err());
+}
+
+#[test]
+fn server_ids_serialize_as_strings_and_reject_invalid_wire_values() {
+    let server_id = ServerId::parse("123").expect("valid server id");
+    let encoded = serde_json::to_value(&server_id).expect("server id serializes");
+
+    assert_eq!(encoded, serde_json::json!("123"));
+    assert!(serde_json::from_value::<ServerId>(serde_json::json!("bad")).is_err());
 }
 
 #[test]

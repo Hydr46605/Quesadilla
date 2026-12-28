@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use quesadilla::matador::client::MatadorClient;
-use quesadilla::matador::ids::MatadorId;
+use quesadilla::matador::ids::{MatadorId, ServerId};
 use quesadilla::matador::token::BotToken;
 use reqwest::Url;
 use wiremock::{MockServer, ResponseTemplate};
@@ -19,6 +19,10 @@ pub fn contract_client(server: &MockServer) -> MatadorClient {
 
 pub fn matador_id(value: &str) -> MatadorId {
     MatadorId::parse(value).expect("valid id")
+}
+
+pub fn server_id(value: &str) -> ServerId {
+    ServerId::parse(value).expect("valid server id")
 }
 
 pub fn json_response(status: u16, body: serde_json::Value) -> ResponseTemplate {

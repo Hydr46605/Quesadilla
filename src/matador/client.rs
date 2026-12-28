@@ -6,8 +6,8 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Client, Method, Response, StatusCode, Url};
 
 use crate::error::Result;
-use crate::matador::commands::CommandDefinition;
-use crate::matador::ids::MatadorId;
+use crate::matador::commands::{CommandDefinition, RegisteredCommand};
+use crate::matador::ids::{MatadorId, ServerId};
 use crate::matador::interactions::{InteractionResponse, InteractionToken};
 use crate::matador::messages::MessagePayload;
 use crate::matador::rate_limit::ChannelMessageLimiter;
@@ -33,7 +33,7 @@ pub struct BotApplication {
     pub id: MatadorId,
 }
 
-// 165 lines/12 methods: one narrow authenticated REST boundary; endpoint splitting would duplicate transport policy.
+// One narrow authenticated REST boundary; endpoint splitting would duplicate transport policy.
 impl MatadorClient {
     pub fn new(base_url: Url, token: Arc<BotToken>) -> Result<Self> {
         let http = Client::builder()
@@ -59,14 +59,35 @@ impl MatadorClient {
         &self,
         application_id: &MatadorId,
         commands: &[CommandDefinition],
-        test_server_id: Option<&MatadorId>,
+        server_id: Option<&ServerId>,
     ) -> Result<()> {
         let path = format!("/apps/{application_id}/commands");
         let mut request =
             RequestSpec::put("/apps/{app}/commands", path, DEFAULT_POLICY).json(commands)?;
-        if let Some(server_id) = test_server_id {
+        if let Some(server_id) = server_id {
             request = request.query("server", server_id.as_str());
         }
+        self.send(request).await?;
+        Ok(())
+    }
+
+    pub async fn fetch_commands(
+        &self,
+        application_id: &MatadorId,
+    ) -> Result<Vec<RegisteredCommand>> {
+        let path = format!("/apps/{application_id}/commands");
+        let request = RequestSpec::get("/apps/{app}/commands", path, DEFAULT_POLICY);
+        let body = self.send(request).await?;
+        Ok(serde_json::from_slice(&body)?)
+    }
+
+    pub async fn delete_command(
+        &self,
+        application_id: &MatadorId,
+        command_id: &MatadorId,
+    ) -> Result<()> {
+        let path = format!("/apps/{application_id}/commands/{command_id}");
+        let request = RequestSpec::delete("/apps/{app}/commands/{command}", path, DEFAULT_POLICY);
         self.send(request).await?;
         Ok(())
     }

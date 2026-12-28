@@ -8,7 +8,7 @@ use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 mod contract_fixtures;
-use contract_fixtures::{contract_client, json_error, json_response, matador_id};
+use contract_fixtures::{contract_client, json_error, json_response, matador_id, server_id};
 
 #[tokio::test]
 async fn bot_application_sends_the_bot_authorization_header() {
@@ -30,11 +30,11 @@ async fn bot_application_sends_the_bot_authorization_header() {
 }
 
 #[tokio::test]
-async fn replace_commands_sends_the_complete_list_to_one_test_server() {
+async fn replace_commands_sends_the_complete_list_to_one_explicit_server() {
     let server = MockServer::start().await;
     mount_replace_commands_expectation(&server).await;
     let application_id = matador_id("123");
-    let server_id = matador_id("456");
+    let server_id = server_id("456");
     let commands = [CommandDefinition::chat(
         "ping",
         "Check whether Quesadilla is answering",

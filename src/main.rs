@@ -13,12 +13,13 @@ async fn main() -> Result<()> {
     let AppConfig {
         token,
         base_url,
-        test_server_id,
+        command_registration,
+        gateway_shard,
     } = AppConfig::load()?;
     let token = Arc::new(token);
     let client = MatadorClient::new(base_url.clone(), Arc::clone(&token))?;
-    let gateway = MatadorGateway::new(base_url, token);
-    Bot::new(client, gateway, test_server_id).run().await
+    let gateway = MatadorGateway::new(base_url, token, gateway_shard);
+    Bot::new(client, gateway, command_registration).run().await
 }
 
 fn initialize_tracing() {

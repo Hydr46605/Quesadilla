@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-28
+
+### Added
+
+- Multi-guild command registration defaults to Matador's global application command list, with `MATADOR_COMMAND_SERVER_ID` available only as an explicit single-server development scope.
+- Typed `ServerId` values now distinguish server identity at configuration, registration, interaction-context, gateway-event, and command-row boundaries.
+- `READY` parsing extracts visible server ids into a privacy-minimized `ReadyEvent`; server names, members, channels, and other metadata are discarded at the boundary.
+- Opportunistic `SERVER_CREATE` and `SERVER_DELETE` parsing supports direct, direct-object, and bounded nested `server` id shapes while ignoring unknown shapes for forward compatibility.
+- An owned in-memory server installation set is repaired from `READY` and updated by supported lifecycle events without becoming an authorization oracle.
+- Typed zero-based `GatewayShard` configuration through `MATADOR_GATEWAY_SHARD=index,count`, with one process owning one gateway connection.
+- Opt-in server-scoped command-row pruning through `MATADOR_DELETE_SERVER_SCOPED_COMMANDS=true`, valid only in global registration mode and bounded to four concurrent idempotent deletes.
+
+### Changed
+
+- Command registration orchestration is represented by the `Global`/`Server` enum so incompatible pruning and scoped-registration states are unrepresentable.
+- New machine-valued configuration inputs reject empty or padded values instead of silently treating them as absent.
+- Future storage guidance is explicitly multi-guild tenant-aware.
+
+### Removed
+
+- `MATADOR_TEST_SERVER_ID` is no longer a configuration input. A non-empty legacy value now fails startup explicitly as a migration guard instead of silently changing command registration scope.
+
 ## [0.4.1] - 2026-12-28
 
 ### Fixed

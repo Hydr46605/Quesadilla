@@ -41,6 +41,44 @@ impl fmt::Display for MatadorId {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ServerId(MatadorId);
+
+impl ServerId {
+    pub fn parse(value: &str) -> Result<Self> {
+        MatadorId::parse(value).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+
+    pub(crate) fn from_matador_id(value: MatadorId) -> Self {
+        Self(value)
+    }
+}
+
+impl TryFrom<String> for ServerId {
+    type Error = QuesadillaError;
+
+    fn try_from(value: String) -> Result<Self> {
+        Self::parse(&value)
+    }
+}
+
+impl From<ServerId> for String {
+    fn from(value: ServerId) -> Self {
+        value.0.into()
+    }
+}
+
+impl fmt::Display for ServerId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 fn is_valid_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 20
