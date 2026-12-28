@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opt-in server-scoped command-row pruning through `MATADOR_DELETE_SERVER_SCOPED_COMMANDS=true`, valid only in global registration mode and bounded to four concurrent idempotent deletes.
 - GitHub Actions validation covers workflow syntax, formatting, Clippy, tests, builds, and strict RustSec audits, with a weekly audit of the committed lockfile.
 - Tag-driven release automation validates version/changelog alignment and publishes Linux, Windows, and macOS binaries with SHA-256 checksums.
+- README quick-start, configuration, command, verification, security, and release documentation.
 
 ### Changed
 
