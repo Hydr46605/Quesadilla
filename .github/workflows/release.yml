@@ -176,7 +176,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $staging | Out-Null
           Copy-Item "target/$target/release/quesadilla.exe" "$staging/quesadilla.exe"
           Copy-Item ".env.example" "$staging/.env.example"
-          Compress-Archive -Path "$staging/*" -DestinationPath $archive
+          Compress-Archive -Path $staging -DestinationPath $archive
           Remove-Item -Recurse -Force $staging
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
           [System.IO.File]::WriteAllText("$archive.sha256", "$hash  $package.zip`n")
