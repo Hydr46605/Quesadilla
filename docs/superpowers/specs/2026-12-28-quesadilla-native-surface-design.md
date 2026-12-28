@@ -105,7 +105,7 @@ Serialization tests compare against the documented JSON shapes and the live-obse
 
 `InteractionEvent` is extended at the boundary with:
 
-- `kind`, forward-compatibly classified as `chat`, `message`, `person`, `button`, `menu`, `form`, `suggest`, or `other`
+- `kind`, forward-compatibly classified as `chat`, `message`, `person`, `button`, `menu`, `form`, `suggest`, or `unknown`
 - `name`
 - normalized `options`
 - `values`
@@ -116,7 +116,7 @@ Matador does not currently document the exact representation of interaction opti
 - an object mapping option names to scalar values
 - an array of objects with `name` or `id` plus `value`
 
-The normalized application representation is deterministic and typed. Scalar values are text, number, or boolean; explicit null entries mean absence and are omitted. Person, channel, and role ids remain text at the wire boundary and are parsed as `MatadorId` only by typed context accessors. Unknown non-scalar values are rejected at the boundary rather than silently coerced.
+The normalized application representation is deterministic and typed. Scalar values are text, number, or boolean; explicit null entries mean absence and are omitted. Repeated option names in the array representation are rejected instead of overwriting earlier values. Person, channel, and role ids remain text at the wire boundary and are parsed as `MatadorId` only by typed context accessors. Unknown non-scalar values are rejected at the boundary rather than silently coerced.
 
 Contextual ids are extracted defensively from either direct `*_id` fields or nested objects with an `id` field. Malformed optional context is ignored without rejecting the interaction. Missing context remains `None`; absent context is never replaced with a fake id.
 
@@ -182,7 +182,7 @@ The REST client gains the narrow documented operations:
 - `PATCH /channels/{channel}/messages/{message}`
 - `DELETE /channels/{channel}/messages/{message}`
 
-The send path applies a local per-channel sliding-window limiter for the documented 10 messages per 8 seconds. The limiter is owned by `MatadorClient`; it is not global mutable state. It shapes only channel message sends, not deadline-sensitive interaction answers. The wider 1000-requests-per-20-seconds bot budget continues to use server `429` signals with bounded retries because proactive global accounting would add complexity without helping the current traffic profile.
+The send path applies a local per-channel sliding-window limiter for the documented 10 messages per 8 seconds. The limiter is owned by `MatadorClient`; it is not global mutable state. It shapes only channel message sends, not deadline-sensitive interaction answers. The wider 1000-requests-per-20-seconds bot budget continues to use server `429` signals with bounded retries for safe or idempotent operations because proactive global accounting would add complexity without helping the current traffic profile. Non-idempotent `POST` creation requests are not retried blindly after a server response, because the server cannot provide an idempotency key for them.
 
 ## Storage decision
 

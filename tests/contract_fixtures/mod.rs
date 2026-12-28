@@ -1,3 +1,6 @@
+// Integration fixtures compile once per test binary, and each binary uses a different subset.
+#![allow(dead_code)]
+
 use std::sync::Arc;
 
 use quesadilla::matador::client::MatadorClient;
@@ -20,4 +23,14 @@ pub fn matador_id(value: &str) -> MatadorId {
 
 pub fn json_response(status: u16, body: serde_json::Value) -> ResponseTemplate {
     ResponseTemplate::new(status).set_body_json(body)
+}
+
+pub fn json_error(status: u16, code: &str, message: &str) -> ResponseTemplate {
+    json_response(
+        status,
+        serde_json::json!({
+            "code": code,
+            "message": message
+        }),
+    )
 }

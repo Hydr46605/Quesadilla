@@ -6,10 +6,11 @@ use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, MockServer};
 
-mod common;
-use common::{contract_client, json_response, matador_id};
+mod contract_fixtures;
+use contract_fixtures::{contract_client, json_error, json_response, matador_id};
 
 #[tokio::test]
+// 32 lines: edit and withdraw share one encoded interaction route and one client fixture in a single contract.
 async fn interaction_followups_use_patch_and_delete() {
     let server = MockServer::start().await;
     let route = "/api/v1/interactions/123/interaction-token";
@@ -44,6 +45,7 @@ async fn interaction_followups_use_patch_and_delete() {
 }
 
 #[tokio::test]
+// 47 lines: one message payload is checked against send, edit, and delete wire contracts without duplicating fixtures.
 async fn channel_messages_use_the_documented_send_edit_and_delete_paths() {
     let server = MockServer::start().await;
     let body = json!({
@@ -93,6 +95,28 @@ async fn channel_messages_use_the_documented_send_edit_and_delete_paths() {
 }
 
 #[tokio::test]
+async fn message_creation_does_not_retry_a_non_idempotent_post_after_rate_limiting() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/channels/456/messages"))
+        .respond_with(json_error(429, "slow_down", "Slow down"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let error = contract_client(&server)
+        .send_message(&matador_id("456"), &message_payload())
+        .await
+        .expect_err("rate-limited message creation fails without a blind retry");
+
+    assert!(matches!(
+        error,
+        QuesadillaError::MatadorApi { status: 429, .. }
+    ));
+}
+
+#[tokio::test]
+// 25 lines: local rejection is proven by constructing the exact over-limit payload and requiring zero HTTP calls.
 async fn invalid_message_payloads_are_rejected_before_transport() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

@@ -37,3 +37,10 @@ fn bot_tokens_reject_edge_whitespace() {
     assert!(BotToken::parse(" secret-bot-token").is_err());
     assert!(BotToken::parse("secret-bot-token ").is_err());
 }
+
+#[test]
+fn invalid_matador_id_errors_do_not_echo_untrusted_input() {
+    let error = MatadorId::parse("12\n34").expect_err("invalid id rejected");
+
+    assert!(!format!("{error}").contains("12\n34"));
+}

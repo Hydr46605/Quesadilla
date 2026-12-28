@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-28
+
+### Fixed
+
+- Repeated option names in array-shaped interaction input are rejected instead of overwriting earlier values.
+- Non-idempotent `POST` message creation no longer receives a blind retry after a server `429` response.
+- Non-finite `Retry-After` values now fall back to the bounded default delay instead of reaching duration construction.
+- Invalid Matador id errors no longer echo untrusted input into diagnostics.
+
+### Changed
+
+- Interaction worker internals, naming, and contract-test fixtures were tightened without expanding the public feature surface.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

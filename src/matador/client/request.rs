@@ -38,7 +38,9 @@ pub(crate) struct RequestSpec {
     pub(crate) policy: RequestPolicy,
 }
 
+// 63 lines: constructors assemble one wire request shape; splitting them would duplicate the same policy types.
 impl RequestSpec {
+    // 4 parameters: method, stable route name, concrete path, and policy are independent wire-request parts.
     fn new(
         method: Method,
         route: &'static str,
@@ -118,6 +120,7 @@ fn calculate_rate_limit_delay(response: &Response) -> Duration {
         .get(RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<f64>().ok())
+        .filter(|seconds| seconds.is_finite())
         .unwrap_or(DEFAULT_RATE_LIMIT_DELAY_SECONDS);
     Duration::from_secs_f64(seconds.clamp(0.1, MAX_RETRY_AFTER_SECONDS))
 }

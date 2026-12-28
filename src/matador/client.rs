@@ -3,7 +3,7 @@ mod request;
 use std::sync::Arc;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
-use reqwest::{Client, Response, StatusCode, Url};
+use reqwest::{Client, Method, Response, StatusCode, Url};
 
 use crate::error::Result;
 use crate::matador::commands::CommandDefinition;
@@ -33,6 +33,7 @@ pub struct BotApplication {
     pub id: MatadorId,
 }
 
+// 165 lines/12 methods: one narrow authenticated REST boundary; endpoint splitting would duplicate transport policy.
 impl MatadorClient {
     pub fn new(base_url: Url, token: Arc<BotToken>) -> Result<Self> {
         let http = Client::builder()
@@ -163,6 +164,7 @@ impl MatadorClient {
             let response = self.send_once(&spec, &url).await?;
             if response.status() != StatusCode::TOO_MANY_REQUESTS
                 || attempt == spec.policy.rate_limit_retries
+                || spec.method == Method::POST
             {
                 return read_api_response(response, spec.method.as_str(), spec.route).await;
             }

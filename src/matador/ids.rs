@@ -11,9 +11,7 @@ pub struct MatadorId(String);
 impl MatadorId {
     pub fn parse(value: &str) -> Result<Self> {
         if !is_valid_id(value) {
-            return Err(QuesadillaError::InvalidMatadorId {
-                value: value.to_owned(),
-            });
+            return Err(QuesadillaError::InvalidMatadorId);
         }
         Ok(Self(value.to_owned()))
     }

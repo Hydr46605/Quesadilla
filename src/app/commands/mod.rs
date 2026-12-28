@@ -15,11 +15,20 @@ pub fn definitions() -> Vec<CommandDefinition> {
 
 pub fn interaction_router() -> InteractionRouter {
     let mut router = InteractionRouter::new();
+    register_commands(&mut router);
+    register_showcase(&mut router);
+    router
+}
+
+fn register_commands(router: &mut InteractionRouter) {
     router.command(ping::NAME, |_| async { ping::response() });
     router.command(about::NAME, |_| async { about::response() });
     router.command(showcase::NAME, |context| async move {
         showcase::response(&context)
     });
+}
+
+fn register_showcase(router: &mut InteractionRouter) {
     router.button(showcase::UPDATE_BUTTON, |_| async {
         showcase::update_response()
     });
@@ -33,5 +42,4 @@ pub fn interaction_router() -> InteractionRouter {
         showcase::feedback_response(&context)
     });
     router.suggest(showcase::NAME, |_| async { showcase::suggestions() });
-    router
 }

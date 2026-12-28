@@ -42,10 +42,6 @@ impl MessagePayload {
         self
     }
 
-    pub fn content(&self) -> Option<&str> {
-        self.content.as_deref()
-    }
-
     pub fn validate(&self) -> Result<()> {
         validate_component_count("cards", self.cards.len(), MAX_CARDS)?;
         validate_component_count("buttons", self.buttons.len(), MAX_BUTTONS)?;

@@ -9,6 +9,7 @@ pub struct InteractionContext {
     interaction: InteractionEvent,
 }
 
+// 73 lines: the accessors expose one immutable interaction view; splitting them would duplicate ownership.
 impl InteractionContext {
     pub fn new(interaction: InteractionEvent) -> Self {
         Self { interaction }

@@ -15,35 +15,42 @@ pub(crate) struct ChannelMessageLimiter {
 
 impl ChannelMessageLimiter {
     pub(crate) async fn wait_for_slot(&self, channel_id: &MatadorId) {
-        loop {
-            let delay = {
-                let mut windows = self.lock_windows();
-                let now = Instant::now();
-                let sends = windows.entry(channel_id.clone()).or_default();
-                discard_expired_sends(sends, now);
-                if sends.len() < MAX_CHANNEL_MESSAGES {
-                    sends.push_back(now);
-                    return;
-                }
-                sends
-                    .front()
-                    .map(|oldest| {
-                        CHANNEL_WINDOW.saturating_sub(now.saturating_duration_since(*oldest))
-                    })
-                    .unwrap_or_default()
-            };
-            if delay.is_zero() {
-                tokio::task::yield_now().await;
-            } else {
-                tokio::time::sleep(delay).await;
-            }
+        while let Some(delay) = self.delay_before_slot(channel_id) {
+            wait_for_delay(delay).await;
         }
+    }
+
+    fn delay_before_slot(&self, channel_id: &MatadorId) -> Option<Duration> {
+        let mut windows = self.lock_windows();
+        let now = Instant::now();
+        let sends = windows.entry(channel_id.clone()).or_default();
+        discard_expired_sends(sends, now);
+        if sends.len() < MAX_CHANNEL_MESSAGES {
+            sends.push_back(now);
+            return None;
+        }
+        Some(remaining_window_delay(sends, now))
     }
 
     fn lock_windows(&self) -> MutexGuard<'_, HashMap<MatadorId, VecDeque<Instant>>> {
         self.windows
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+fn remaining_window_delay(sends: &VecDeque<Instant>, now: Instant) -> Duration {
+    sends
+        .front()
+        .map(|oldest| CHANNEL_WINDOW.saturating_sub(now.saturating_duration_since(*oldest)))
+        .unwrap_or_default()
+}
+
+async fn wait_for_delay(delay: Duration) {
+    if delay.is_zero() {
+        tokio::task::yield_now().await;
+    } else {
+        tokio::time::sleep(delay).await;
     }
 }
 

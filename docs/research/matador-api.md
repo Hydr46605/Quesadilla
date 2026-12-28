@@ -134,7 +134,7 @@ Documented limits:
 - bot messages: 10 messages per 8 seconds in each channel
 - channel webhooks: 30 posts per minute
 
-Exceeding a limit returns HTTP 429 with code `slow_down`. Clients should wait and retry with a ceiling.
+Exceeding a limit returns HTTP 429 with code `slow_down`. Clients should wait and retry with a ceiling. Quesadilla applies that retry only to safe or idempotent requests; it does not blindly retry non-idempotent `POST` creation requests after a server response.
 
 ## Library availability
 

@@ -49,6 +49,7 @@ enum MessageDisposition {
     ConnectionClosed,
 }
 
+// 73 lines: connection setup is part of one owned session boundary; splitting it would expose socket construction details.
 impl MatadorGateway {
     pub fn new(base_url: Url, token: Arc<BotToken>) -> Self {
         Self { base_url, token }

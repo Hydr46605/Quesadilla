@@ -1,7 +1,7 @@
 # Quesadilla design
 
 Date: 2026-12-28
-Status: approved initial design
+Status: historical v0.1.0 design; the native surface design is authoritative where they differ
 
 ## Goal
 

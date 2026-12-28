@@ -13,6 +13,7 @@ use crate::matador::token::BotToken;
 use reqwest::Url;
 
 #[tokio::test]
+// 32 lines: one concurrency scenario needs explicit worker arrangement, blocking, release order, and shutdown.
 async fn worker_count_bounds_concurrent_handlers() {
     let server = MockServer::start().await;
     mount_answer_success(&server).await;
@@ -26,7 +27,8 @@ async fn worker_count_bounds_concurrent_handlers() {
         max_active.clone(),
         started.clone(),
     ));
-    let workers = InteractionWorkers::with_limits(test_client(&server), router, 2, 4);
+    let workers =
+        InteractionWorkers::with_limits(test_client(&server), router, WorkerLimits::new(2, 4));
     for _ in 0..3 {
         assert!(workers.submit(interaction("hold")).await);
     }
@@ -46,6 +48,7 @@ async fn worker_count_bounds_concurrent_handlers() {
 }
 
 #[tokio::test]
+// 29 lines: queue capacity is meaningful only with an occupied worker, a filled slot, and a pending third submission.
 async fn full_queues_backpressure_the_gateway_submission_path() {
     let server = MockServer::start().await;
     mount_answer_success(&server).await;
@@ -59,7 +62,8 @@ async fn full_queues_backpressure_the_gateway_submission_path() {
         max_active,
         started,
     ));
-    let workers = InteractionWorkers::with_limits(test_client(&server), router, 1, 1);
+    let workers =
+        InteractionWorkers::with_limits(test_client(&server), router, WorkerLimits::new(1, 1));
     assert!(workers.submit(interaction("hold")).await);
     wait_for_count(&active, 1).await;
     assert!(workers.submit(interaction("hold")).await);
@@ -76,6 +80,7 @@ async fn full_queues_backpressure_the_gateway_submission_path() {
 }
 
 #[tokio::test]
+// 29 lines: panic isolation requires a failing job followed by an observable healthy job in one owned worker.
 async fn panicking_handlers_do_not_kill_their_worker() {
     let server = MockServer::start().await;
     mount_answer_success(&server).await;
@@ -92,7 +97,11 @@ async fn panicking_handlers_do_not_kill_their_worker() {
             }
         }
     });
-    let workers = InteractionWorkers::with_limits(test_client(&server), Arc::new(router), 1, 2);
+    let workers = InteractionWorkers::with_limits(
+        test_client(&server),
+        Arc::new(router),
+        WorkerLimits::new(1, 2),
+    );
 
     assert!(workers.submit(interaction("panic")).await);
     assert!(workers.submit(interaction("quick")).await);
@@ -103,6 +112,7 @@ async fn panicking_handlers_do_not_kill_their_worker() {
 }
 
 #[tokio::test(start_paused = true)]
+// 41 lines: deadline behavior needs distinct blocked and quick handlers plus controlled time advancement.
 async fn expired_handlers_are_cancelled_and_workers_continue() {
     let server = MockServer::start().await;
     mount_answer_success(&server).await;
@@ -129,7 +139,11 @@ async fn expired_handlers_are_cancelled_and_workers_continue() {
             }
         }
     });
-    let workers = InteractionWorkers::with_limits(test_client(&server), Arc::new(router), 1, 2);
+    let workers = InteractionWorkers::with_limits(
+        test_client(&server),
+        Arc::new(router),
+        WorkerLimits::new(1, 2),
+    );
     assert!(workers.submit(interaction("block")).await);
     wait_for_flag(&block_started).await;
 
@@ -142,6 +156,7 @@ async fn expired_handlers_are_cancelled_and_workers_continue() {
 }
 
 #[tokio::test(start_paused = true)]
+// 31 lines: shutdown abortion needs a hanging handler, owned shutdown task, and controlled grace-period expiry.
 async fn shutdown_aborts_handlers_that_do_not_stop_inside_the_grace_period() {
     let server = MockServer::start().await;
     let block_started = Arc::new(AtomicBool::new(false));
@@ -156,7 +171,11 @@ async fn shutdown_aborts_handlers_that_do_not_stop_inside_the_grace_period() {
             }
         }
     });
-    let workers = InteractionWorkers::with_limits(test_client(&server), Arc::new(router), 1, 1);
+    let workers = InteractionWorkers::with_limits(
+        test_client(&server),
+        Arc::new(router),
+        WorkerLimits::new(1, 1),
+    );
     assert!(workers.submit(interaction("block")).await);
     wait_for_flag(&block_started).await;
 
@@ -177,6 +196,7 @@ fn interaction_budget_reserves_answer_time_inside_the_total_deadline() {
     assert!(interaction_budget(arrived, arrived + Duration::from_millis(3_500)).is_none());
 }
 
+// 4 parameters/23 lines: the gate and three independent counters make concurrent execution externally observable.
 fn gated_router(
     gate: Arc<Semaphore>,
     active: Arc<AtomicUsize>,

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Deserializer};
 
@@ -39,7 +39,7 @@ pub enum InteractionKind {
     Menu,
     Form,
     Suggest,
-    Other,
+    Unknown,
 }
 
 impl<'de> Deserialize<'de> for InteractionKind {
@@ -177,7 +177,7 @@ fn interaction_kind_for(value: &str) -> InteractionKind {
         "menu" => InteractionKind::Menu,
         "form" => InteractionKind::Form,
         "suggest" => InteractionKind::Suggest,
-        _ => InteractionKind::Other,
+        _ => InteractionKind::Unknown,
     }
 }
 
@@ -204,8 +204,12 @@ fn parse_option_entries(
     entries: Vec<serde_json::Value>,
 ) -> std::result::Result<InteractionOptions, String> {
     let mut options = InteractionOptions::default();
+    let mut names = HashSet::new();
     for entry in entries {
         let (name, value) = option_entry_parts(entry)?;
+        if !names.insert(name.clone()) {
+            return Err("interaction option names must not repeat".to_owned());
+        }
         insert_option(&mut options, name, value)?;
     }
     Ok(options)

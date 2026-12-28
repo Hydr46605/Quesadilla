@@ -8,8 +8,8 @@ pub enum QuesadillaError {
     MissingEnvironmentVariable { name: &'static str },
     #[error("invalid environment variable {name}: {reason}")]
     InvalidConfiguration { name: &'static str, reason: String },
-    #[error("invalid Matador id `{value}`: ids must be base-10 unsigned 64-bit integers")]
-    InvalidMatadorId { value: String },
+    #[error("invalid Matador id: ids must be base-10 unsigned 64-bit integers")]
+    InvalidMatadorId,
     #[error("invalid bot token: tokens must be printable ASCII without whitespace")]
     InvalidBotToken,
     #[error("invalid interaction token: tokens must not be empty or contain control characters")]

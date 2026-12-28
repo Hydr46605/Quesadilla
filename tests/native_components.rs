@@ -103,6 +103,7 @@ fn form_serializes_the_documented_shape() {
 }
 
 #[test]
+// 26 lines: the response contract is one serialized object covering every native field placement together.
 fn interaction_response_serializes_native_fields_and_flags() {
     let response = InteractionResponse::private_message("Done")
         .update()
@@ -191,6 +192,7 @@ fn interaction_response_enforces_documented_component_count_limits() {
 }
 
 #[test]
+// 27 lines: option kinds, choices, required flags, and suggestion flags form one evidenced registration matrix.
 fn command_options_serialize_the_evidence_shape() {
     let command = CommandDefinition::chat("poll", "Ask the channel a question")
         .with_option(

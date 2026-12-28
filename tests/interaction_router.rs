@@ -10,6 +10,7 @@ use quesadilla::matador::interactions::{InteractionResponse, InteractionToken};
 use serde_json::json;
 
 #[tokio::test]
+// 25 lines: the regression scenario compares two existing commands and the unknown-command fallback together.
 async fn application_router_keeps_ping_and_about_available() {
     let router = commands::interaction_router();
 
@@ -52,6 +53,7 @@ async fn showcase_response_contains_native_card_button_and_menu() {
 }
 
 #[tokio::test]
+// 28 lines: the showcase contract is one component graph spanning update, form, menu, and suggestion routes.
 async fn showcase_update_form_menu_and_suggestion_routes_work() {
     let router = commands::interaction_router();
 
@@ -132,6 +134,7 @@ async fn message_and_person_kinds_use_command_handlers() {
 }
 
 #[test]
+// 23 lines: one parsed interaction exercises every typed accessor against the same normalized boundary input.
 fn typed_context_accessors_read_normalized_options() {
     let interaction = parsed_interaction(
         r#"{"t":"INTERACTION","d":{"id":"123","token":"token-one","kind":"form","name":"feedback","options":{"text":"hello","count":2,"yes":true,"role":"456"},"values":["north"],"channel_id":"789"}}"#,

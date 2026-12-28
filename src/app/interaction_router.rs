@@ -18,6 +18,7 @@ pub struct InteractionRouter {
     suggestions: HashMap<String, InteractionHandler>,
 }
 
+// 73 lines: registration and dispatch preserve one routing-table invariant; splitting them would duplicate handler ownership.
 impl InteractionRouter {
     pub fn new() -> Self {
         Self {
@@ -87,7 +88,7 @@ impl InteractionRouter {
             InteractionKind::Menu => component_handler(&self.menus, name),
             InteractionKind::Form => component_handler(&self.forms, name),
             InteractionKind::Suggest => component_handler(&self.suggestions, name),
-            InteractionKind::Other => None,
+            InteractionKind::Unknown => None,
         }
     }
 }

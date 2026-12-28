@@ -29,6 +29,7 @@ pub struct InteractionResponse {
     choices: Vec<String>,
 }
 
+// 78 lines: this cohesive wire builder composes one response object, and validation stays centralized.
 impl InteractionResponse {
     pub fn public_message(content: impl Into<String>) -> Self {
         Self::default().with_content(content)

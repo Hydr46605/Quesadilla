@@ -43,7 +43,7 @@ fn classifies_unknown_interaction_kinds_for_forward_compatibility() {
     let GatewayEvent::Interaction(interaction) = event else {
         panic!("expected an interaction");
     };
-    assert_eq!(interaction.kind, Some(InteractionKind::Other));
+    assert_eq!(interaction.kind, Some(InteractionKind::Unknown));
 }
 
 #[test]
@@ -73,6 +73,7 @@ fn interaction_tokens_are_redacted_in_debug_output() {
 }
 
 #[test]
+// 23 lines: one normalization matrix checks each supported scalar and null absence in the same wire payload.
 fn normalizes_object_options_and_ignores_null_absence() {
     let event = parse_gateway_event(
         r#"{"t":"INTERACTION","d":{"id":"123","token":"token-one","kind":"chat","name":"poll","options":{"question":"a","count":2,"yes":true,"missing":null}}}"#,
@@ -127,6 +128,7 @@ fn rejects_non_scalar_option_values_at_the_boundary() {
 }
 
 #[test]
+// 34 lines: one context payload exercises every supported direct or nested id source without cross-test state.
 fn extracts_context_ids_from_direct_and_nested_shapes() {
     let event = parse_gateway_event(
         r#"{"t":"INTERACTION","d":{"id":"123","token":"token-one","kind":"chat","name":"ping","channel":{"id":"456"},"server_id":"789","user":{"id":"321"},"message":{"id":"654"}}}"#,
@@ -173,4 +175,13 @@ fn malformed_optional_context_does_not_reject_the_interaction() {
         panic!("expected an interaction");
     };
     assert_eq!(interaction.context, Default::default());
+}
+
+#[test]
+fn repeated_array_option_names_are_rejected_instead_of_overwritten() {
+    let result = parse_gateway_event(
+        r#"{"t":"INTERACTION","d":{"id":"123","token":"token-one","kind":"form","name":"why","options":[{"name":"text","value":"first"},{"name":"text","value":"second"}]}}"#,
+    );
+
+    assert!(result.is_err());
 }
