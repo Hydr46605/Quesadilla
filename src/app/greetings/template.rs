@@ -4,7 +4,7 @@ use torero::messages::MessagePayload;
 use torero::{Reply, Result};
 
 use crate::app::ui;
-use crate::config::ServerSettings;
+use crate::config::{ServerSettings, artwork};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -44,6 +44,7 @@ impl Kind {
             title: title.into(),
             body: body.into(),
             theme: Theme::Signature,
+            custom_picture: None,
             enabled: false,
             revision: 0,
         }
@@ -82,12 +83,30 @@ pub(super) struct Greeting {
     pub title: String,
     pub body: String,
     pub theme: Theme,
+    pub custom_picture: Option<String>,
     pub enabled: bool,
     pub revision: i64,
 }
 
 impl Greeting {
-    fn picture<'a>(&self, settings: &'a ServerSettings) -> Option<&'a str> {
+    pub fn set_picture(&mut self, input: &str) -> std::result::Result<(), &'static str> {
+        let (picture, theme) = match input.trim() {
+            "none" => (None, Theme::Mono),
+            "default" => (None, Theme::Signature),
+            value => (
+                Some(artwork::media_key(value).ok_or(ui::INVALID_IMAGE)?),
+                Theme::Signature,
+            ),
+        };
+        self.custom_picture = picture;
+        self.theme = theme;
+        Ok(())
+    }
+
+    fn picture<'a>(&'a self, settings: &'a ServerSettings) -> Option<&'a str> {
+        if let Some(key) = &self.custom_picture {
+            return Some(key);
+        }
         match self.kind {
             Kind::Welcome => settings.welcome.as_deref(),
             Kind::Goodbye => settings.goodbye.as_deref(),
@@ -96,6 +115,7 @@ impl Greeting {
 
     pub fn style_label(&self, settings: &ServerSettings) -> &'static str {
         match self.theme {
+            Theme::Signature if self.custom_picture.is_some() => "Custom image",
             Theme::Signature if self.picture(settings).is_some() => "Illustrated card",
             Theme::Signature | Theme::Mono => "Card",
             Theme::Plain => "Plain text",
@@ -104,7 +124,7 @@ impl Greeting {
 
     pub fn cycle_style(&mut self, settings: &ServerSettings) {
         self.theme = match (self.theme, self.picture(settings)) {
-            (Theme::Signature, None) => Theme::Plain,
+            (Theme::Signature | Theme::Mono, None) => Theme::Plain,
             _ => self.theme.next(),
         }
     }

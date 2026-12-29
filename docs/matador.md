@@ -1,6 +1,6 @@
 # Matador contracts and evidence
 
-Last reviewed: 2026-12-28. Matador may change behavior independently of this repository.
+Last reviewed: 2026-12-29. Matador may change behavior independently of this repository.
 
 | Evidence | What we rely on | What it does not establish |
 | --- | --- | --- |
@@ -9,6 +9,8 @@ Last reviewed: 2026-12-28. Matador may change behavior independently of this rep
 | Torero and Quesadilla conventions | Component routing, announcement authorization, local timeouts and retry rules | A platform permission or a promise about delivery |
 
 The [verification guide](verification.md) separates the read-only probe from tests that write to a server.
+
+For 2.3.0, the [community media client](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L338-L347) describes `POST /api/v1/media` and a download path without the `u-` prefix. Torero calls the upload method `upload_avatar`; it does not edit the profile. Quesadilla sends the returned name as `picture`, not as a channel attachment. Acceptance of these names on interaction cards still needs a live test. The experimental owner policy assumes a top-level per-interaction `permissions` mask for the actor. The published bot guide does not guarantee that field. Do not enable this policy on a production server without confirming its semantics.
 
 ## Sources
 

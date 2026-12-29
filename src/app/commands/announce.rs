@@ -11,6 +11,7 @@ use torero::{Command, Context, Reply, Router};
 
 use crate::app::ui;
 use crate::app::ui::component;
+use crate::config::artwork;
 use crate::error::{QuesadillaError, Result};
 
 const MAX_SERVERS: usize = 128;
@@ -18,6 +19,8 @@ const STEP_LIFETIME: Duration = Duration::from_secs(300);
 const FORM: &str = "announce-draft";
 const POST: &str = "announce-post";
 const CANCEL: &str = "announce-cancel";
+const IMAGE: &str = "announce-image";
+const PICTURE: &str = "announce-picture";
 pub(super) const OPEN: &str = "open-announcement";
 const UNAVAILABLE: &str = "No active announcement here. Start again with /announce.";
 
@@ -81,6 +84,8 @@ pub(super) fn register(router: &mut Router, announcers: Arc<Announcers>) -> tore
     router.command(command, handler.clone())?;
     router.button(OPEN, handler.clone())?;
     router.form(FORM, handler.clone())?;
+    router.button(IMAGE, handler.clone())?;
+    router.form(PICTURE, handler.clone())?;
     router.button(POST, handler.clone())?;
     router.button(CANCEL, handler)?;
     Ok(())
@@ -92,6 +97,7 @@ struct Publisher {
 }
 
 struct Pending {
+    image_form: Option<MatadorId>,
     channel: MatadorId,
     interaction: MatadorId,
     expires: Instant,
@@ -146,6 +152,7 @@ enum Outcome {
 impl Pending {
     fn new(channel: &MatadorId, interaction: &MatadorId, step: Step) -> Self {
         Self {
+            image_form: None,
             channel: channel.clone(),
             interaction: interaction.clone(),
             expires: Instant::now() + STEP_LIFETIME,
@@ -154,7 +161,17 @@ impl Pending {
     }
 
     fn matches(&self, ctx: &Context, channel: &MatadorId) -> bool {
-        self.channel == *channel && ctx.component_argument() == Some(self.interaction.as_str())
+        let expected = if ctx.kind() == Some(InteractionKind::Form)
+            && ctx
+                .name()
+                .is_some_and(|n| n.split_once(':').is_some_and(|(key, _)| key == PICTURE))
+        {
+            self.image_form.as_ref()
+        } else {
+            Some(&self.interaction)
+        };
+        self.channel == *channel
+            && expected.is_some_and(|id| ctx.component_argument() == Some(id.as_str()))
     }
 
     fn advance(&mut self, ctx: &Context) -> Outcome {
@@ -163,6 +180,23 @@ impl Pending {
             .and_then(|name| name.split_once(':'))
             .map(|(prefix, _)| prefix);
         match (&self.step, ctx.kind(), action) {
+            (Step::Preview(_), Some(InteractionKind::Button), Some(IMAGE)) => {
+                self.image_form = Some(ctx.interaction_id().clone());
+                Outcome::Keep(ui::image_form(
+                    component(&format!("{PICTURE}:{}", ctx.interaction_id())),
+                    false,
+                ))
+            }
+            (Step::Preview(card), Some(InteractionKind::Form), Some(PICTURE)) => {
+                self.image_form = None;
+                let Some(key) = ctx.text_option("picture").and_then(artwork::media_key) else {
+                    return Outcome::Keep(ui::note("Check the image", ui::INVALID_IMAGE));
+                };
+                let Ok(card) = card.clone().picture(&key) else {
+                    return Outcome::Keep(ui::note("Check the image", ui::INVALID_IMAGE));
+                };
+                self.show_preview(ctx, card)
+            }
             (Step::Editing, Some(InteractionKind::Form), Some(FORM)) => self.submit(ctx),
             (Step::Preview(card), Some(InteractionKind::Button), Some(POST)) => Outcome::Remove(
                 Reply::public_message("Announcement")
@@ -181,6 +215,10 @@ impl Pending {
             Ok(card) => card,
             Err(reason) => return Outcome::Remove(ui::note("Check your draft", reason)),
         };
+        self.show_preview(ctx, card)
+    }
+
+    fn show_preview(&mut self, ctx: &Context, card: Card) -> Outcome {
         self.interaction = ctx.interaction_id().clone();
         self.expires = Instant::now() + STEP_LIFETIME;
         self.step = Step::Preview(card.clone());
@@ -234,4 +272,5 @@ fn preview(id: &MatadorId, card: Card) -> Reply {
         .with_card(card)
         .with_button(post)
         .with_button(cancel)
+        .with_button(ui::button(&format!("{IMAGE}:{id}"), "Image"))
 }

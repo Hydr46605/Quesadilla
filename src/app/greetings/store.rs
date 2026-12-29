@@ -5,6 +5,7 @@ use sqlx::any::AnyPoolOptions;
 use torero::ids::{MatadorId, ServerId};
 
 use super::{Greeting, Kind, Theme};
+use crate::config::artwork;
 use crate::error::{QuesadillaError, Result};
 
 #[derive(Clone)]
@@ -27,8 +28,8 @@ impl Store {
     }
 
     pub async fn read(&self, server: &ServerId, kind: Kind) -> Result<Option<Greeting>> {
-        let row = sqlx::query_as::<_, (String, String, String, String, i64, i64)>(
-            "SELECT channel_id, title, body, theme, enabled, revision
+        let row = sqlx::query_as::<_, (String, String, String, String, i64, i64, Option<String>)>(
+            "SELECT channel_id, title, body, theme, enabled, revision, picture
              FROM server_greetings WHERE server_id = $1 AND kind = $2",
         )
         .bind(server.as_str())
@@ -36,7 +37,7 @@ impl Store {
         .fetch_optional(&self.0)
         .await
         .map_err(|_| QuesadillaError::ServerSettings)?;
-        let Some((channel, title, body, theme, enabled, revision)) = row else {
+        let Some((channel, title, body, theme, enabled, revision, picture)) = row else {
             return Ok(None);
         };
         let channel = MatadorId::parse(&channel).map_err(|_| QuesadillaError::ServerSettings)?;
@@ -51,6 +52,9 @@ impl Store {
             _ => return Err(QuesadillaError::ServerSettings),
         };
         greeting.enabled = enabled == 1;
+        greeting.custom_picture = picture
+            .map(|key| artwork::media_key(&key).ok_or(QuesadillaError::ServerSettings))
+            .transpose()?;
         greeting.revision = revision;
         Ok(Some(greeting))
     }
@@ -60,15 +64,15 @@ impl Store {
         let query = if greeting.revision == 0 {
             sqlx::query(
                 "INSERT INTO server_greetings
-                (channel_id, title, body, theme, enabled, server_id, kind, revision)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, 1)
+                (channel_id, title, body, theme, enabled, picture, server_id, kind, revision)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)
                 ON CONFLICT (server_id, kind) DO NOTHING",
             )
         } else {
             sqlx::query(
                 "UPDATE server_greetings SET channel_id = $1, title = $2, body = $3,
-                theme = $4, enabled = $5, revision = revision + 1
-                WHERE server_id = $6 AND kind = $7 AND revision = $8",
+                theme = $4, enabled = $5, picture = $6, revision = revision + 1
+                WHERE server_id = $7 AND kind = $8 AND revision = $9",
             )
         };
         let mut query = query
@@ -77,6 +81,7 @@ impl Store {
             .bind(&greeting.body)
             .bind(greeting.theme.key())
             .bind(i64::from(greeting.enabled))
+            .bind(greeting.custom_picture.as_deref())
             .bind(server.as_str())
             .bind(greeting.kind.key());
         if greeting.revision > 0 {

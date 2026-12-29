@@ -1,5 +1,18 @@
 use torero::Reply;
-use torero::components::{Button, Card, ComponentId};
+use torero::components::{Button, Card, ComponentId, Form, FormField};
+
+pub(super) const INVALID_IMAGE: &str =
+    "Use a Matador media key or a matador.chat/api/v1/media link.";
+
+pub(super) fn image_form(id: ComponentId, greeting: bool) -> Reply {
+    let (title, label) = if greeting {
+        ("Greeting image", "Media link, key, 'default' or 'none'")
+    } else {
+        ("Announcement image", "Matador media link or key")
+    };
+    let field = FormField::new(component("picture"), label, false).expect("static image label");
+    Reply::default().with_form(Form::new(id, title, vec![field]).expect("image field"))
+}
 
 pub(super) fn private(card: Card) -> Reply {
     Reply::default()

@@ -1,3 +1,4 @@
+pub mod artwork;
 mod runtime;
 mod server;
 
@@ -109,10 +110,16 @@ impl AppConfig {
         let cache_entries = setting(runtime::CACHE, file)?;
         let config_admins = setting(server::ADMINS, file)?;
         let database_url = setting(server::DATABASE, file)?;
-        let welcome_picture = setting(server::WELCOME, file)?;
-        let goodbye_picture = setting(server::GOODBYE, file)?;
-        let help_picture = setting(HELP_PICTURE, file)?;
-        let ping_picture = setting(PING_PICTURE, file)?;
+        let image = |key, enabled| -> Result<Option<String>> {
+            match setting(key, file)? {
+                None if enabled => artwork::installed(key),
+                value => Ok(value),
+            }
+        };
+        let welcome_picture = image(server::WELCOME, config_admins.is_some())?;
+        let goodbye_picture = image(server::GOODBYE, config_admins.is_some())?;
+        let help_picture = image(HELP_PICTURE, true)?;
+        let ping_picture = image(PING_PICTURE, true)?;
         let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, file)?;
         let test_server_id = setting(REMOVED_TEST_SERVER_VARIABLE, file)?;
         Self::parse(EnvironmentValues {
@@ -144,14 +151,15 @@ impl AppConfig {
             input.delete_server_scoped_commands,
         )?;
         let gateway_shard = parse_gateway_shard(input.gateway_shard)?;
+        let runtime = RuntimeSettings::parse(&input)?;
 
         Ok(Self {
             token,
             base_url,
             command_registration,
             gateway_shard,
-            runtime: RuntimeSettings::parse(&input)?,
-            servers: ServerSettings::parse(&input)?,
+            runtime,
+            servers: ServerSettings::parse(&input, runtime.cache_entries())?,
             help_picture: server::picture(HELP_PICTURE, input.help_picture)?,
             ping_picture: server::picture(PING_PICTURE, input.ping_picture)?,
             showcase_needs: parse_showcase_needs(input.showcase_needs)?,

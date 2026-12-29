@@ -69,6 +69,27 @@ fn assert_denied(reply: &Value) {
 }
 
 #[tokio::test]
+async fn announcement_image_is_private_until_its_own_preview_is_confirmed() {
+    let router = router();
+    let first = preview(&router).await;
+    let form = route(&router, click(&first, 2)).await;
+    let mut image = event("103", "form", form["form"]["id"].as_str().unwrap());
+    image["options"] = json!({"picture":"https://matador.chat/api/v1/media/library"});
+    let mut wrong = image.clone();
+    wrong["channel_id"] = json!("99");
+    assert_denied(&route(&router, wrong).await);
+    let illustrated = route(&router, image.clone()).await;
+    assert_eq!(illustrated["private"], true);
+    assert_eq!(illustrated["cards"][0]["picture"], "u-library");
+    assert_denied(&route(&router, image).await);
+    assert_denied(&route(&router, click(&first, 0)).await);
+    let public = route(&router, click(&illustrated, 0)).await;
+    assert_eq!(public["cards"], illustrated["cards"]);
+    assert!(public.get("private").is_none());
+    assert_denied(&route(&router, click(&illustrated, 0)).await);
+}
+
+#[tokio::test]
 async fn help_only_offers_a_draft_to_the_current_publisher_and_rechecks_on_click() {
     let router = router();
     let help = route(&router, event("1", "command", "help")).await;

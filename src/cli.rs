@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 use quesadilla::app::bot::Startup;
 use quesadilla::app::command_registration::CommandRegistration;
@@ -16,6 +17,8 @@ Set MATADOR_TOKEN in the environment or in .env in the working directory.
 
   --listen        Answer interactions (default; leaves registered commands unchanged)
   --register      Replace the selected catalog, apply configured cleanup and exit
+  --upload-art    Upload missing bundled card images and save local media keys
+  --upload-image FILE  Upload one image and print its Matador media key
 
 Online check (official Matador only):
   --probe         Check bot identity and READY without registering or answering
@@ -27,6 +30,7 @@ Offline options (choose one):
   -h, --help      Show this help";
 
 pub enum Action {
+    Upload(Option<PathBuf>),
     Run(Startup),
     Help,
     Version,
@@ -40,10 +44,16 @@ impl Action {
         let Some(argument) = args.next() else {
             return Some(Self::Run(Startup::ListenOnly));
         };
+        if argument == "--upload-image" {
+            let file = args.next()?;
+            return (args.next().is_none() && !file.is_empty())
+                .then(|| Self::Upload(Some(file.into())));
+        }
         if args.next().is_some() {
             return None;
         }
         match argument.to_str()? {
+            "--upload-art" => Some(Self::Upload(None)),
             "--help" | "-h" => Some(Self::Help),
             "--version" | "-V" => Some(Self::Version),
             "--commands" => Some(Self::Commands),
@@ -118,6 +128,9 @@ pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
     );
     match config.runtime.cache_entries() {
         Some(entries) => println!("Server cache: up to {entries} entries per shard"),
+        None if config.servers.is_some() => {
+            println!("Server cache: bounded channel directory for /config")
+        }
         None => println!("Server cache: disabled"),
     }
     match config.showcase_needs.bits() {

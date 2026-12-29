@@ -1,4 +1,5 @@
 /target/
+/.quesadilla-art/
 .env
 .env.*
 !.env.example

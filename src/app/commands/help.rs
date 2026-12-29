@@ -20,9 +20,7 @@ pub(super) fn register(
         .map(|s| s.admins.clone());
     let picture = config.and_then(|c| c.help_picture.clone());
     let handler = move |ctx: Context| {
-        let ids = ctx.ids();
-        let admin = matches!((&admins, &ids.server_id, &ids.person_id, &ids.channel_id),
-            (Some(list), Some(server), Some(person), Some(_)) if list.permits(server, person));
+        let admin = admins.as_ref().is_some_and(|list| list.permits(ctx.ids()));
         let publish = publishers.authorized_scope(&ctx).is_some();
         let reply = home(admin, publish, picture.as_deref()).map(|reply| {
             if ctx.kind() == Some(InteractionKind::Button) {
@@ -41,9 +39,7 @@ pub(super) fn register(
 fn home(admin: bool, publish: bool, picture: Option<&str>) -> Result<Reply> {
     let intro = match (admin, publish) {
         (true, true) => "Set up greetings or draft a notice. I'll show you a preview first.",
-        (true, false) => {
-            "Want to welcome new members? Start in the channel where they'll say hello."
-        }
+        (true, false) => "Pick a welcome channel and preview your first hello.",
         (false, true) => {
             "Got news to share? Draft it here and take a private look before you post."
         }

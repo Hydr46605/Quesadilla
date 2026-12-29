@@ -19,6 +19,10 @@ pub(super) struct Diagnostics {
 }
 
 impl Diagnostics {
+    pub(super) fn use_directory(&mut self, directory: ServerCache) {
+        self.cache = Some(directory);
+    }
+
     pub(super) fn new(settings: RuntimeSettings, shard: Option<GatewayShard>) -> Self {
         Self {
             metrics: RuntimeMetrics::default(),

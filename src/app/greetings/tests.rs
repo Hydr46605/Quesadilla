@@ -37,7 +37,7 @@ async fn panel() -> (Router, Store) {
 fn interaction(id: u32, name: &str) -> Value {
     let kind = if matches!(name, "config" | "help") {
         "command"
-    } else if name.starts_with("cfg:submit:") {
+    } else if name.starts_with("cfg:submit:") || name.starts_with("cfg:picture:") {
         "form"
     } else {
         "button"
@@ -114,6 +114,62 @@ fn missing_art_skips_the_duplicate_card_style() {
     assert_eq!(draft.theme, Theme::Plain);
     draft.cycle_style(&settings);
     assert_eq!(draft.style_label(&settings), "Card");
+}
+
+#[tokio::test]
+async fn pictures_are_scoped_to_one_greeting_and_only_saved_on_confirmation() {
+    let (router, store) = panel().await;
+    let mut draft = preview(&router, 1, "Welcome").await;
+    let server = ServerId::parse("10").unwrap();
+    for (i, input) in [
+        "https://example.org/private",
+        "../secret",
+        "https://matador.chat/api/v1/media/a/b",
+        "u-workshop",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = 3 + i as u32 * 2;
+        let form = route(&router, click(id, &draft, "Image")).await;
+        let mut submit = interaction(id + 1, form["form"]["id"].as_str().unwrap());
+        submit["options"] = json!({"picture":input});
+        draft = route(&router, submit).await;
+        if *input != "u-workshop" {
+            assert!(!draft.to_string().contains(input));
+            assert_eq!(draft["cards"][0]["picture"], "welcome-art");
+            assert!(!draft.to_string().contains("Enable here"));
+        }
+    }
+    assert_eq!(draft["cards"][0]["picture"], "u-workshop");
+    assert!(store.read(&server, Kind::Welcome).await.unwrap().is_none());
+    route(&router, click(11, &draft, "Enable here")).await;
+    assert_eq!(
+        preview(&router, 12, "Goodbye").await["cards"][0]["picture"],
+        "goodbye-art"
+    );
+    let mut draft = preview(&router, 14, "Welcome").await;
+    assert_eq!(draft["cards"][0]["picture"], "u-workshop");
+    for (id, input, expected) in [
+        (16, "none", Value::Null),
+        (18, "default", json!("welcome-art")),
+    ] {
+        let form = route(&router, click(id, &draft, "Image")).await;
+        let mut submit = interaction(id + 1, form["form"]["id"].as_str().unwrap());
+        submit["options"] = json!({"picture":input});
+        draft = route(&router, submit).await;
+        assert_eq!(draft["cards"][0]["picture"], expected);
+    }
+    route(&router, click(20, &draft, "Save changes")).await;
+    assert!(
+        store
+            .read(&server, Kind::Welcome)
+            .await
+            .unwrap()
+            .unwrap()
+            .custom_picture
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -253,7 +309,7 @@ async fn malformed_templates_cannot_be_published() {
             rejected["content"]
                 .as_str()
                 .unwrap()
-                .contains("previous text")
+                .contains("previous draft")
         );
         draft = rejected;
     }
@@ -269,6 +325,7 @@ async fn malformed_templates_cannot_be_published() {
 async fn concurrent_writes(store: &Store, server: &ServerId) {
     let mut first = Kind::Welcome.preset(&MatadorId::parse("22").unwrap());
     first.enabled = true;
+    first.set_picture("u-lobby").unwrap();
     let mut second = first.clone();
     second.title = "Second admin".into();
     for version in 0..2 {
@@ -278,6 +335,7 @@ async fn concurrent_writes(store: &Store, server: &ServerId) {
         assert_ne!(a.unwrap(), b.unwrap());
         let saved = store.read(server, Kind::Welcome).await.unwrap().unwrap();
         assert_eq!(saved.revision, version + 1);
+        assert_eq!(saved.custom_picture.as_deref(), Some("u-lobby"));
     }
 }
 

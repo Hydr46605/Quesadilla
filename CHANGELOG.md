@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-29
+
+### Added
+
+- Choose a text or announcement channel in the same server for each greeting. Editing from another channel no longer changes the destination on save.
+- Preview and save a custom image per greeting. Announcement drafts also accept a picture before publication in the original channel.
+- `--upload-art` installs the four bundled scenes. `--upload-image FILE` returns a single media key. Neither operation runs on startup or changes the bot profile.
+- Experimental `MATADOR_CONFIG_ADMINS=owner` mode requires a matching server owner and a fresh administrator mask on every interaction. Keep explicit assignments until those fields are verified live.
+
+### Changed
+
+- The private build uses the sibling Torero checkout with channel names and the `interaction-permissions` feature. Enabling `/config` also enables a bounded server directory.
+- The second database migration adds an optional picture key. Existing greetings keep their style, destination and activation state.
+
 ## [2.2.0] - 2026-12-29
 
 ### Changed

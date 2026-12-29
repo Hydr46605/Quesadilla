@@ -1,0 +1,84 @@
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read, Write};
+use std::path::Path;
+
+use torero::Client;
+use torero::profile::MAX_IMAGE_BYTES;
+
+use super::{HELP_PICTURE, PING_PICTURE, server};
+use crate::error::{QuesadillaError::Artwork, Result};
+
+const DIRECTORY: &str = ".quesadilla-art";
+const SCENES: [(&str, &[u8]); 4] = [
+    (HELP_PICTURE, include_bytes!("../../assets/brand/help.png")),
+    (PING_PICTURE, include_bytes!("../../assets/brand/ping.png")),
+    (
+        server::WELCOME,
+        include_bytes!("../../assets/brand/welcome.png"),
+    ),
+    (
+        server::GOODBYE,
+        include_bytes!("../../assets/brand/goodbye.png"),
+    ),
+];
+
+pub(crate) fn media_key(value: &str) -> Option<String> {
+    let raw = value.trim();
+    let Some(path) = raw.strip_prefix("https://matador.chat/api/v1/media/") else {
+        return server::picture("picture", Some(raw)).ok()?;
+    };
+    // Matador's download path omits the prefix on uploaded media names.
+    let name = server::picture("picture", Some(path)).ok()??;
+    if name.starts_with("u-") {
+        return Some(name);
+    }
+    server::picture("picture", Some(&format!("u-{name}"))).ok()?
+}
+
+pub(super) fn installed(name: &str) -> Result<Option<String>> {
+    let mut key = String::new();
+    match File::open(Path::new(DIRECTORY).join(name)) {
+        Ok(file) => file
+            .take(257)
+            .read_to_string(&mut key)
+            .map_err(|_| Artwork)?,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(Artwork),
+    };
+    server::picture("installed picture", Some(&key))
+}
+
+async fn upload(client: &Client, bytes: Vec<u8>) -> Result<String> {
+    let receipt = client.upload_avatar(bytes).await?;
+    server::picture("media receipt", Some(receipt.as_str()))?.ok_or(Artwork)
+}
+
+pub async fn install(client: &Client) -> Result<()> {
+    fs::create_dir_all(DIRECTORY).map_err(|_| Artwork)?;
+    for (name, bytes) in SCENES {
+        if installed(name)?.is_some() {
+            println!("{name}: already installed");
+            continue;
+        }
+        let key = upload(client, bytes.to_vec()).await?;
+        let mut file = File::create_new(Path::new(DIRECTORY).join(name)).map_err(|_| Artwork)?;
+        file.write_all(key.as_bytes()).map_err(|_| Artwork)?;
+        println!("{name}: installed");
+    }
+    Ok(())
+}
+
+pub async fn upload_file(client: &Client, path: &Path) -> Result<String> {
+    let file = File::open(path).map_err(|_| Artwork)?;
+    if !file.metadata().map_err(|_| Artwork)?.is_file() {
+        return Err(Artwork);
+    }
+    let mut image = Vec::new();
+    file.take(MAX_IMAGE_BYTES as u64 + 1)
+        .read_to_end(&mut image)
+        .map_err(|_| Artwork)?;
+    if image.len() > MAX_IMAGE_BYTES {
+        return Err(Artwork);
+    }
+    upload(client, image).await
+}

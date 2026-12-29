@@ -3,23 +3,22 @@ use torero::events::InteractionKind;
 use torero::ids::MatadorId;
 use torero::{Context, Reply, Result};
 
-use super::{Greeting, OPEN, ServerSettings, expired};
+use super::{Greeting, OPEN, ServerSettings, channels, expired};
 use crate::app::ui;
 
-fn control(action: &str, id: &MatadorId) -> Result<ComponentId> {
+pub(super) fn control(action: &str, id: &MatadorId) -> Result<ComponentId> {
     ComponentId::parse(&format!("cfg:{action}:{id}"))
 }
 
 pub(super) fn home(
     id: &MatadorId,
-    channel: &MatadorId,
     welcome: Option<&Greeting>,
     goodbye: Option<&Greeting>,
+    destination: impl Fn(&MatadorId) -> String,
 ) -> Result<Reply> {
     let status = |value: Option<&Greeting>| match value {
-        Some(g) if !g.enabled => "Paused".to_owned(),
-        Some(g) if g.channel == *channel => "On in this channel".to_owned(),
-        Some(_) => "On in another channel".to_owned(),
+        Some(g) if !g.enabled => format!("Paused in {}", destination(&g.channel)),
+        Some(g) => format!("On in {}", destination(&g.channel)),
         None => "Off".to_owned(),
     };
     let card = Card::new()
@@ -46,34 +45,40 @@ pub(super) fn preview(
         return Ok(expired());
     };
     let id = ctx.interaction_id();
-    let mut caption = format!("{} preview: {}", g.kind.label(), g.style_label(settings));
-    let save = if g.enabled && g.channel != *channel {
-        caption.push_str(&format!(
-            "\nMoving here will stop posts in channel {}.",
-            g.channel
-        ));
-        "Move here"
-    } else if g.enabled {
+    let destination = channels::label(settings, server, channel, &g.channel);
+    let mut caption = format!(
+        "{} preview: {}\nDestination: {destination}",
+        g.kind.label(),
+        g.style_label(settings)
+    );
+    let save = if g.enabled {
         "Save changes"
+    } else if g.channel != *channel {
+        "Enable"
     } else {
         "Enable here"
     };
     if let Some(error) = error {
-        caption.push_str(&format!("\n{error} Your previous text is shown below."));
+        caption.push_str(&format!("\n{error} Your previous draft is shown below."));
     }
     let mut reply = g.render(settings, server, person)?.preview(caption);
     if error.is_none() {
         reply = reply.with_button(Button::main_action(control("save", id)?, save)?);
     }
     reply = reply.with_button(Button::action(control("edit", id)?, "Edit text")?);
+    reply = reply.with_button(Button::action(control("image", id)?, "Image")?);
     if error.is_none() {
+        reply = reply.with_button(Button::action(control("channels", id)?, "Channel")?);
+        if g.channel != *channel && g.enabled {
+            reply = reply.with_button(Button::action(control("here", id)?, "Move here")?);
+        }
         reply = reply.with_button(Button::action(control("style", id)?, "Next style")?);
         if g.enabled {
             reply = reply.with_button(Button::action(control("pause", id)?, "Pause")?);
         }
     }
     reply = reply.with_button(Button::action(control("home", id)?, "Back")?);
-    Ok(if ctx.kind() == Some(InteractionKind::Button) {
+    Ok(if ctx.kind() != Some(InteractionKind::Form) {
         reply.update()
     } else {
         reply
@@ -100,13 +105,11 @@ pub(super) fn editor(id: &MatadorId) -> Result<Reply> {
     Ok(Reply::default().with_form(form))
 }
 
-pub(super) fn pause(id: &MatadorId, greeting: &Greeting) -> Result<Reply> {
-    let title = format!("Pause {}?", greeting.kind.label());
-    let message = format!(
-        "I'll stop posting in channel {}. Your saved text stays, but you'll lose unsaved edits.",
-        greeting.channel
-    );
-    Ok(ui::note(&title, &message)
+pub(super) fn pause(id: &MatadorId, kind: super::Kind) -> Result<Reply> {
+    let title = format!("Pause {}?", kind.label());
+    let message =
+        "I'll stop sending this greeting. Your saved settings stay, but you'll lose unsaved edits.";
+    Ok(ui::note(&title, message)
         .update()
         .with_button(Button::main_action(
             control("confirm", id)?,
@@ -115,16 +118,21 @@ pub(super) fn pause(id: &MatadorId, greeting: &Greeting) -> Result<Reply> {
         .with_button(Button::action(control("back", id)?, "Keep editing")?))
 }
 
-pub(super) fn saved(greeting: &Greeting) -> Reply {
+pub(super) fn saved(greeting: &Greeting, destination: &str) -> Reply {
     let (status, message) = match (greeting.enabled, greeting.kind) {
-        (true, super::Kind::Welcome) => ("is on", "I'll greet new members here when they join."),
-        (true, super::Kind::Goodbye) => ("is on", "I'll post here when someone leaves."),
+        (true, super::Kind::Welcome) => ("is on", "I'll greet new members when they join."),
+        (true, super::Kind::Goodbye) => ("is on", "I'll post a goodbye when someone leaves."),
         (false, _) => (
             "is paused",
             "Your text is saved. You can turn it back on anytime.",
         ),
     };
-    ui::note(&format!("{} {status}", greeting.kind.label()), message)
+    let title = if greeting.enabled {
+        format!("{} {status} in {destination}", greeting.kind.label())
+    } else {
+        format!("{} {status}", greeting.kind.label())
+    };
+    ui::note(&title, message)
         .with_button(ui::button(OPEN, "Server settings"))
         .update()
 }

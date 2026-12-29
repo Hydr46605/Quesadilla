@@ -1,3 +1,4 @@
+mod channels;
 mod view;
 
 use std::collections::HashMap;
@@ -47,8 +48,14 @@ enum Screen {
     Home,
     Preview(Greeting),
     Invalid(Greeting),
-    Form(Greeting, String),
+    Form(Greeting, String, Editor),
+    Channels(Greeting, channels::Page),
     Pause(Greeting),
+}
+
+enum Editor {
+    Text,
+    Image,
 }
 
 impl Panel {
@@ -73,6 +80,7 @@ impl Panel {
         router.command(definition(), handler.clone())?;
         router.button(OPEN, handler.clone())?;
         router.button("cfg", handler.clone())?;
+        router.menu("cfg", handler.clone())?;
         router.form("cfg", handler)?;
         Ok(())
     }
@@ -84,10 +92,10 @@ impl Panel {
         else {
             return Ok(ui::note(
                 "Server channel needed",
-                "Open /config where you want to send greetings.",
+                "Open /config in a server channel to choose where greetings go.",
             ));
         };
-        if !self.settings.admins.permits(server, person) {
+        if !self.settings.admins.permits(ids) {
             return Ok(ui::note(
                 "Admin access needed",
                 "Ask a server admin to set up greetings here.",
@@ -105,7 +113,11 @@ impl Panel {
             return Ok(expired());
         };
         let button = ctx.kind() == Some(InteractionKind::Button);
-        let Some(screen) = self.take(&owner, channel, nonce, button).await else {
+        let menu = ctx.kind() == Some(InteractionKind::Menu);
+        if menu != (action == "destination") {
+            return Ok(expired());
+        }
+        let Some(screen) = self.take(&owner, channel, nonce, button || menu).await else {
             return Ok(expired());
         };
         let id = ctx.interaction_id();
@@ -122,10 +134,39 @@ impl Panel {
                 let greeting = current.unwrap_or_else(|| kind.preset(channel));
                 self.preview(ctx, greeting, None)?
             }
-            (Screen::Preview(greeting) | Screen::Invalid(greeting), "edit", true) => {
-                (Screen::Form(greeting, nonce.to_owned()), view::editor(id)?)
+            (Screen::Preview(g), "channels", true) => channels::choose(&self.settings, ctx, g, 0)?,
+            (Screen::Channels(g, page), "prev" | "next", true) => {
+                let Some(index) = page.adjacent(action) else {
+                    return Ok(expired());
+                };
+                channels::choose(&self.settings, ctx, g, index)?
             }
-            (Screen::Form(mut greeting, _), "submit", false) => {
+            (Screen::Channels(mut g, page), "destination", false) => {
+                let Some(selected) = page.selection(ctx.values()) else {
+                    return Ok(expired());
+                };
+                if !channels::available(&self.settings, server, channel, selected) {
+                    return Ok(channels::missing());
+                }
+                g.channel = selected.clone();
+                self.preview(ctx, g, None)?
+            }
+            (Screen::Channels(g, _), "back", true) => self.preview(ctx, g, None)?,
+            (Screen::Preview(greeting) | Screen::Invalid(greeting), "edit", true) => (
+                Screen::Form(greeting, nonce.to_owned(), Editor::Text),
+                view::editor(id)?,
+            ),
+            (Screen::Preview(g) | Screen::Invalid(g), "image", true) => (
+                Screen::Form(g, nonce.to_owned(), Editor::Image),
+                ui::image_form(view::control("picture", id)?, true),
+            ),
+            (Screen::Form(mut g, _, Editor::Image), "picture", false) => {
+                let error = g
+                    .set_picture(ctx.text_option("picture").unwrap_or_default())
+                    .err();
+                self.preview(ctx, g, error)?
+            }
+            (Screen::Form(mut greeting, _, Editor::Text), "submit", false) => {
                 let error = greeting
                     .set_text(
                         ctx.text_option("title").unwrap_or_default(),
@@ -139,17 +180,22 @@ impl Panel {
                 self.preview(ctx, greeting, None)?
             }
             (Screen::Preview(greeting), "pause", true) if greeting.enabled => {
-                let reply = view::pause(id, &greeting)?;
+                let reply = view::pause(id, greeting.kind)?;
                 (Screen::Pause(greeting), reply)
             }
             (Screen::Pause(greeting), "back", true) => self.preview(ctx, greeting, None)?,
             (Screen::Preview(_) | Screen::Invalid(_), "home", true) => {
                 return self.home(ctx, owner, channel, true).await;
             }
-            (Screen::Preview(mut greeting), "save", true) => {
-                greeting.channel = channel.clone();
+            (Screen::Preview(mut greeting), "save" | "here", true) => {
+                if action == "here" {
+                    greeting.channel = channel.clone();
+                }
+                if !channels::available(&self.settings, server, channel, &greeting.channel) {
+                    return Ok(channels::missing());
+                }
                 greeting.enabled = true;
-                return self.commit(server, &greeting).await;
+                return self.commit(server, channel, &greeting).await;
             }
             (Screen::Pause(greeting), "confirm", true) => {
                 // Discard unsaved edits. Pausing changes only the previously saved state.
@@ -160,7 +206,7 @@ impl Panel {
                     return Ok(expired());
                 }
                 saved.enabled = false;
-                return self.commit(server, &saved).await;
+                return self.commit(server, channel, &saved).await;
             }
             _ => return Ok(expired()),
         };
@@ -182,7 +228,9 @@ impl Panel {
             return Ok(unavailable());
         };
         let id = ctx.interaction_id();
-        let reply = view::home(id, channel, welcome.as_ref(), goodbye.as_ref())?;
+        let reply = view::home(id, welcome.as_ref(), goodbye.as_ref(), |dest| {
+            channels::label(&self.settings, &owner.0, channel, dest)
+        })?;
         self.remember(owner, channel, id, Screen::Home).await;
         Ok(if update { reply.update() } else { reply })
     }
@@ -202,9 +250,17 @@ impl Panel {
         Ok((screen, reply))
     }
 
-    async fn commit(&self, server: &ServerId, greeting: &Greeting) -> Result<Reply> {
+    async fn commit(
+        &self,
+        server: &ServerId,
+        channel: &MatadorId,
+        greeting: &Greeting,
+    ) -> Result<Reply> {
         match self.store.save(server, greeting).await {
-            Ok(true) => Ok(view::saved(greeting)),
+            Ok(true) => Ok(view::saved(
+                greeting,
+                &channels::label(&self.settings, server, channel, &greeting.channel),
+            )),
             Ok(false) => Ok(expired()),
             Err(_) => Ok(unavailable()),
         }
@@ -240,15 +296,15 @@ impl Panel {
         // Closing a native form emits no event. The underlying preview stays usable
         // until either it or the latest form consumes the draft.
         let expected = match (&session.screen, button) {
-            (Screen::Form(_, preview), true) => preview.as_str(),
-            (Screen::Form(_, _), false) | (_, true) => session.nonce.as_str(),
+            (Screen::Form(_, preview, _), true) => preview.as_str(),
+            (Screen::Form(_, _, _), false) | (_, true) => session.nonce.as_str(),
             _ => return None,
         };
         if nonce != expected {
             return None;
         }
         Some(match (sessions.remove(owner)?.screen, button) {
-            (Screen::Form(draft, _), true) => Screen::Preview(draft),
+            (Screen::Form(draft, _, _), true) => Screen::Preview(draft),
             (screen, _) => screen,
         })
     }

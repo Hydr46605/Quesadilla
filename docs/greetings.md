@@ -8,11 +8,29 @@ also show `/config` to other people. Quesadilla checks every interaction,
 including form submissions, against the configured server and person.
 Publishers do not automatically become administrators.
 
-Open `/config` where the greeting should appear. There is no channel ID field:
-the channel comes from the current server interaction. For example, enable
-Welcome in your lobby and Goodbye in a staff channel. The two can share a
-channel too. The bot needs permission to post there. Enabling a greeting
-saves a setting, not a test post or a confirmation of delivery rights.
+Open `/config` in a server channel. For example, from a staff channel, choose
+**Welcome**, then **Channel**, then **#lobby** and **Enable**. Set Goodbye
+separately. The list includes the current channel and named text and
+announcement channels visible to the bot in that server, 25 per page.
+Assign only people trusted to see those names and direct messages there.
+The panel stays in the original channel. Saving a text edit preserves the
+destination. Saving does not send a test post or verify posting rights.
+
+If no other channels are listed, open `/config` in the destination channel.
+Use **Move here** for an active greeting or **Channel** and **This channel**
+for a paused one. A channel that disappears before confirmation cannot be
+selected from another channel. Check the cache budget and reopen the panel.
+
+### Experimental owner mode
+
+`MATADOR_CONFIG_ADMINS=owner` replaces the explicit list across servers.
+Each interaction must include a top-level decimal `permissions` string
+with the administrator bit set. The actor must also match `owner_id` in
+the current server and the interaction channel must be listed there.
+No cache entry, role, button ID or registration mask grants access alone.
+The live availability and meaning of this mask are not established. Use
+explicit assignments until verified. Owner mode processes membership events
+for all connected servers and can resume previously enabled greetings.
 
 ## Write a message
 
@@ -34,19 +52,27 @@ previews. The served text can still include links, so choose admins carefully.
 | Mono | A neutral card with no picture. |
 | Plain | Title and body on separate lines. |
 
-The [Welcome](../assets/brand/welcome.png) and [Goodbye](../assets/brand/goodbye.png)
-artwork files are local exports. A file path does not work in Matador's
-`picture` field. To use pictures, supply existing media keys through
-`MATADOR_WELCOME_PICTURE` and `MATADOR_GOODBYE_PICTURE` (letters, digits,
-hyphens, underscores and dots, up to 256 characters). The keys apply to
-Signature cards throughout this installation. The bot never uploads art or
-changes the account avatar. Without a picture, the style switch skips the
-duplicate card. Existing saved styles keep their original database keys.
+### Pictures
+
+Use **Image** in the preview, then confirm the draft. A key or a link like
+`https://matador.chat/api/v1/media/example` selects a custom picture for
+this server and greeting. The bot extracts the media name without fetching
+the URL. `none` clears the custom picture and switches to a neutral card.
+`default` clears the override and restores the installation's Signature
+style. If there is no picture, the style switch skips the duplicate card.
+
+The operator can [install artwork or upload a file](../README.md#card-images).
+Only PNG, JPEG, WebP and GIF files up to 25,000,000 bytes are accepted locally.
+Matador may enforce smaller limits. The operator can override the installed
+keys with `MATADOR_WELCOME_PICTURE` and `MATADOR_GOODBYE_PICTURE` (letters,
+digits, hyphens, underscores and dots, up to 256 characters). These values
+are media names, not file paths. A key passing syntax validation does not
+guarantee Matador can display the image.
 
 ## Storage and recovery
 
 Only listeners with administrators configured open the database. On first
-start, the bot runs the embedded [migration](../migrations/0001_server_greetings.sql).
+start, the bot runs the embedded [migrations](../migrations).
 Back up existing storage before an upgrade. The default SQLite file is in
 the working directory. Keep that directory stable and writable. Give each
 bot application and environment its own database. For multiple hosts, use
@@ -54,8 +80,8 @@ one dedicated PostgreSQL database with `sslmode=verify-full` and a trusted
 certificate. Run one listener per shard, never two owners of the same shard.
 
 The database stores server ID, event kind, destination channel, title,
-body, style, activation state and revision. It does not store a member
-history. Removing the last administrator of a server stops delivery there
+body, style, optional picture key, activation state and revision. It does not store a member
+history. In explicit mode, removing the last administrator of a server stops delivery there
 after restart but preserves the settings. Pause first if re-enabling access
 should not resume old greetings. Remove picture and database variables too
 when disabling the module entirely.

@@ -22,7 +22,9 @@ This is best-effort delivery. A saturated observer, full lane or duplicate windo
 
 ## Runtime diagnostics
 
-Torero updates the optional server cache before filtering activity. It counts servers, channels, members, roles, assignments and channel exceptions. It holds identifiers and permission metadata, not message bodies. On disconnect the cache clears. Invalid data or an exceeded budget makes the cache unavailable until a valid `READY`. Commands continue running. Neither the cache nor a role position proves permission.
+Torero updates the server cache before filtering activity. With `/config`, the panel and observer share a single cache. It counts servers, channels, members, roles, assignments and channel exceptions. It holds identifiers, text channel names and permission metadata, not message bodies. On disconnect the cache clears. Invalid data or an exceeded budget makes the cache unavailable until a valid `READY`. Commands continue running. Neither the cache nor a role position proves permission.
+
+The channel picker retains only the offered page's IDs in the session. It checks the selection against that page and checks membership in the server again before persisting the destination. Explicit administrators retain current-channel access when metadata is missing. The optional owner policy also requires a fresh administrator bit on each interaction; its wire contract remains experimental.
 
 Every minute and after workers stop, the process reports cumulative interaction counters for that shard. `rejected` counts failed queue admissions; `expired` counts admitted jobs that ran out of time. `unmatched` indicates a missing local route. `answered` includes successful private fallbacks, so it can overlap `handler_errors` or `panics`. Check `answer_errors` separately. `observer_full` and `observer_closed` concern diagnostics and membership events, not command delivery. Counters reset on process restart, not reconnect.
 

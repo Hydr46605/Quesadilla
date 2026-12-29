@@ -30,12 +30,15 @@ pub async fn run_until(
             result = register_commands(&client, &catalog, &config.command_registration) => result.map_err(Into::into),
         };
     }
+    let mut diagnostics = Diagnostics::new(config.runtime, config.gateway_shard);
     let greetings = match config.servers {
-        Some(settings) => Some(greetings::install(&mut router, settings).await?),
+        Some(settings) => {
+            diagnostics.use_directory(settings.admins.directory.clone());
+            Some(greetings::install(&mut router, settings).await?)
+        }
         None => None,
     };
     tracing::info!("listening without changing registered commands");
-    let diagnostics = Diagnostics::new(config.runtime, config.gateway_shard);
     let mut bot = Bot::new(client.clone(), router)
         .with_worker_limits(config.runtime.workers(), config.runtime.queue_capacity())?;
     if let Some(shard) = config.gateway_shard {

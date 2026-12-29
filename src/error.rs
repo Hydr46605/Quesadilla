@@ -5,6 +5,10 @@ pub type Result<T> = std::result::Result<T, QuesadillaError>;
 #[derive(Debug, Error)]
 pub enum QuesadillaError {
     #[error(
+        "could not read the image or save its media key; check the file, size and working directory"
+    )]
+    Artwork,
+    #[error(
         "could not initialize server settings; check database connectivity, file permissions and migrations"
     )]
     ServerSettings,

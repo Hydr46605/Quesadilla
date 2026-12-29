@@ -66,27 +66,31 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
 | `/config` | Opens the private server greetings panel. Disabled by default. |
 
-The 2.2.0 private build omits the `/showcase` developer demo by default. An existing registration does not change automatically. Check `--commands` before updating it, or the client may still offer a retired command. Never register just to restart the bot.
+The private build omits the `/showcase` developer demo by default. An existing registration does not change automatically. Check `--commands` before updating it, or the client may still offer a retired command. Never register just to restart the bot.
 
-The [four illustrations](assets/brand/EXPORTS.md) are optional. Cards work without them. This build neither uploads local files nor adds an accent color.
+## Card images
+
+Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends the [four bundled PNGs](assets/brand/EXPORTS.md) to the configured Matador origin and saves their media keys in `.quesadilla-art/`. Restart the listener in the same directory. Explicit picture settings take precedence. Keep a separate working directory for each bot and origin.
+
+To use your own picture, run `quesadilla --upload-image "workshop.png"` and paste the returned key into **Image** on a greeting or announcement preview. The form also accepts Matador media links, not general web URLs or local paths. The native form has no file picker. Uploads store media remotely even if you discard the draft later. Neither command updates the profile, posts a message or registers commands.
 
 ## Server greetings
 
 Requires 2.1.0 or later. Set `MATADOR_CONFIG_ADMINS=123:456` with your server and person IDs. Use `--commands` and `--check` to inspect the setup offline. Register once when adding or removing `/config`, then start a listener with the same settings. No greeting is active yet.
 
-1. In the destination channel, open `/config` and choose **Welcome** or **Goodbye**. The panel shows both destinations and whether each message is active.
-2. Choose **Edit text** to replace the title and message. **Next style** cycles through the available formats: illustrated card (when configured), card and plain text.
-3. Review the private preview. **Enable here** saves it for future membership changes without posting a test message. **Back** discards the draft.
-4. To move an active message, open `/config` in another channel and choose **Move here**. To stop it without losing the saved text, choose **Pause** and confirm.
+1. Open `/config` in a server channel. Choose **Welcome** or **Goodbye**, then **Channel** to select a destination in that server.
+2. **Edit text** replaces the title and message. **Image** accepts a media key, `default` or `none`. **Next style** cycles through the available card and plain text formats.
+3. Review the destination and private preview. Confirm with **Enable**, **Enable here** or **Save changes**. **Back** discards the draft.
+4. To move an active greeting, choose a new channel and save. **Move here** saves directly to the channel where you opened the panel. **Pause** stops delivery without deleting the saved text.
 
-See [templates, picture keys, storage and troubleshooting](docs/greetings.md). Server greetings do not require the metadata cache or announcement permissions.
+See [templates, picture keys, storage and troubleshooting](docs/greetings.md). If the channel list is unavailable, explicitly assigned admins can open `/config` directly in the destination channel.
 
 ## Post a notice
 
 1. Set `MATADOR_ANNOUNCERS=123:456` in `.env`, replacing `123` with your server ID and `456` with the publisher's person ID. For another server, append a comma and another pair. The bot accepts one publisher per server.
 2. Run `--check`, then `--register` and restart listeners to enable `/announce`. Other people may see it, but only the specified publisher can use it. When disabling the command, register again to remove it from the picker.
 3. In the destination channel, run `/announce`. Enter a title such as `Library hours` and a message such as `The library stays open until 8 pm on Thursday.` Use up to 80 characters for the title and 1,000 for the message. Leave out `@` to avoid notifications.
-4. Check the private preview. Choose **Post to this channel** or **Discard**. Each step expires after five minutes. Starting another draft in the same server replaces the previous one.
+4. Choose **Image** to add a picture if needed. Check the latest private preview and choose **Post here** or **Discard**. Each step expires after five minutes. Starting another draft in the same server replaces the previous one.
 
 Drafts live in memory. A restart clears them. Confirmation consumes a draft before the network request, so if the answer fails, check the channel before starting again. The bot never retries publication automatically.
 
@@ -142,13 +146,13 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `MATADOR_SHOWCASE_NEEDS` | Nonzero decimal Matador permission mask to enable the `/showcase` demo. Zero or omitted disables it. Never infer permissions from another platform. |
 | `MATADOR_HELP_PICTURE`, `MATADOR_PING_PICTURE` | Existing Matador media keys for the guide and uptime card, independent of server settings. |
 | `MATADOR_ANNOUNCERS` | Up to 128 comma-separated `server_id:person_id` pairs. No spaces or duplicate servers. Omit to disable `/announce`. |
-| `MATADOR_CONFIG_ADMINS` | Up to 256 distinct `server_id:person_id` pairs without spaces. Multiple administrators per server are supported. |
+| `MATADOR_CONFIG_ADMINS` | Up to 256 distinct `server_id:person_id` pairs without spaces. The experimental `owner` alternative is for testing only, not a fallback for an explicit list. |
 | `QUESADILLA_DATABASE_URL` | Defaults to `sqlite://quesadilla.sqlite3?mode=rwc` when administrators are configured. Use a dedicated PostgreSQL database across machines. |
 | `MATADOR_WELCOME_PICTURE`, `MATADOR_GOODBYE_PICTURE` | Optional Matador media keys for the two Signature cards. No file uploads at startup. |
 | `MATADOR_GATEWAY_SHARD` | Zero-based `index,count`, e.g. `0,4`. Run one process per shard. Direct messages go to shard zero. |
 | `MATADOR_WORKERS` | Concurrent interaction handlers per shard: 1 to 64, default 8. |
 | `MATADOR_QUEUE_CAPACITY` | Pending interactions per shard: 1 to 1024, default 64. Queue time counts against the deadline. |
-| `MATADOR_CACHE_ENTRIES` | Omit to disable. A value from 1 to 100000 enables the per-shard metadata cache. This is an entry count, not a byte limit. |
+| `MATADOR_CACHE_ENTRIES` | Per-shard metadata budget, 1 to 100000 entries, not bytes. Defaults to 100000 for `/config` and off otherwise. |
 | `MATADOR_DELETE_SERVER_SCOPED_COMMANDS` | Defaults to `false`. Setting `true` in global mode **deletes all server-scoped command rows** after registration. Turn it off after migration. |
 
 `needs` controls command visibility. It grants no bot permissions and does not authorize actions on buttons or forms. Never use the server cache for authorization. See [runtime diagnostics](docs/architecture/README.md#runtime-diagnostics) for the data retained and how to interpret the counters.

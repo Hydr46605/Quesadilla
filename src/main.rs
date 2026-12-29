@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use cli::Action;
 use quesadilla::app::bot::{self, Startup};
 use quesadilla::app::commands;
-use quesadilla::config::AppConfig;
+use quesadilla::config::{AppConfig, artwork};
 use quesadilla::error::Result;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::filter_fn;
@@ -30,6 +30,14 @@ async fn main() -> ExitCode {
 
 async fn execute(action: Action) -> Result<()> {
     match action {
+        Action::Upload(path) => {
+            let config = AppConfig::load()?;
+            let client = torero::Client::with_origin(config.base_url, config.token)?;
+            match path {
+                Some(path) => println!("{}", artwork::upload_file(&client, &path).await?),
+                None => artwork::install(&client).await?,
+            }
+        }
         Action::Help => println!("{}", cli::HELP),
         Action::Version => println!("Quesadilla {}", env!("CARGO_PKG_VERSION")),
         Action::Commands => cli::print_commands()?,

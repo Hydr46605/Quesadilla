@@ -29,6 +29,22 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
+## Private 2.3.0
+
+The local Windows binary sent four bundled images and one custom image to a
+loopback media endpoint. Repeating installation skipped the saved keys.
+The gateway run covered 36 interaction replies, five synthetic channel posts,
+two process starts and a reconnect. A separate SQLite upgrade from 2.2.0
+retained a saved greeting's text, destination, activation and revision.
+
+Regression tests cover an interrupted install, custom image removal, old
+announcement previews, a different server's channel, lost administrator
+access and channel deletion between selection and confirmation. These are
+synthetic contracts, not evidence of live owner permissions. With approval,
+verify one real media installation and check `/help`, `/ping` and both
+greeting previews before enabling any public greeting. Test owner mode
+separately from the explicit administrator allowlist.
+
 ## Private 2.2.0
 
 The local Windows run used 27 replies and five synthetic posts. It covered

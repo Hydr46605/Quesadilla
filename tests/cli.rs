@@ -74,6 +74,68 @@ fn preview_applies_the_operator_mask_without_a_token() {
     assert_eq!(showcase["needs"], "1024");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot() {
+    let server = MockServer::start().await;
+    let dir = std::env::temp_dir().join(format!(
+        "quesadilla-art-{}-{}",
+        std::process::id(),
+        server.address().port()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let upload = || {
+        let mut cmd = binary();
+        cmd.current_dir(&dir)
+            .arg("--upload-art")
+            .env("MATADOR_TOKEN", "fixture")
+            .env("MATADOR_URL", server.uri());
+        cmd.output().unwrap()
+    };
+    let mut names = Vec::new();
+    for (scene, key) in [
+        ("help", "HELP"),
+        ("ping", "PING"),
+        ("welcome", "WELCOME"),
+        ("goodbye", "GOODBYE"),
+    ] {
+        let image = std::fs::read(format!("assets/brand/{scene}.png")).unwrap();
+        let name = format!("u-{scene}");
+        let key_file = dir
+            .join(".quesadilla-art")
+            .join(format!("MATADOR_{key}_PICTURE"));
+        if scene == "ping" {
+            let unavailable = Mock::given(method("POST"))
+                .and(path("/api/v1/media"))
+                .and(wiremock::matchers::body_bytes(image.clone()))
+                .respond_with(ResponseTemplate::new(503))
+                .expect(1)
+                .mount_as_scoped(&server)
+                .await;
+            assert!(!upload().status.success());
+            assert!(!key_file.exists());
+            drop(unavailable);
+        }
+        Mock::given(method("POST"))
+            .and(path("/api/v1/media"))
+            .and(header("content-type", "image/png"))
+            .and(wiremock::matchers::body_bytes(image))
+            .respond_with(ResponseTemplate::new(201).set_body_json(&name))
+            .expect(1)
+            .mount(&server)
+            .await;
+        names.push((key_file, name));
+    }
+    assert!(upload().status.success());
+    assert!(upload().status.success());
+    assert_eq!(server.received_requests().await.unwrap().len(), 5);
+    for (file, expected) in names {
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), expected);
+        std::fs::remove_file(file).unwrap();
+    }
+    std::fs::remove_dir(dir.join(".quesadilla-art")).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
+
 #[test]
 fn announcement_registration_is_opt_in_without_leaking_ids() {
     let default = binary().arg("--commands").output().unwrap();

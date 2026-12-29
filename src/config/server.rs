@@ -2,6 +2,9 @@ use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
+use torero::ServerCache;
+use torero::commands::PermissionMask;
+use torero::events::InteractionContextIds;
 use torero::ids::{MatadorId, ServerId};
 
 use super::EnvironmentValues;
@@ -13,11 +16,28 @@ pub(super) const WELCOME: &str = "MATADOR_WELCOME_PICTURE";
 pub(super) const GOODBYE: &str = "MATADOR_GOODBYE_PICTURE";
 
 #[derive(Clone)]
-pub(crate) struct Admins(Arc<HashSet<(ServerId, MatadorId)>>);
+pub(crate) struct Admins {
+    explicit: Arc<HashSet<(ServerId, MatadorId)>>,
+    pub(crate) directory: ServerCache,
+}
 
 impl Admins {
-    pub(crate) fn permits(&self, server: &ServerId, person: &MatadorId) -> bool {
-        self.0.contains(&(server.clone(), person.clone()))
+    pub(crate) fn permits(&self, ids: &InteractionContextIds) -> bool {
+        let (Some(server), Some(person), Some(channel)) =
+            (&ids.server_id, &ids.person_id, &ids.channel_id)
+        else {
+            return false;
+        };
+        if !self.explicit.is_empty() {
+            return self.explicit.contains(&(server.clone(), person.clone()));
+        }
+        // Only a current administrator grant can qualify. The directory narrows
+        // that grant to the owner of this server; it cannot grant access alone.
+        ids.permissions
+            .is_some_and(|bits| bits.contains(PermissionMask::ADMINISTRATOR))
+            && self.directory.server(server).is_some_and(|s| {
+                s.owner_id() == Some(person) && s.channel_ids().is_some_and(|c| c.contains(channel))
+            })
     }
 }
 
@@ -37,7 +57,10 @@ impl fmt::Debug for ServerSettings {
 }
 
 impl ServerSettings {
-    pub(super) fn parse(input: &EnvironmentValues<'_>) -> Result<Option<Self>> {
+    pub(super) fn parse(
+        input: &EnvironmentValues<'_>,
+        cache_limit: Option<usize>,
+    ) -> Result<Option<Self>> {
         let Some(admins) = input.config_admins else {
             if input.database_url.is_some()
                 || input.welcome_picture.is_some()
@@ -72,7 +95,10 @@ impl ServerSettings {
             ));
         }
         Ok(Some(Self {
-            admins: Admins(Arc::new(admins)),
+            admins: Admins {
+                explicit: Arc::new(admins),
+                directory: ServerCache::with_limit(cache_limit.unwrap_or(100_000)),
+            },
             database: database.to_owned(),
             welcome: picture(WELCOME, input.welcome_picture)?,
             goodbye: picture(GOODBYE, input.goodbye_picture)?,
@@ -87,16 +113,25 @@ impl ServerSettings {
         }
     }
 
-    pub(crate) fn servers(&self) -> HashSet<ServerId> {
-        self.admins.0.iter().map(|(s, _)| s.clone()).collect()
+    pub(crate) fn servers(&self) -> Option<HashSet<ServerId>> {
+        (!self.admins.explicit.is_empty()).then(|| {
+            self.admins
+                .explicit
+                .iter()
+                .map(|(s, _)| s.clone())
+                .collect()
+        })
     }
 }
 
 pub(super) fn administrators(value: &str) -> Result<HashSet<(ServerId, MatadorId)>> {
+    if value == "owner" {
+        return Ok(HashSet::new());
+    }
     let error = || {
         invalid(
             ADMINS,
-            "expected up to 256 distinct server_id:person_id pairs",
+            "expected owner or up to 256 distinct server_id:person_id pairs",
         )
     };
     let mut entries = HashSet::new();

@@ -31,7 +31,7 @@ struct Job {
 }
 
 pub(crate) struct Workers {
-    servers: HashSet<ServerId>,
+    servers: Option<HashSet<ServerId>>,
     bot: Option<MatadorId>,
     lanes: Vec<mpsc::Sender<Job>>,
     tasks: JoinSet<()>,
@@ -119,7 +119,12 @@ impl Workers {
             GatewayEvent::MemberLeft(m) => (m, Kind::Goodbye),
             _ => return,
         };
-        if !self.servers.contains(&member.server_id) || self.bot.as_ref() == Some(&member.user_id) {
+        if self
+            .servers
+            .as_ref()
+            .is_some_and(|servers| !servers.contains(&member.server_id))
+            || self.bot.as_ref() == Some(&member.user_id)
+        {
             return;
         }
         // One lane per server preserves join/leave order without blocking the gateway.

@@ -219,14 +219,14 @@ async fn run_with_settings(
     gateway: &TcpListener,
     router: Router,
     shutdown: impl Future<Output = Result<()>>,
-    database: Option<&str>,
+    settings: Option<(&str, &str)>,
 ) -> Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let config = AppConfig::parse(EnvironmentValues {
         token: Some("fixture"),
         base_url: Some(&format!("http://{}", listener.local_addr().unwrap())),
-        config_admins: database.map(|_| "10:20"),
-        database_url: database,
+        config_admins: settings.map(|(admins, _)| admins),
+        database_url: settings.map(|(_, database)| database),
         ..Default::default()
     })
     .unwrap();
@@ -300,7 +300,13 @@ async fn greeting_survives_restart_without_replaying_ready_or_duplicate_joins() 
     let router = commands::router(Default::default(), Default::default()).unwrap();
     timeout(
         TIMEOUT,
-        run_with_settings(&server, &listener, router.clone(), configure, Some(&url)),
+        run_with_settings(
+            &server,
+            &listener,
+            router.clone(),
+            configure,
+            Some(("10:20", &url)),
+        ),
     )
     .await
     .unwrap()
@@ -339,12 +345,93 @@ async fn greeting_survives_restart_without_replaying_ready_or_duplicate_joins() 
     };
     timeout(
         TIMEOUT,
-        run_with_settings(&server, &listener, router, connected, Some(&url)),
+        run_with_settings(&server, &listener, router, connected, Some(("10:20", &url))),
     )
     .await
     .unwrap()
     .unwrap();
     assert_eq!(server.received_requests().await.unwrap().len(), 5);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[tokio::test]
+async fn owner_channel_picker_rechecks_permission_offered_choices_and_channel_removal() {
+    let server = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "owner-{}-{}.sqlite3",
+        std::process::id(),
+        listener.local_addr().unwrap().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let url = format!("sqlite://{file}?mode=rwc");
+    let run = async {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = accept_async(stream).await.unwrap();
+        let ready = json!({"t":"READY","d":{"servers":[
+            {"id":"10","owner_id":"20","channels":[{"id":"30","kind":"text","name":"staff"},
+            {"id":"31","kind":"text","name":"welcome"},{"id":"32","kind":"voice","name":"stage"}]},
+            {"id":"11","owner_id":"21","channels":[{"id":"99","kind":"text","name":"hidden"}]}
+        ]}});
+        socket.send(Message::text(ready.to_string())).await.unwrap();
+        let denied = json!({"cards":[{"title":"Admin access needed"}],"private":true});
+        let expired = json!({"cards":[{"title":"This panel is out of date"}]});
+        let menu = json!({"menus":[{"choices":[{"label":"This channel","value":"30"},{"label":"#welcome","value":"31"}]}]});
+        let home = json!({"cards":[{"title":"Server greetings"}]});
+        let preview = json!({"cards":[{"title":"You're in!"}]});
+        exchange(
+            &server,
+            &mut socket,
+            (announcement("1", "command", "config"), denied.clone()),
+        )
+        .await;
+        let mut impostor = announcement("2", "command", "config");
+        impostor["person"] = json!({"id":"22"});
+        impostor["permissions"] = json!("1");
+        exchange(&server, &mut socket, (impostor, denied.clone())).await;
+        for (id, kind, action, expected) in [
+            ("3", "command", "config", home.clone()),
+            ("4", "button", "cfg:welcome:3", preview.clone()),
+            ("5", "button", "cfg:channels:4", menu.clone()),
+            ("6", "menu", "cfg:destination:5", expired),
+            ("7", "command", "config", home),
+            ("8", "button", "cfg:welcome:7", preview.clone()),
+            ("9", "button", "cfg:channels:8", menu),
+            ("10", "menu", "cfg:destination:9", preview),
+            ("11", "button", "cfg:save:10", denied),
+            (
+                "12",
+                "button",
+                "cfg:save:10",
+                json!({"cards":[{"title":"Channel unavailable"}]}),
+            ),
+        ] {
+            let mut event = announcement(id, kind, action);
+            event["permissions"] = json!(if id == "11" { "0" } else { "1" });
+            if kind == "menu" {
+                event["values"] = json!([if id == "6" { "99" } else { "31" }]);
+            }
+            if id == "12" {
+                socket
+                    .send(Message::text(
+                        r#"{"t":"CHANNEL_DELETE","d":{"server_id":"10","id":"31"}}"#,
+                    ))
+                    .await
+                    .unwrap();
+            }
+            exchange(&server, &mut socket, (event, expected)).await;
+        }
+        Ok(())
+    };
+    let router = commands::router(Default::default(), Default::default()).unwrap();
+    timeout(
+        TIMEOUT,
+        run_with_settings(&server, &listener, router, run, Some(("owner", &url))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(server.received_requests().await.unwrap().len(), 12);
     std::fs::remove_file(file).unwrap();
 }
 
