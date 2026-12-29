@@ -29,13 +29,14 @@ pub(super) fn register(
             admins.as_ref().map(|a| &a.directory),
             ctx.ids().server_id.as_ref(),
         );
-        let reply = home(admin, publish, picture.as_deref(), &icons).map(|reply| {
-            if ctx.kind() == Some(InteractionKind::Button) {
-                reply.update()
-            } else {
-                reply
-            }
-        });
+        let reply =
+            home(admin, publish, admins.is_some(), picture.as_deref(), &icons).map(|reply| {
+                if ctx.kind() == Some(InteractionKind::Button) {
+                    reply.update()
+                } else {
+                    reply
+                }
+            });
         std::future::ready(reply)
     });
     router.chat("help", "See what you can do here", handler.clone())?;
@@ -43,15 +44,21 @@ pub(super) fn register(
     Ok(())
 }
 
-fn home(admin: bool, publish: bool, picture: Option<&str>, icons: &Icons) -> Result<Reply> {
+fn home(
+    admin: bool,
+    publish: bool,
+    tools_enabled: bool,
+    picture: Option<&str>,
+    icons: &Icons,
+) -> Result<Reply> {
     let intro = match (admin, publish) {
         (true, true) => tr(
-            "Preview a greeting or write an announcement before it goes live.",
-            "Prepara un saluto o un annuncio e controlla come apparirà prima di pubblicarlo.",
+            "Configure your server or preview an announcement for this channel.",
+            "Configura il server o prepara un annuncio per questo canale.",
         ),
         (true, false) => tr(
-            "Use /setup to plan both greetings. Use /config to edit just one.",
-            "Con /setup prepari i saluti insieme. Con /config ne modifichi uno alla volta.",
+            "Start with /setup to choose what I do in this server.",
+            "Apri /setup per scegliere come posso aiutarti a gestire il server.",
         ),
         (false, true) => tr(
             "Write an announcement here. Only you see the draft.",
@@ -79,7 +86,7 @@ fn home(admin: bool, publish: bool, picture: Option<&str>, icons: &Icons) -> Res
             "/about",
             icons.text(
                 Icon::Info,
-                tr("Check my version.", "Funzioni e versione del bot."),
+                tr("Check my version.", "Scopri cosa posso fare."),
             ),
         );
     let mut reply = ui::private(ui::illustrated(card, picture)?);
@@ -90,8 +97,8 @@ fn home(admin: bool, publish: bool, picture: Option<&str>, icons: &Icons) -> Res
             icons.text(
                 Icon::Home,
                 tr(
-                    "Preview greetings and choose channels.",
-                    "Scegli i canali e prova i saluti.",
+                    "Choose your language, messages, icons and tools.",
+                    "Scegli lingua, messaggi, icone e strumenti.",
                 ),
             ),
         );
@@ -100,8 +107,8 @@ fn home(admin: bool, publish: bool, picture: Option<&str>, icons: &Icons) -> Res
             icons.text(
                 Icon::Settings,
                 tr(
-                    "Change language, greetings or icons.",
-                    "Cambia lingua, saluti o icone.",
+                    "Edit or pause an automatic message.",
+                    "Modifica o sospendi un messaggio automatico.",
                 ),
             ),
         );
@@ -121,11 +128,41 @@ fn home(admin: bool, publish: bool, picture: Option<&str>, icons: &Icons) -> Res
     if admin || publish {
         reply = reply.with_card(tools);
     }
+    if tools_enabled {
+        let mut utility = Card::new().title(tr("Utility", "Strumenti")).field(
+            "/id",
+            icons.text(
+                Icon::Info,
+                tr(
+                    "Find your ID and the channel and server IDs.",
+                    "Trova il tuo ID e quelli del canale e del server.",
+                ),
+            ),
+        );
+        if admin {
+            utility = utility
+                .field(
+                    "/server",
+                    tr(
+                        "Count visible channels, roles and emoji.",
+                        "Consulta il numero di canali, ruoli ed emoji.",
+                    ),
+                )
+                .field(
+                    "/clear",
+                    tr(
+                        "Preview a cleanup of this channel.",
+                        "Scegli quanti messaggi eliminare da questo canale.",
+                    ),
+                );
+        }
+        reply = reply.with_card(utility);
+    }
     if admin {
         reply = reply
             .with_button(ui::primary(
                 greetings::SETUP,
-                tr("Start setup", "Configura saluti"),
+                tr("Start setup", "Configura server"),
             ))
             .with_button(ui::button(
                 greetings::OPEN,
@@ -136,6 +173,12 @@ fn home(admin: bool, publish: bool, picture: Option<&str>, icons: &Icons) -> Res
         reply = reply.with_button(ui::button(
             announce::OPEN,
             tr("Draft notice", "Nuovo annuncio"),
+        ));
+    }
+    if tools_enabled {
+        reply = reply.with_button(ui::button(
+            crate::app::utility::OPEN,
+            tr("Utility", "Strumenti"),
         ));
     }
     Ok(reply

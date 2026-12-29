@@ -39,7 +39,10 @@ async fn panel() -> (Router, Store) {
 }
 
 fn interaction(id: u32, name: &str) -> Value {
-    let kind = if matches!(name, "config" | "help" | "setup") {
+    let kind = if matches!(
+        name,
+        "config" | "help" | "setup" | "clear" | "server" | "id"
+    ) {
         "command"
     } else if name.starts_with("cfg:submit:") || name.starts_with("cfg:picture:") {
         "form"
@@ -145,7 +148,8 @@ async fn language_is_admin_only_server_scoped_and_keeps_saved_greeting_text() {
         "Meet Quesadilla"
     );
     let italian = route(&router, click(5, &languages, "Italiano")).await;
-    assert_eq!(italian["cards"][0]["title"], "Prepariamo i saluti");
+    assert_eq!(italian["cards"][0]["title"], "Configura Quesadilla");
+    assert!(italian.to_string().contains("Strumenti"));
     assert!(
         route(&router, click(6, &languages, "English"))
             .await
@@ -164,7 +168,7 @@ async fn language_is_admin_only_server_scoped_and_keeps_saved_greeting_text() {
     assert_eq!(en["cards"][0]["title"], "Meet Quesadilla");
     let saved = preview(&router, 9, "Benvenuto").await;
     assert_eq!(saved["cards"][0]["title"], "Our own title");
-    let new = preview(&router, 11, "Saluto finale").await;
+    let new = preview(&router, 11, "Arrivederci").await;
     assert_eq!(new["cards"][0]["title"], "A presto!");
     let home = route(&router, interaction(13, "config")).await;
     let menu = route(&router, click(14, &home, "Lingua")).await;
@@ -187,19 +191,22 @@ async fn review_edit_keeps_icon_choice_and_removing_a_draft_does_not_enable_it()
     let server = ServerId::parse("10").unwrap();
     let paused = Kind::Welcome.preset(&MatadorId::parse("30").unwrap());
     assert!(store.save(&server, &paused).await.unwrap());
-    let mut screen = route(&router, interaction(1, "setup")).await;
+    let start = route(&router, interaction(1, "setup")).await;
+    let mut screen = route(&router, click(30, &start, "Auto messages")).await;
     assert!(screen.to_string().contains("Paused"));
     for (i, label) in [
-        "Goodbye",
-        "Keep draft",
-        "Welcome",
-        "Keep draft",
-        "Next: icons",
+        "Both",
+        "Use this channel",
+        "Next: Goodbye →",
+        "Use this channel",
+        "Continue →",
         "Maybe later",
-        "Edit greetings",
         "Edit Welcome",
-        "Remove draft",
-        "Review",
+        "Review changes →",
+        "Change selection",
+        "Goodbye",
+        "Use this channel",
+        "Continue →",
     ]
     .iter()
     .enumerate()
@@ -208,7 +215,7 @@ async fn review_edit_keeps_icon_choice_and_removing_a_draft_does_not_enable_it()
     }
     assert_eq!(screen["cards"].as_array().unwrap().len(), 2);
     assert_eq!(screen["cards"][1]["title"], "See you around.");
-    route(&router, click(20, &screen, "Save greetings")).await;
+    route(&router, click(20, &screen, "✓ Save greetings")).await;
     let welcome = store.read(&server, Kind::Welcome).await.unwrap().unwrap();
     assert!(!welcome.enabled);
     assert_eq!(welcome.revision, 1);
@@ -226,20 +233,22 @@ async fn review_edit_keeps_icon_choice_and_removing_a_draft_does_not_enable_it()
 async fn setup_keeps_drafts_private_until_review_and_separates_icon_consent() {
     let (router, store) = panel().await;
     let server = ServerId::parse("10").unwrap();
-    let start = route(&router, interaction(1, "setup")).await;
+    let root = route(&router, interaction(1, "setup")).await;
+    let start = route(&router, click(40, &root, "Auto messages")).await;
     assert_eq!(start["cards"][0]["picture"], "setup-art");
-    let first = route(&router, click(2, &start, "Welcome")).await;
+    let channels = route(&router, click(2, &start, "Welcome")).await;
+    assert!(channels["menus"].is_array());
+    let first = route(&router, click(41, &channels, "Use this channel")).await;
     let edit = route(&router, click(3, &first, "Edit text")).await;
     let mut submit = interaction(4, edit["form"]["id"].as_str().unwrap());
     submit["options"] = json!({"title":"Welcome aboard","body":"Coffee is ready."});
     let edited = route(&router, submit).await;
-    let draft = route(&router, click(31, &edited, "Keep draft")).await;
-    let second = route(&router, click(5, &draft, "Goodbye")).await;
-    let menu = route(&router, click(6, &second, "Back")).await;
-    let welcome = route(&router, click(7, &menu, "Edit Welcome")).await;
+    let destination = route(&router, click(31, &edited, "← Channel")).await;
+    let menu = route(&router, click(5, &destination, "← Back")).await;
+    let channels = route(&router, click(6, &menu, "Welcome")).await;
+    let welcome = route(&router, click(7, &channels, "Use this channel")).await;
     assert_eq!(welcome["cards"], edited["cards"]);
-    let plan = route(&router, click(8, &welcome, "Keep draft")).await;
-    let icons = route(&router, click(9, &plan, "Next: icons")).await;
+    let icons = route(&router, click(9, &welcome, "Continue →")).await;
     assert_eq!(icons["cards"][0]["picture"], "tea-art");
     assert_eq!(icons["cards"][0]["title"], "Make yourself at home.");
     assert_eq!(
@@ -254,7 +263,7 @@ async fn setup_keeps_drafts_private_until_review_and_separates_icon_consent() {
     let review = route(&router, click(13, &again, "Maybe later")).await;
     assert!(store.read(&server, Kind::Welcome).await.unwrap().is_none());
     assert!(route(&router, stale).await.get("buttons").is_none());
-    let save = click(14, &review, "Save greetings");
+    let save = click(14, &review, "✓ Save greetings");
     let done = route(&router, save.clone()).await;
     assert_eq!(done["cards"][0]["title"], "You're all set.");
     assert_eq!(done["cards"][0]["picture"], "home-art");
@@ -278,13 +287,15 @@ async fn wizard_rejects_direct_save_and_cancels_without_mutation() {
     let (router, store) = panel().await;
     let server = ServerId::parse("10").unwrap();
     let start = route(&router, interaction(1, "setup")).await;
-    let _draft = route(&router, click(2, &start, "Goodbye")).await;
+    let menu = route(&router, click(10, &start, "Auto messages")).await;
+    let _draft = route(&router, click(2, &menu, "Goodbye")).await;
     let forged = route(&router, interaction(3, "cfg:save:2")).await;
     assert!(forged.to_string().contains("out of date"));
     let start = route(&router, interaction(4, SETUP)).await;
-    let draft = route(&router, click(5, &start, "Goodbye")).await;
-    let plan = route(&router, click(51, &draft, "Keep draft")).await;
-    let offer = route(&router, click(6, &plan, "Next: icons")).await;
+    let menu = route(&router, click(11, &start, "Auto messages")).await;
+    let draft = route(&router, click(5, &menu, "Goodbye")).await;
+    let plan = route(&router, click(51, &draft, "Use this channel")).await;
+    let offer = route(&router, click(6, &plan, "Continue →")).await;
     let review = route(&router, click(7, &offer, "Include icons")).await;
     let cancelled = route(&router, click(8, &review, "Cancel")).await;
     assert!(cancelled.to_string().contains("Nothing changed"));
@@ -296,11 +307,12 @@ async fn concurrent_goodbye_edit_rolls_back_both_wizard_writes() {
     let (router, store) = panel().await;
     let server = ServerId::parse("10").unwrap();
     let home = route(&router, interaction(1, "setup")).await;
-    let first = route(&router, click(2, &home, "Welcome")).await;
-    let plan = route(&router, click(21, &first, "Keep draft")).await;
-    let second = route(&router, click(3, &plan, "Goodbye")).await;
-    let plan = route(&router, click(31, &second, "Keep draft")).await;
-    let offer = route(&router, click(4, &plan, "Next: icons")).await;
+    let menu = route(&router, click(20, &home, "Auto messages")).await;
+    let destination = route(&router, click(2, &menu, "Both")).await;
+    let first = route(&router, click(21, &destination, "Use this channel")).await;
+    let next = route(&router, click(3, &first, "Next: Goodbye →")).await;
+    let second = route(&router, click(31, &next, "Use this channel")).await;
+    let offer = route(&router, click(4, &second, "Continue →")).await;
     let review = route(&router, click(5, &offer, "Include icons")).await;
     assert_eq!(review["cards"].as_array().unwrap().len(), 3);
     assert_eq!(review["cards"][1], first["cards"][0]);
@@ -323,9 +335,10 @@ async fn icon_shortcut_returns_to_the_origin_and_cannot_bypass_review() {
     let back = route(&router, click(3, &direct, "Back")).await;
     assert_eq!(back["cards"], settings["cards"]);
     let home = route(&router, interaction(4, "setup")).await;
-    let first = route(&router, click(5, &home, "Welcome")).await;
-    let plan = route(&router, click(51, &first, "Keep draft")).await;
-    let offer = route(&router, click(6, &plan, "Next: icons")).await;
+    let menu = route(&router, click(50, &home, "Auto messages")).await;
+    let first = route(&router, click(5, &menu, "Welcome")).await;
+    let plan = route(&router, click(51, &first, "Use this channel")).await;
+    let offer = route(&router, click(6, &plan, "Continue →")).await;
     assert!(!offer.to_string().contains("Install icons"));
     let invalid = route(&router, interaction(7, "cfg:install:6")).await;
     assert!(invalid.to_string().contains("out of date"));
@@ -342,7 +355,7 @@ async fn icon_shortcut_returns_to_the_origin_and_cannot_bypass_review() {
 async fn setup_consent_is_scoped_consumed_and_time_limited() {
     let (router, _) = panel().await;
     let home = route(&router, interaction(1, "setup")).await;
-    let icons = route(&router, click(2, &home, "Icons only")).await;
+    let icons = route(&router, click(2, &home, "Icons")).await;
     let install = click(3, &icons, "Install icons");
     for (field, value) in [
         ("person_id", "21"),
@@ -642,6 +655,11 @@ async fn postgres_migrates_and_rejects_stale_edits() {
     concurrent_writes(&store, &server).await;
     icon_claims(&store, &server).await;
     let reopened = Store::open(&url).await.unwrap();
+    let policy = store.clear_policy(&server).await.unwrap();
+    assert!(!policy.enabled);
+    assert!(store.toggle_clear(&server, policy).await.unwrap());
+    assert!(!reopened.toggle_clear(&server, policy).await.unwrap());
+    assert!(reopened.clear_policy(&server).await.unwrap().enabled);
     assert!(
         store
             .set_language(&server, Language::English, Language::Italian)
@@ -674,6 +692,33 @@ async fn postgres_migrates_and_rejects_stale_edits() {
 fn member(kind: &str, server: &str, user: &str) -> GatewayEvent {
     parse_gateway_event(&json!({"t":kind,"d":{"server_id":server,"user_id":user}}).to_string())
         .unwrap()
+}
+
+#[tokio::test]
+async fn names_fall_back_to_ids_and_cannot_trigger_mentions_or_expand_more_tokens() {
+    let settings = config(None).servers.unwrap();
+    let server = ServerId::parse("10").unwrap();
+    let user = MatadorId::parse("42").unwrap();
+    let mut greeting = Kind::Welcome.preset(&MatadorId::parse("30").unwrap());
+    greeting
+        .set_text("Hi {username}", "{server_name} / {server_id} / {user_id}")
+        .unwrap();
+    let render = |username| {
+        serde_json::to_value(
+            greeting
+                .render_member(&settings, &server, &user, username)
+                .unwrap()
+                .payload(),
+        )
+        .unwrap()
+    };
+    let fallback = render(None);
+    assert_eq!(fallback["cards"][0]["title"], "Hi 42");
+    assert_eq!(fallback["cards"][0]["text"], "10 / 10 / 42");
+    let actual = render(Some("@all{user_id}\n"));
+    let title = actual["cards"][0]["title"].as_str().unwrap();
+    assert!(!title.contains(['@', '\n', '{', '}']) && !title.contains("42"));
+    assert!(greeting.set_text("Hi {user}", "Hello").is_err());
 }
 
 #[tokio::test]

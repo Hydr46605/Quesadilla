@@ -33,10 +33,10 @@ impl Outcome {
     pub fn message(&self) -> String {
         match self {
             Self::NoDirectory => {
-                tr("I can't check this server's emoji right now. Try Icons only in /setup after I reconnect.","Non riesco a leggere le emoji del server. Dopo la riconnessione riprova da /setup > Solo icone.")
+                tr("I can't check this server's emoji right now. Try Icons in /setup after I reconnect.","Non riesco a vedere le emoji del server. Dopo la riconnessione riprova da /setup → Icone.")
             }
             Self::Denied => {
-                tr("Check your admin access and my permission to add emoji, then try Icons only in /setup.","Controlla il tuo accesso e il mio permesso di aggiungere emoji. Riprova da /setup > Solo icone.")
+                tr("Check your admin access and my permission to add emoji, then try Icons in /setup.","Verifica di avere i permessi di amministratore e che io possa aggiungere emoji. Poi riprova da /setup → Icone.")
             }
             Self::Rejected {name, status, added} => {
                 let advice = match status {

@@ -6,3 +6,4 @@ pub mod greetings;
 mod icon;
 pub(crate) mod language;
 mod ui;
+mod utility;

@@ -10,7 +10,7 @@ use crate::error::{QuesadillaError::Artwork, Result};
 
 const DIRECTORY: &str = ".quesadilla-art";
 const ICON_STRIP: &str = "MATADOR_ICONS_PICTURE_V2";
-const ARTWORK: [(&str, &[u8]); 8] = [
+const ARTWORK: [(&str, &[u8]); 11] = [
     (HELP_PICTURE, include_bytes!("../../assets/brand/help.gif")),
     (PING_PICTURE, include_bytes!("../../assets/brand/ping.gif")),
     (
@@ -28,6 +28,18 @@ const ARTWORK: [(&str, &[u8]); 8] = [
     ),
     (server::TEA, include_bytes!("../../assets/brand/tea.gif")),
     (server::HOME, include_bytes!("../../assets/brand/home.gif")),
+    (
+        server::CHANNEL,
+        include_bytes!("../../assets/brand/channel.gif"),
+    ),
+    (
+        server::SETTINGS,
+        include_bytes!("../../assets/brand/settings.gif"),
+    ),
+    (
+        server::TOOLS,
+        include_bytes!("../../assets/brand/tools.gif"),
+    ),
 ];
 
 pub(crate) fn media_key(value: &str) -> Option<String> {

@@ -454,6 +454,131 @@ async fn owner_channel_picker_rechecks_permission_offered_choices_and_channel_re
 }
 
 #[tokio::test]
+async fn clear_is_opt_in_and_never_replaces_a_pinned_target_with_an_older_message() {
+    let http = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "clear-{}-{}.sqlite3",
+        std::process::id(),
+        listener.local_addr().unwrap().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let database = format!("sqlite://{file}?mode=rwc");
+    let history = json!([{"id":"9","channel_id":"30"},{"id":"10","channel_id":"30"},{"id":"11","channel_id":"30"}]);
+    Mock::given(method("GET"))
+        .and(path("/api/v1/channels/30/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(history))
+        .expect(4)
+        .mount(&http)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/channels/30/pins"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!([{"id":"11","channel_id":"30"}])),
+        )
+        .expect(5)
+        .mount(&http)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/v1/channels/30/messages/10"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let run = async {
+        let mut socket = accept_async(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        socket
+            .send(Message::text(
+                json!({"t":"READY","d":{"servers":[{"id":"10","channels":[
+            {"id":"30","kind":"text","name":"lobby"},{"id":"31","kind":"text","name":"other"}]}]}})
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+        let denied = json!({"cards":[{"title":"No messages deleted"}]});
+        let preview = json!({"cards":[{"title":"Messages to delete: 1"}]});
+        for (id, name, expected) in [
+            ("1", "clear", denied.clone()),
+            (
+                "2",
+                "setup",
+                json!({"cards":[{"title":"Set up Quesadilla"}]}),
+            ),
+            ("3", "cfg:tools:2", json!({"private":true})),
+            ("4", "cfg:enable:3", json!({"private":true})),
+            ("5", "clear", denied.clone()),
+            ("6", "clear", preview.clone()),
+            ("7", "cleanup:delete:6", denied.clone()),
+            ("8", "cleanup:delete:6", denied.clone()),
+            ("9", "cleanup:delete:6", denied.clone()),
+            ("10", "cleanup:cancel:6", denied.clone()),
+            ("11", "cleanup:delete:6", denied.clone()),
+            ("12", "clear", preview.clone()),
+            ("13", "cfg:disable:4", json!({"private":true})),
+            ("14", "cfg:enable:13", json!({"private":true})),
+            ("15", "cleanup:delete:12", denied.clone()),
+            ("16", "clear", preview.clone()),
+            ("17", "clear", preview),
+            ("18", "cleanup:delete:16", denied.clone()),
+            (
+                "19",
+                "cleanup:delete:17",
+                json!({"cards":[{"title":"Confirmed: 1/1"}]}),
+            ),
+            ("20", "cleanup:delete:17", denied),
+        ] {
+            let mut event = announcement(
+                id,
+                if name.contains(':') {
+                    "button"
+                } else {
+                    "command"
+                },
+                name,
+            );
+            if id != "7" {
+                event["permissions"] = json!("1");
+            }
+            if id == "8" {
+                event["person"]["id"] = json!("21");
+            }
+            if id == "9" {
+                event["channel"]["id"] = json!("31");
+            }
+            if name == "clear" {
+                event["options"] = json!({"count":if id=="5"{2.5}else{2.0}});
+            }
+            exchange(&http, &mut socket, (event, expected)).await;
+        }
+        Ok(())
+    };
+    timeout(
+        Duration::from_secs(12),
+        run_with_settings(
+            &http,
+            &listener,
+            None,
+            run,
+            Some(("10:20,10:21", &database)),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let requests = http.received_requests().await.unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.method.as_str() == "DELETE")
+            .count(),
+        1
+    );
+    remove_fixture(&file).await;
+}
+
+#[tokio::test]
 async fn replies_follow_server_emoji_changes_and_never_use_raw_codes_in_controls() {
     let server = MockServer::start().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -497,7 +622,9 @@ async fn replies_follow_server_emoji_changes_and_never_use_raw_codes_in_controls
     let requests = server.received_requests().await.unwrap();
     let replies: Vec<Value> = requests.iter().map(|r| r.body_json().unwrap()).collect();
     let help = &replies[0];
-    assert_eq!(help["cards"].as_array().unwrap().len(), 2);
+    assert_eq!(help["cards"].as_array().unwrap().len(), 3);
+    assert!(help["cards"][2].to_string().contains("/clear"));
+    assert!(!replies[1].to_string().contains("/clear"));
     assert!(
         help["cards"][0]["text"]
             .as_str()
@@ -520,7 +647,9 @@ async fn replies_follow_server_emoji_changes_and_never_use_raw_codes_in_controls
             assert!(!field["name"].to_string().contains(":q_"));
         }
     }
-    assert_eq!(replies[1]["cards"].as_array().unwrap().len(), 1);
+    assert_eq!(replies[1]["cards"].as_array().unwrap().len(), 2);
+    assert!(replies[1]["cards"][1].to_string().contains("/id"));
+    assert!(!replies[1].to_string().contains("/server"));
     assert!(replies[1..].iter().all(|r| !r.to_string().contains(":q_")));
     remove_fixture(&file).await;
 }

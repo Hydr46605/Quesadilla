@@ -1,4 +1,5 @@
 mod channels;
+mod hub;
 mod setup;
 mod view;
 
@@ -139,7 +140,7 @@ impl Panel {
         }
         let owner = (server.clone(), person.clone());
         if matches!(ctx.name(), Some("setup" | SETUP)) {
-            return self.choose(ctx, owner, channel, Plan::default()).await;
+            return self.start(ctx, owner, channel).await;
         }
         if ctx.kind() == Some(InteractionKind::Chat) {
             return self.home(ctx, owner, channel, false).await;
@@ -174,18 +175,21 @@ impl Panel {
                 return Ok(setup::cancel());
             }
             if button
-                && matches!(action, "keep" | "remove" | "home")
-                && let Some(mut plan) = plan
+                && matches!(action, "forward" | "home")
+                && let Some(plan) = plan
             {
                 let draft = match screen {
                     Screen::Preview(g) => g,
                     Screen::Invalid(g) if action == "home" => g,
                     _ => return Ok(expired()),
                 };
-                if action != "home" {
-                    plan.update(draft, action == "keep");
+                if action == "forward" {
+                    return self.proceed(ctx, owner, channel, plan, draft).await;
                 }
-                return self.choose(ctx, owner, channel, plan).await;
+                if plan.editing_review {
+                    return self.review(ctx, owner, channel, plan).await;
+                }
+                return self.destination(ctx, owner, channel, draft, plan).await;
             }
         }
         let preview = |g, error| self.preview(ctx, g, error, plan.as_ref());
@@ -211,9 +215,7 @@ impl Panel {
                 return language
                     .scope(async {
                         match origin {
-                            setup::Origin::Setup => {
-                                self.choose(ctx, owner, channel, Plan::default()).await
-                            }
+                            setup::Origin::Setup => self.start(ctx, owner, channel).await,
                             setup::Origin::Settings => self.home(ctx, owner, channel, true).await,
                         }
                     })
@@ -227,12 +229,20 @@ impl Panel {
             (Screen::Home, "welcome" | "goodbye", true) => {
                 return self.open_greeting(ctx, owner, channel, action, None).await;
             }
-            (Screen::Preview(g), "channels", true) => channels::choose(&self.settings, ctx, g, 0)?,
+            (Screen::Preview(g), "channels", true) => {
+                channels::choose(&self.settings, ctx, g, 0, None)?
+            }
             (Screen::Channels(g, page), "prev" | "next", true) => {
                 let Some(index) = page.adjacent(action) else {
                     return Ok(expired());
                 };
-                channels::choose(&self.settings, ctx, g, index)?
+                channels::choose(
+                    &self.settings,
+                    ctx,
+                    g,
+                    index,
+                    plan.as_ref().filter(|_| page.guided),
+                )?
             }
             (Screen::Channels(mut g, page), "destination", false) => {
                 let Some(selected) = page.selection(ctx.values()) else {
@@ -243,6 +253,18 @@ impl Panel {
                 }
                 g.channel = selected.clone();
                 preview(g, None)?
+            }
+            (Screen::Channels(g, page), "use", true)
+                if page.guided
+                    && channels::available(&self.settings, server, channel, &g.channel) =>
+            {
+                preview(g, None)?
+            }
+            (Screen::Channels(g, page), "back", true) if page.guided => {
+                let Some(plan) = plan else {
+                    return Ok(expired());
+                };
+                return self.previous(ctx, owner, channel, plan, g).await;
             }
             (Screen::Channels(g, _), "back", true) => preview(g, None)?,
             (Screen::Preview(greeting) | Screen::Invalid(greeting), "edit", true) => (
@@ -376,6 +398,7 @@ impl Panel {
         let id = ctx.interaction_id();
         let reply = view::home(
             id,
+            self.settings.settings_art.as_deref(),
             welcome.as_ref(),
             goodbye.as_ref(),
             &self.icons_for(&owner.0),

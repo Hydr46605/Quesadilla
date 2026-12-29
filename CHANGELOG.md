@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-29
+
+### Added
+
+- `/setup` now opens server sections: automatic messages, Utility, icons,
+  language and the announcement editor for authorized publishers.
+- With server settings configured, `/id` displays the caller's IDs privately
+  and `/server` reports visible channel, role and emoji counts to admins.
+  `/clear count:1..10` is off by default. Migration 0005 stores the per-server
+  switch. Deletion requires fresh permissions and a separate confirmation.
+- `{username}` and `{server_name}` expand in greeting titles and bodies.
+  Missing names fall back to their corresponding IDs.
+- Three new animations: observatory, cable car and lighthouse.
+
+### Changed
+
+- Select a channel before each preview. Edit either greeting directly from
+  review. Italian labels and instructions now describe each action.
+- Private source builds use Torero 1.9.3. Back up the database before
+  upgrading. Update the command catalog explicitly for the new commands.
+
 ## [2.6.0] - 2026-12-29
 
 ### Added

@@ -34,7 +34,7 @@ pub async fn run_until(
     let (greetings, installer) = match config.servers {
         Some(settings) => {
             diagnostics.use_directory(settings.admins.directory.clone());
-            let (delivery, installer) = greetings::install(&mut router, settings).await?;
+            let (delivery, installer) = greetings::install(&mut router, settings, &client).await?;
             (Some(delivery), Some(installer))
         }
         None => (None, None),

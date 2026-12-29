@@ -1,8 +1,8 @@
-use torero::components::{Button, Menu, MenuChoice};
+use torero::components::{Button, Card, Menu, MenuChoice};
 use torero::ids::{MatadorId, ServerId};
 use torero::{Context, Reply, Result};
 
-use super::{Greeting, Screen, ServerSettings, view::control};
+use super::{Greeting, Plan, Screen, ServerSettings, view::control};
 use crate::app::icon::{Icon, Icons};
 use crate::app::language::tr;
 use crate::app::ui;
@@ -10,6 +10,7 @@ use crate::app::ui;
 const PAGE_SIZE: usize = 25;
 
 pub(super) struct Page {
+    pub guided: bool,
     index: usize,
     more: bool,
     offered: Vec<MatadorId>,
@@ -91,6 +92,7 @@ pub(super) fn choose(
     ctx: &Context,
     greeting: Greeting,
     index: usize,
+    plan: Option<&Plan>,
 ) -> Result<(Screen, Reply)> {
     let ids = ctx.ids();
     let server = ids.server_id.as_ref().expect("validated panel scope");
@@ -123,6 +125,7 @@ pub(super) fn choose(
         offered.push(id.clone());
     }
     let page = Page {
+        guided: plan.is_some(),
         index,
         more: end < rows.len(),
         offered,
@@ -130,30 +133,52 @@ pub(super) fn choose(
     let nonce = ctx.interaction_id();
     let text = if rows.len() == 1 {
         tr(
-            "I can only see this channel. You can open /config in another text channel.",
-            "Vedo solo questo canale. Puoi aprire /config in un altro canale di testo.",
+            "Only this channel is visible. Select it to preview the message.",
+            "Vedo solo questo canale. Selezionalo per vedere l'anteprima.",
         )
     } else {
         tr(
-            "Pick a channel to preview the greeting there. I won't send a message now.",
-            "Scegli il canale di destinazione. L'anteprima rimane privata.",
+            "Pick a destination below. Only you will see the preview.",
+            "Scegli il canale dal menu. L'anteprima la vedrai solo tu.",
         )
     };
     let icons = Icons::lookup(Some(&settings.admins.directory), Some(server));
-    let mut reply = ui::note(
-        &format!("{}: {}", tr("Channel", "Canale"), greeting.kind.label()),
-        &icons.text(Icon::Channel, text),
-    )
-    .update()
-    .with_menu(Menu::new(
-        control("destination", nonce)?,
-        Some(format!(
-            "{} ({}/{pages})",
-            tr("Choose a channel", "Scegli un canale"),
-            index + 1
-        )),
-        choices,
-    )?);
+    let mut card = Card::new()
+        .title(greeting.kind.question())
+        .text(icons.text(Icon::Channel, text));
+    if let Some(wizard) = plan {
+        card = card.footer(wizard.progress(greeting.kind));
+    }
+    let mut reply = ui::private(ui::illustrated(card, settings.channel_art.as_deref())?)
+        .update()
+        .with_menu(Menu::new(
+            control("destination", nonce)?,
+            Some(if pages == 1 {
+                tr("Choose a channel", "Scegli un canale").into()
+            } else {
+                format!(
+                    "{} ({}/{pages})",
+                    tr("Choose a channel", "Scegli un canale"),
+                    index + 1
+                )
+            }),
+            choices,
+        )?);
+    if page.guided && available(settings, server, here, &greeting.channel) {
+        let name = label(settings, server, here, &greeting.channel);
+        let title = if greeting.channel == *here {
+            if name.starts_with('#') && name.chars().count() <= 20 {
+                format!("{} {name}", tr("Use", "Usa"))
+            } else {
+                tr("Use this channel", "Usa questo canale").to_owned()
+            }
+        } else if name.chars().count() <= 20 {
+            format!("{} {name}", tr("Keep", "Mantieni"))
+        } else {
+            tr("Keep selected channel", "Mantieni il canale scelto").into()
+        };
+        reply = reply.with_button(Button::action(control("use", nonce)?, title)?);
+    }
     if index > 0 {
         reply = reply.with_button(Button::action(
             control("prev", nonce)?,
@@ -168,7 +193,7 @@ pub(super) fn choose(
     }
     reply = reply.with_button(Button::action(
         control("back", nonce)?,
-        tr("Back", "Indietro"),
+        tr("← Back", "← Indietro"),
     )?);
     Ok((Screen::Channels(greeting, page), reply))
 }

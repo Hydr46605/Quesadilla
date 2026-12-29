@@ -3,20 +3,42 @@
 ## Guided setup
 
 Open `/setup` or **Start setup** in `/help` as an assigned administrator.
-The first screen distinguishes live, paused and unconfigured greetings.
-Choose **Welcome** or **Goodbye**, set the channel, text, image and style
-on the preview and select **Keep draft**. **Back** leaves the editor without
-keeping the latest edits. Open a draft to change or remove it from the plan;
-removing it leaves the saved greeting alone. To configure both, keep the
-other greeting too. **Next: icons** opens the optional break. **Include icons** and
+Choose **Auto messages** to see live, paused and unconfigured greetings.
+Choose **Welcome**, **Goodbye** or **Both**. For each one, select the
+destination and inspect the private preview. Use **Channel** to go back
+without losing the current text. Continue to the next greeting or the
+optional icon break. **Include icons** and
 **Maybe later** both lead to a private review. If the whole pack is visible,
 you go straight to review. The first card lists your choices, followed by
 the greetings in the same order. Saving turns on only the selected greetings
 in one transaction, even if one was previously paused. If another admin
 changes either selected greeting before you save, neither edit is applied.
 **Cancel** exits before saving. Starting a new panel replaces your previous
-draft on this server. Each step expires after five minutes. **Edit greetings**
-keeps the icon decision; **Change icons** revisits only that decision.
+draft on this server. Each step expires after five minutes. From review,
+edit either greeting without repeating the other or the icon choice.
+**Change selection** lets you exclude a greeting without disabling it.
+
+## Utility
+
+When server settings are configured, `/id` returns available IDs privately
+and `/server` shows administrators what the gateway reported. Unknown
+counts do not mean zero. Back up the database before migration 0005.
+
+`/clear` is off for every server by default. A configured admin can switch
+it on or off in `/setup` > **Utility**. Enabling it does not delete messages.
+The caller must also have current `MANAGE_MESSAGES` and `READ_HISTORY`
+bits or `ADMINISTRATOR` on the command and button. If Matador omits them,
+cleanup cannot run. The bot needs history, pin and deletion access.
+
+`/clear count:5` examines the five highest numeric IDs on the latest page
+in this text channel, assuming newer messages have higher IDs. Pinned
+messages are excluded without backfilling. Review the exact IDs privately.
+One selection per server/channel is valid for 30 seconds, for its author
+only. A new selection, policy change or restart invalidates it. Confirmation
+rechecks pins and never selects additional messages. Deletion is sequential,
+not atomic. A pin added after the last check cannot be protected by an
+atomic condition. Stop on the first uncertain result or deadline and check
+the channel before trying again. There is no undo.
 
 ## Server language
 
@@ -34,7 +56,7 @@ Back up the database before starting 2.6.0: migration 0004 adds `server_language
 Choose **Save & add icons** to install after a successful save. If the
 upload fails, greetings remain saved. **Maybe later** leads to **Save
 greetings**, which never uploads anything. To add icons without editing
-greetings, choose **Icons only** in `/setup` or **Server icons** in
+greetings, choose **Icons** in `/setup` or **Server icons** in
 `/config`, then **Install icons**. **Check progress** reads the existing job.
 
 The pack includes `q_happy`, `q_wink`, `q_home`, `q_check`, `q_settings`,
@@ -99,9 +121,14 @@ Example body: `Start with the pinned guide. Tell us what you're making when you'
 
 Enter a single-line title (1-80 characters) and a body (1-800 characters).
 The native editor replaces both fields. `{user_id}` and `{server_id}` insert
-decimal IDs. The private preview uses the administrator as the sample person.
-Skip IDs for a generic message. Torero's membership events do not guarantee
-display names. Quesadilla rejects `@`, unknown placeholders and control
+decimal IDs. `{username}` and `{server_name}` insert names from gateway
+observations. For instance, `Hi {username}, welcome to {server_name}!`.
+The private preview uses the administrator as the sample person.
+An ID-only departure can use the last name seen in this server before
+removal. Without a name, the corresponding ID is shown. Names are bounded
+to 64 characters, cannot inject mentions, and are not expanded recursively.
+Expanded titles and bodies are capped at 200 and 1500 characters.
+Quesadilla rejects `@`, unknown placeholders and control
 characters other than line breaks in the body. It disables automatic link
 previews. The served text can still include links, so choose admins carefully.
 

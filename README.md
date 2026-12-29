@@ -19,7 +19,7 @@ Run the standalone executable with a bot token. Only [server settings](#server-g
 
 **Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
-**From source:** This private build requires Torero 1.9.2 with server emoji snapshots (local commit `359020e`) at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
+**From source:** This private build requires Torero 1.9.3 with server and member names (local commit `593ddaf`) at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
 
 ```sh
 cargo build --locked
@@ -61,7 +61,10 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | Command | What happens |
 | --- | --- |
 | `/help` | Opens a private guide. Assigned admins get Start setup and Server settings. Publishers get Draft notice. |
-| `/setup` | Guides assigned admins through greetings and optional server icons. Disabled by default. |
+| `/setup` | Choose a section: automatic messages, tools, icons or language. Authorized publishers can also start an announcement. |
+| `/id` | Privately display your ID and the available channel and server IDs. |
+| `/server` | Show configured admins the visible channel, role and emoji counts. |
+| `/clear` | Review up to 10 recent messages. Off until enabled under **Utility**. See [permissions and limits](docs/greetings.md#utility). |
 | `/ping` | Shows uptime in a public card. Refresh updates that message in place. |
 | `/about` | Opens a private version card with a shortcut to Help. |
 | `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
@@ -71,7 +74,7 @@ The private build omits the `/showcase` developer demo by default. An existing r
 
 ## Card images
 
-Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [seven looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin, skipping keys already in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
+Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [ten looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin, skipping keys already in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
 
 The installer skips existing keys. To update one scene or use its still PNG, run `quesadilla --upload-image FILE` and set the corresponding picture variable for the listener. This keeps the previous key available if you want to switch back.
 
@@ -81,7 +84,7 @@ To use your own picture, run `quesadilla --upload-image "workshop.png"` and past
 
 Set `MATADOR_CONFIG_ADMINS=123:456` with your server and person IDs. Use `--commands` and `--check` to inspect the setup offline. Register once when adding or removing `/config` or `/setup`, then start a listener with the same settings. Installation does not enable greetings or create emoji.
 
-For a guided start, open `/setup` or choose **Start setup** in `/help`. **Language** switches the server between English and Italian immediately, without rewriting saved messages. Preview a greeting, choose a channel and select **Keep draft**. Add another greeting or continue to the [optional icon break](docs/greetings.md#server-icons). Review the cards together before saving. To make a quick change later:
+Server settings also enable the Utility command catalog. For a guided start, open `/setup` or choose **Start setup** in `/help`. **Language** switches the server between English and Italian immediately without rewriting saved messages. Choose **Auto messages**, then select one or both greetings. Pick a channel for each, edit the previews and continue to the [optional icon break](docs/greetings.md#server-icons). Review the cards together before saving. To make a quick change later:
 
 1. Open `/config` in a server channel. Choose **Welcome** or **Goodbye**, then **Channel** to select a destination in that server.
 2. **Edit text** replaces the title and message. **Image** accepts a media key, `default` or `none`. **Next style** cycles through the available card and plain text formats.
@@ -156,6 +159,7 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `MATADOR_WELCOME_PICTURE`, `MATADOR_GOODBYE_PICTURE` | Optional Matador media keys for the two Signature cards. No file uploads at startup. |
 | `MATADOR_ICONS_PICTURE` | Optional media key for the preview in `/setup`, not an emoji identifier. |
 | `MATADOR_SETUP_PICTURE`, `MATADOR_TEA_PICTURE`, `MATADOR_HOME_PICTURE` | Optional media keys for the greeting plan, icon break and completion. |
+| `MATADOR_CHANNEL_PICTURE`, `MATADOR_SETTINGS_PICTURE`, `MATADOR_TOOLS_PICTURE` | Optional media keys for channel selection, setup/settings and Utility. |
 | `MATADOR_GATEWAY_SHARD` | Zero-based `index,count`, e.g. `0,4`. Run one process per shard. Direct messages go to shard zero. |
 | `MATADOR_WORKERS` | Concurrent interaction handlers per shard: 1 to 64, default 8. |
 | `MATADOR_QUEUE_CAPACITY` | Pending interactions per shard: 1 to 1024, default 64. Queue time counts against the deadline. |

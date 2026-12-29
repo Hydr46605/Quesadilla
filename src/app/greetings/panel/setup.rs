@@ -10,12 +10,15 @@ use torero::{Context, Reply, Result};
 use super::view::control;
 use super::{Greeting, Kind, OPEN, Owner, Panel, Screen, channels, expired, icons, unavailable};
 use crate::app::commands::HELP;
+use crate::app::greetings::SETUP;
 use crate::app::greetings::template::Rendered;
 use crate::app::icon::{Icon, Icons};
 use crate::app::language::tr;
 use crate::app::ui;
 
 pub(super) enum Step {
+    Start,
+    Tools(crate::app::greetings::ClearPolicy),
     Choose(Plan),
     Interlude(Plan),
     Review(Plan),
@@ -32,6 +35,7 @@ pub(super) enum Origin {
 pub(super) struct Plan {
     drafts: Vec<Greeting>,
     include_icons: Option<bool>,
+    pub editing_review: bool,
 }
 
 impl Plan {
@@ -39,14 +43,31 @@ impl Plan {
         self.drafts.iter().find(|g| g.kind == kind)
     }
 
-    pub fn update(&mut self, draft: Greeting, keep: bool) {
-        self.drafts.retain(|g| g.kind != draft.kind);
-        if keep {
-            self.drafts.push(draft);
-            self.drafts.sort_by_key(|g| g.kind == Kind::Goodbye);
+    pub fn progress(&self, kind: Kind) -> String {
+        if self.editing_review {
+            return tr("Edit greeting", "Modifica messaggio").into();
         }
-        if self.drafts.is_empty() {
-            self.include_icons = None;
+        let n = if kind == Kind::Goodbye {
+            self.drafts.len()
+        } else {
+            1
+        };
+        format!("{} {n}/{}", tr("Greeting", "Messaggio"), self.drafts.len())
+    }
+
+    pub fn next(&self, kind: Kind) -> &'static str {
+        if self.editing_review {
+            tr("Review changes →", "Torna al riepilogo →")
+        } else if self.drafts.len() == 2 && kind == Kind::Welcome {
+            tr("Next: Goodbye →", "Avanti: arrivederci →")
+        } else {
+            tr("Continue →", "Continua →")
+        }
+    }
+
+    pub fn replace(&mut self, draft: Greeting) {
+        if let Some(selected) = self.drafts.iter_mut().find(|g| g.kind == draft.kind) {
+            *selected = draft;
         }
     }
 }
@@ -65,17 +86,21 @@ pub(super) fn cancel() -> Reply {
 
 fn finish(summary: &str, result: &str, icons: &Icons, picture: Option<&str>) -> Result<Reply> {
     let card = Card::new()
-        .title(tr("You're all set.", "Tutto pronto!"))
+        .title(tr("You're all set.", "Configurazione completata"))
         .text(icons.text(Icon::Check, summary))
         .field(tr("Server icons", "Icone del server"), result);
     Ok(ui::private(ui::illustrated(card, picture)?)
         .update()
+        .with_button(ui::button(
+            SETUP,
+            tr("Back to setup", "Torna alla configurazione"),
+        ))
         .with_button(ui::button(OPEN, tr("Server settings", "Impostazioni")))
         .with_button(ui::button(HELP, tr("Help", "Guida"))))
 }
 
 impl Panel {
-    async fn show_step(
+    pub(super) async fn show_step(
         &self,
         ctx: &Context,
         owner: Owner,
@@ -110,28 +135,21 @@ impl Panel {
         let Ok((welcome, goodbye)) = self.saved_greetings(&owner.0).await else {
             return Ok(unavailable());
         };
-        let intro = match plan.drafts.len() {
-            0 => tr(
-                "Pick a greeting to preview its message and choose where to send it.",
-                "Scegli un saluto per vedere il messaggio e decidere in quale canale inviarlo.",
-            ),
-            1 => tr(
-                "One draft ready. Add the other greeting or continue.",
-                "Hai una bozza. Puoi preparare anche l'altro saluto o proseguire.",
-            ),
-            _ => tr(
-                "Both drafts are ready. Continue to review them together.",
-                "Hai preparato entrambi i saluti. Prosegui per rivederli insieme.",
-            ),
-        };
+        let intro = tr(
+            "I can welcome new members, say goodbye when someone leaves, or do both. You'll choose the channels next.",
+            "Vuoi accogliere chi entra, salutare chi se ne va o fare entrambe le cose? Puoi scegliere un canale diverso per ogni messaggio.",
+        );
         let card = Card::new()
-            .title(tr("Set up your greetings", "Prepariamo i saluti"))
+            .title(tr(
+                "Which greetings would you like?",
+                "Quali messaggi vuoi impostare?",
+            ))
             .text(icons.text(Icon::Home, intro));
         let mut status = Card::new()
-            .title(tr("Where I'll post", "Dove invierò i messaggi"))
+            .title(tr("Current settings", "Impostazioni attuali"))
             .footer(tr(
-                "Drafts expire after 5 minutes of inactivity.",
-                "Le bozze scadono dopo 5 minuti di inattività.",
+                "Unselected greetings stay as they are.",
+                "I messaggi che non selezioni restano invariati.",
             ));
         for (kind, icon, saved) in [
             (Kind::Welcome, Icon::Happy, welcome),
@@ -139,66 +157,124 @@ impl Panel {
         ] {
             let destination =
                 |g: &Greeting| channels::label(&self.settings, &owner.0, channel, &g.channel);
-            let line = match (plan.draft(kind), saved) {
-                (Some(g), _) => format!("{} / {}", tr("Draft", "Bozza"), destination(g)),
-                (None, Some(g)) if g.enabled => {
+            let line = match saved {
+                Some(g) if g.enabled => {
                     format!("{} / {}", tr("Live", "Attivo"), destination(&g))
                 }
-                (None, Some(g)) => format!("{} / {}", tr("Paused", "In pausa"), destination(&g)),
-                (None, None) if kind == Kind::Welcome => tr(
-                    "Off / When someone joins",
-                    "Disattivato / Quando entra qualcuno",
-                )
-                .into(),
-                (None, None) => tr(
-                    "Off / When someone leaves",
-                    "Disattivato / Quando esce qualcuno",
-                )
-                .into(),
+                Some(g) => format!("{} / {}", tr("Paused", "In pausa"), destination(&g)),
+                None => tr("Off", "Non configurato").into(),
             };
-            status = status.field(kind.label(), icons.text(icon, &line));
+            status = status.field(kind.event(), icons.text(icon, &line));
         }
         let mut reply =
             ui::private(ui::illustrated(card, self.settings.setup.as_deref())?).with_card(status);
-        if !plan.drafts.is_empty() {
-            reply = reply.with_button(Button::main_action(
-                control("continue", id)?,
-                if plan.include_icons.is_none() && icons.count() != Some(Icon::ALL.len()) {
-                    tr("Next: icons", "Avanti: icone")
-                } else {
-                    tr("Review", "Riepilogo")
-                },
-            )?);
-        }
         for kind in [Kind::Welcome, Kind::Goodbye] {
-            let label = if plan.draft(kind).is_some() {
-                format!("{} {}", tr("Edit", "Modifica"), kind.label())
-            } else {
-                kind.label().to_owned()
-            };
-            reply = reply.with_button(Button::action(control(kind.key(), id)?, label)?);
-        }
-        if plan.drafts.is_empty() && icons.count() != Some(Icon::ALL.len()) {
-            reply = reply.with_button(Button::action(
-                control("icons", id)?,
-                tr("Icons only", "Solo icone"),
-            )?);
-        }
-        if plan.drafts.is_empty() {
-            reply = reply.with_button(Button::action(
-                control("language", id)?,
-                tr("Language", "Lingua"),
-            )?);
+            reply = reply.with_button(Button::action(control(kind.key(), id)?, kind.label())?);
         }
         reply = reply.with_button(Button::action(
-            control("cancel", id)?,
-            tr("Cancel", "Annulla"),
+            control("both", id)?,
+            tr("Both", "Entrambi"),
         )?);
+        reply = reply.with_button(ui::button(
+            SETUP,
+            if plan.drafts.is_empty() {
+                tr("← Setup", "← Configurazione")
+            } else {
+                tr("Discard drafts", "Scarta bozze")
+            },
+        ));
         self.show_step(ctx, owner, channel, Step::Choose(plan), reply)
             .await
     }
 
-    async fn review(
+    async fn begin(
+        &self,
+        ctx: &Context,
+        owner: Owner,
+        channel: &MatadorId,
+        previous: Plan,
+        action: &str,
+    ) -> Result<Reply> {
+        let mut plan = Plan {
+            include_icons: previous.include_icons,
+            ..Plan::default()
+        };
+        for kind in [Kind::Welcome, Kind::Goodbye] {
+            if action != "both" && action != kind.key() {
+                continue;
+            }
+            let draft = match previous.draft(kind) {
+                Some(g) => g.clone(),
+                None => match self.store.read(&owner.0, kind).await {
+                    Ok(saved) => saved.unwrap_or_else(|| kind.preset(channel)),
+                    Err(_) => return Ok(unavailable()),
+                },
+            };
+            plan.drafts.push(draft);
+        }
+        self.destination(ctx, owner, channel, plan.drafts[0].clone(), plan)
+            .await
+    }
+
+    pub(super) async fn destination(
+        &self,
+        ctx: &Context,
+        owner: Owner,
+        channel: &MatadorId,
+        draft: Greeting,
+        plan: Plan,
+    ) -> Result<Reply> {
+        let (screen, reply) = channels::choose(&self.settings, ctx, draft, 0, Some(&plan))?;
+        self.remember(owner, channel, ctx.interaction_id(), screen, Some(plan))
+            .await;
+        Ok(reply)
+    }
+
+    pub(super) async fn previous(
+        &self,
+        ctx: &Context,
+        owner: Owner,
+        channel: &MatadorId,
+        mut plan: Plan,
+        draft: Greeting,
+    ) -> Result<Reply> {
+        let kind = draft.kind;
+        plan.replace(draft);
+        if kind == Kind::Goodbye && plan.drafts.len() == 2 {
+            return self
+                .open_greeting(ctx, owner, channel, "welcome", Some(plan))
+                .await;
+        }
+        self.choose(ctx, owner, channel, plan).await
+    }
+
+    pub(super) async fn proceed(
+        &self,
+        ctx: &Context,
+        owner: Owner,
+        channel: &MatadorId,
+        mut plan: Plan,
+        draft: Greeting,
+    ) -> Result<Reply> {
+        let kind = draft.kind;
+        plan.replace(draft);
+        if !plan.editing_review && kind == Kind::Welcome && plan.drafts.len() == 2 {
+            return self
+                .destination(ctx, owner, channel, plan.drafts[1].clone(), plan)
+                .await;
+        }
+        if plan.editing_review
+            || plan.include_icons.is_some()
+            || self.icons_for(&owner.0).count() == Some(Icon::ALL.len())
+        {
+            self.review(ctx, owner, channel, plan).await
+        } else {
+            self.offer_icons(ctx, owner, channel, Step::Interlude(plan))
+                .await
+        }
+    }
+
+    pub(super) async fn review(
         &self,
         ctx: &Context,
         owner: Owner,
@@ -208,16 +284,16 @@ impl Panel {
         let id = ctx.interaction_id();
         let icons = self.icons_for(&owner.0);
         let mut summary = Card::new()
-            .title(tr("Review your greetings", "Controlla i saluti"))
+            .title(tr("Ready to turn these on?", "È tutto come vuoi?"))
             .text(tr(
-                "Saving enables only these greetings. I won't post them now.",
-                "Salvando attivi solo questi saluti. Non invierò nessun messaggio adesso.",
+                "Save to enable these messages. Nothing will be posted now.",
+                "Conferma per attivare questi messaggi. Non invierò nulla adesso.",
             ));
         let mut previews = Vec::new();
         for g in &plan.drafts {
             let dest = channels::label(&self.settings, &owner.0, channel, &g.channel);
             let line = format!("{dest} / {}", g.style_label(&self.settings));
-            summary = summary.field(g.kind.label(), icons.text(Icon::Channel, &line));
+            summary = summary.field(g.kind.event(), icons.text(Icon::Channel, &line));
             previews.push(match g.render(&self.settings, &owner.0, &owner.1)? {
                 Rendered::Card(card) => card,
                 Rendered::Text(body) => Card::new().text(body).footer(tr(
@@ -237,26 +313,32 @@ impl Panel {
             )
         } else {
             (
-                tr("Save greetings", "Salva saluti"),
-                tr("Keep current icons.", "Mantieni le icone attuali.").to_owned(),
+                tr("✓ Save greetings", "✓ Salva e attiva"),
+                tr("No changes.", "Nessuna modifica.").to_owned(),
             )
         };
-        let mut reply = ui::private(summary.field(tr("Server icons", "Icone del server"), status));
+        let mut reply = ui::private(summary.field(tr("Server icons", "Icone"), status));
         for card in previews {
             reply = reply.with_card(card);
         }
-        reply = reply
-            .with_button(Button::main_action(control("apply", id)?, label)?)
-            .with_button(Button::action(
-                control("back", id)?,
-                tr("Edit greetings", "Modifica saluti"),
-            )?);
+        reply = reply.with_button(Button::main_action(control("apply", id)?, label)?);
+        for draft in &plan.drafts {
+            let label = match draft.kind {
+                Kind::Welcome => tr("Edit Welcome", "Modifica benvenuto"),
+                Kind::Goodbye => tr("Edit Goodbye", "Modifica arrivederci"),
+            };
+            reply = reply.with_button(Button::action(control(draft.kind.key(), id)?, label)?);
+        }
         if plan.include_icons.is_some() {
             reply = reply.with_button(Button::action(
                 control("icons", id)?,
-                tr("Change icons", "Scelta icone"),
+                tr("Change icons", "Cambia icone"),
             )?);
         }
+        reply = reply.with_button(Button::action(
+            control("back", id)?,
+            tr("Change selection", "Cambia selezione"),
+        )?);
         reply = reply.with_button(Button::action(
             control("cancel", id)?,
             tr("Cancel", "Annulla"),
@@ -274,23 +356,30 @@ impl Panel {
         action: &str,
     ) -> Result<Reply> {
         match (step, action) {
-            (Step::Choose(plan), "language") if plan.drafts.is_empty() => {
+            (Step::Start, "greetings") => self.choose(ctx, owner, channel, Plan::default()).await,
+            (Step::Start, "tools") => self.tools(ctx, owner, channel).await,
+            (Step::Tools(policy), "enable" | "disable")
+                if policy.enabled == (action == "disable") =>
+            {
+                match self.store.toggle_clear(&owner.0, policy).await {
+                    Ok(true) => self.tools(ctx, owner, channel).await,
+                    Ok(false) => Ok(expired()),
+                    Err(_) => Ok(unavailable()),
+                }
+            }
+            (Step::Start, "language") => {
                 self.pick_language(ctx, owner, channel, Origin::Setup).await
             }
             (Step::Choose(_) | Step::Review(..) | Step::Interlude(_), "cancel") => Ok(cancel()),
-            (Step::Choose(plan), "welcome" | "goodbye") => {
+            (Step::Choose(plan), "welcome" | "goodbye" | "both") => {
+                self.begin(ctx, owner, channel, plan, action).await
+            }
+            (Step::Review(mut plan), "welcome" | "goodbye")
+                if plan.drafts.iter().any(|g| g.kind.key() == action) =>
+            {
+                plan.editing_review = true;
                 self.open_greeting(ctx, owner, channel, action, Some(plan))
                     .await
-            }
-            (Step::Choose(plan), "continue") if !plan.drafts.is_empty() => {
-                if plan.include_icons.is_some()
-                    || self.icons_for(&owner.0).count() == Some(Icon::ALL.len())
-                {
-                    self.review(ctx, owner, channel, plan).await
-                } else {
-                    self.offer_icons(ctx, owner, channel, Step::Interlude(plan))
-                        .await
-                }
             }
             (Step::Interlude(mut plan), "include" | "later") => {
                 plan.include_icons = Some(action == "include");
@@ -299,9 +388,17 @@ impl Panel {
             (Step::Interlude(plan), "back") if plan.include_icons.is_some() => {
                 self.review(ctx, owner, channel, plan).await
             }
-            (Step::Review(plan) | Step::Interlude(plan), "back") => {
-                self.choose(ctx, owner, channel, plan).await
+            (Step::Interlude(plan), "back") => {
+                let action = plan
+                    .drafts
+                    .last()
+                    .expect("at least one greeting")
+                    .kind
+                    .key();
+                self.open_greeting(ctx, owner, channel, action, Some(plan))
+                    .await
             }
+            (Step::Review(plan), "back") => self.choose(ctx, owner, channel, plan).await,
             (Step::Review(plan), "icons") if plan.include_icons.is_some() => {
                 self.offer_icons(ctx, owner, channel, Step::Interlude(plan))
                     .await
@@ -314,9 +411,8 @@ impl Panel {
                     }
                     g.enabled = true;
                     lines.push(format!(
-                        "{} {} {}",
-                        g.kind.label(),
-                        tr("enabled in", "attivo in"),
+                        "{} → {}",
+                        g.kind.event(),
                         channels::label(&self.settings, &owner.0, channel, &g.channel)
                     ));
                 }
@@ -335,13 +431,11 @@ impl Panel {
                     Err(_) => Ok(unavailable()),
                 }
             }
-            (Step::Choose(plan), "icons") if plan.drafts.is_empty() => {
+            (Step::Start, "icons") => {
                 self.offer_icons(ctx, owner, channel, Step::Icons(Origin::Setup))
                     .await
             }
-            (Step::Icons(Origin::Setup), "back") => {
-                self.choose(ctx, owner, channel, Plan::default()).await
-            }
+            (Step::Icons(Origin::Setup), "back") => self.start(ctx, owner, channel).await,
             (Step::Icons(Origin::Settings), "back") => self.home(ctx, owner, channel, true).await,
             (Step::Icons(_), "install") => {
                 self.install_icons(
@@ -386,11 +480,11 @@ impl Panel {
         } else {
             tr(
                 "Quesadilla comes with a small collection of custom icons and expressions.\n\nWould you like to add them to your server?",
-                "Ho portato con me qualche icona e un paio di faccine.\n\nTi va di aggiungerle al server?",
+                "Ti ho portato qualche icona e un paio di faccine.\n\nTi va di aggiungerle al server?",
             )
         };
         let card = Card::new()
-            .title(tr("Make yourself at home.", "Fa' come se fossi a casa."))
+            .title(tr("Make yourself at home.", "Fai come a casa tua."))
             .text(icons.text(Icon::Happy, text));
         let mut pack = Card::new()
             .title(format!(
@@ -415,7 +509,7 @@ impl Panel {
         if interlude {
             pack = pack.footer(tr(
                 "Either choice takes you to review. Nothing installs yet.",
-                "Dopo la scelta vedrai il riepilogo. Non installo ancora nulla.",
+                "Potrai cambiare idea nel riepilogo prima di salvare.",
             ));
         } else if !full {
             pack = pack.footer(tr(
@@ -429,11 +523,11 @@ impl Panel {
             reply = reply
                 .with_button(Button::main_action(
                     control("include", id)?,
-                    tr("Include icons", "Includi icone"),
+                    tr("Include icons", "Sì, aggiungile"),
                 )?)
                 .with_button(Button::action(
                     control("later", id)?,
-                    tr("Maybe later", "Magari dopo"),
+                    tr("Maybe later", "Non ora"),
                 )?);
         } else if !full {
             reply = reply.with_button(Button::main_action(

@@ -16,7 +16,7 @@ pub(super) fn image_form(id: ComponentId, greeting: bool) -> Reply {
             tr("Greeting image", "Immagine del saluto"),
             tr(
                 "Media link, key, 'default' or 'none'",
-                "Link, chiave, 'default' o 'none'",
+                "Link, chiave, 'predefinita' o 'nessuna'",
             ),
         )
     } else {

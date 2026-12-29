@@ -63,6 +63,9 @@ pub struct EnvironmentValues<'a> {
     pub setup_picture: Option<&'a str>,
     pub tea_picture: Option<&'a str>,
     pub home_picture: Option<&'a str>,
+    pub channel_picture: Option<&'a str>,
+    pub settings_picture: Option<&'a str>,
+    pub tools_picture: Option<&'a str>,
     pub help_picture: Option<&'a str>,
     pub ping_picture: Option<&'a str>,
     pub showcase_needs: Option<&'a str>,
@@ -100,7 +103,12 @@ impl AppConfig {
 
     pub fn load_with_announcers() -> Result<(Self, Announcers)> {
         let file = load_dotenv()?;
-        Ok((Self::from_settings(&file)?, load_announcers(&file)?))
+        let mut config = Self::from_settings(&file)?;
+        let announcers = load_announcers(&file)?;
+        if let Some(settings) = &mut config.servers {
+            settings.publishers = announcers.clone();
+        }
+        Ok((config, announcers))
     }
 
     fn from_settings(file: &HashMap<String, String>) -> Result<Self> {
@@ -126,6 +134,9 @@ impl AppConfig {
         let setup_picture = image(server::SETUP, config_admins.is_some())?;
         let tea_picture = image(server::TEA, config_admins.is_some())?;
         let home_picture = image(server::HOME, config_admins.is_some())?;
+        let channel_picture = image(server::CHANNEL, config_admins.is_some())?;
+        let settings_picture = image(server::SETTINGS, config_admins.is_some())?;
+        let tools_picture = image(server::TOOLS, config_admins.is_some())?;
         let help_picture = image(HELP_PICTURE, true)?;
         let ping_picture = image(PING_PICTURE, true)?;
         let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, file)?;
@@ -147,6 +158,9 @@ impl AppConfig {
             setup_picture: setup_picture.as_deref(),
             tea_picture: tea_picture.as_deref(),
             home_picture: home_picture.as_deref(),
+            channel_picture: channel_picture.as_deref(),
+            settings_picture: settings_picture.as_deref(),
+            tools_picture: tools_picture.as_deref(),
             help_picture: help_picture.as_deref(),
             ping_picture: ping_picture.as_deref(),
             showcase_needs: showcase_needs.as_deref(),

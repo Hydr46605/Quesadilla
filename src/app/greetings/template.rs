@@ -24,7 +24,27 @@ impl Kind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Welcome => tr("Welcome", "Benvenuto"),
-            Self::Goodbye => tr("Goodbye", "Saluto finale"),
+            Self::Goodbye => tr("Goodbye", "Arrivederci"),
+        }
+    }
+
+    pub fn event(self) -> &'static str {
+        match self {
+            Self::Welcome => tr("On join", "All'ingresso"),
+            Self::Goodbye => tr("On leave", "All'uscita"),
+        }
+    }
+
+    pub fn question(self) -> &'static str {
+        match self {
+            Self::Welcome => tr(
+                "Where should I welcome new members?",
+                "In quale canale accogliamo chi entra?",
+            ),
+            Self::Goodbye => tr(
+                "Where should I post when someone leaves?",
+                "Dove salutiamo chi se ne va?",
+            ),
         }
     }
 
@@ -34,7 +54,7 @@ impl Kind {
                 tr("You're in!", "Eccoti qui!"),
                 tr(
                     "Pick a channel and say hello. We're glad you're here.",
-                    "Scegli un canale e presentati. Che bello averti qui!",
+                    "Che bello averti qui! Quando vuoi, passa a presentarti.",
                 ),
             ),
             Self::Goodbye => (
@@ -98,8 +118,8 @@ pub(super) struct Greeting {
 impl Greeting {
     pub fn set_picture(&mut self, input: &str) -> std::result::Result<(), &'static str> {
         let (picture, theme) = match input.trim() {
-            "none" => (None, Theme::Mono),
-            "default" => (None, Theme::Signature),
+            "none" | "nessuna" => (None, Theme::Mono),
+            "default" | "predefinita" => (None, Theme::Signature),
             value => (
                 Some(artwork::media_key(value).ok_or_else(ui::invalid_image)?),
                 Theme::Signature,
@@ -126,9 +146,9 @@ impl Greeting {
                 tr("Custom image", "Immagine personalizzata")
             }
             Theme::Signature if self.picture(settings).is_some() => {
-                tr("Illustrated card", "Card illustrata")
+                tr("Illustrated card", "Con illustrazione")
             }
-            Theme::Signature | Theme::Mono => tr("Card without image", "Card senza immagine"),
+            Theme::Signature | Theme::Mono => tr("Card without image", "Senza immagine"),
             Theme::Plain => tr("Plain text", "Testo semplice"),
         }
     }
@@ -167,11 +187,13 @@ impl Greeting {
             if text
                 .replace("{user_id}", "")
                 .replace("{server_id}", "")
+                .replace("{username}", "")
+                .replace("{server_name}", "")
                 .contains(['{', '}'])
             {
                 return Err(tr(
-                    "Only {user_id} and {server_id} are supported. Both insert numbers.",
-                    "Puoi usare solo {user_id} e {server_id}. Entrambi inseriscono numeri.",
+                    "Use {username}, {server_name}, {user_id} or {server_id}.",
+                    "Usa {username}, {server_name}, {user_id} o {server_id}.",
                 ));
             }
         }
@@ -186,11 +208,28 @@ impl Greeting {
         server: &ServerId,
         user: &MatadorId,
     ) -> Result<Rendered> {
-        let expand = |text: &str| {
-            text.replace("{user_id}", user.as_str())
-                .replace("{server_id}", server.as_str())
+        self.render_member(settings, server, user, None)
+    }
+
+    pub fn render_member(
+        &self,
+        settings: &ServerSettings,
+        server: &ServerId,
+        user: &MatadorId,
+        observed: Option<&str>,
+    ) -> Result<Rendered> {
+        let snapshot = settings.admins.directory.server(server);
+        let username = observed.or_else(|| snapshot.as_ref()?.username(user));
+        let names = Names {
+            user_id: user.as_str(),
+            server_id: server.as_str(),
+            username: display(username, user.as_str()),
+            server_name: display(snapshot.as_ref().and_then(|s| s.name()), server.as_str()),
         };
-        let (title, body) = (expand(&self.title), expand(&self.body));
+        let (title, body) = (
+            names.expand(&self.title, 200),
+            names.expand(&self.body, 1500),
+        );
         if self.theme == Theme::Plain {
             return Ok(Rendered::Text(format!("{title}\n{body}")));
         }
@@ -199,6 +238,63 @@ impl Greeting {
             .filter(|_| self.theme == Theme::Signature);
         let card = Card::new().title(title).text(body);
         Ok(Rendered::Card(ui::illustrated(card, picture)?))
+    }
+}
+
+fn display(raw: Option<&str>, fallback: &str) -> String {
+    let name: String = raw
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+        .map(|c| match c {
+            '@' => '＠',
+            '<' => '‹',
+            '>' => '›',
+            '{' => '(',
+            '}' => ')',
+            _ => c,
+        })
+        .take(64)
+        .collect();
+    if name.trim().is_empty() {
+        fallback.into()
+    } else {
+        name
+    }
+}
+
+struct Names<'a> {
+    user_id: &'a str,
+    server_id: &'a str,
+    username: String,
+    server_name: String,
+}
+
+impl Names<'_> {
+    fn expand(&self, text: &str, limit: usize) -> String {
+        // Values are data, not nested template expressions.
+        let mut parts = text.split('{');
+        let mut output = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            if let Some((key, rest)) = part.split_once('}') {
+                let value = match key {
+                    "user_id" => self.user_id,
+                    "server_id" => self.server_id,
+                    "username" => &self.username,
+                    "server_name" => &self.server_name,
+                    _ => "",
+                };
+                output.push_str(value);
+                output.push_str(rest);
+            }
+        }
+        if let Some((index, _)) = output.char_indices().nth(limit) {
+            output.truncate(index);
+            output.pop();
+            output.push('…');
+        }
+        output
     }
 }
 

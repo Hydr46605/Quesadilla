@@ -22,11 +22,11 @@ const POST: &str = "announce-post";
 const CANCEL: &str = "announce-cancel";
 const IMAGE: &str = "announce-image";
 const PICTURE: &str = "announce-picture";
-pub(super) const OPEN: &str = "open-announcement";
+pub(crate) const OPEN: &str = "open-announcement";
 const UNAVAILABLE: &str = "No active announcement here. Start again with /announce.";
 
 /// Each configured server has one publisher and one pending form or preview.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Announcers(HashMap<ServerId, MatadorId>);
 
 impl Announcers {
@@ -47,7 +47,7 @@ impl Announcers {
         !self.0.is_empty()
     }
 
-    pub(super) fn authorized_scope<'a>(
+    pub(crate) fn authorized_scope<'a>(
         &self,
         ctx: &'a Context,
     ) -> Option<(&'a ServerId, &'a MatadorId)> {

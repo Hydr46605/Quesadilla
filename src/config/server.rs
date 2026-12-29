@@ -8,6 +8,7 @@ use torero::events::InteractionContextIds;
 use torero::ids::{MatadorId, ServerId};
 
 use super::EnvironmentValues;
+use crate::app::commands::Announcers;
 use crate::app::language::Languages;
 use crate::error::{QuesadillaError, Result};
 
@@ -19,6 +20,9 @@ pub(super) const ICONS: &str = "MATADOR_ICONS_PICTURE";
 pub(super) const SETUP: &str = "MATADOR_SETUP_PICTURE";
 pub(super) const TEA: &str = "MATADOR_TEA_PICTURE";
 pub(super) const HOME: &str = "MATADOR_HOME_PICTURE";
+pub(super) const CHANNEL: &str = "MATADOR_CHANNEL_PICTURE";
+pub(super) const SETTINGS: &str = "MATADOR_SETTINGS_PICTURE";
+pub(super) const TOOLS: &str = "MATADOR_TOOLS_PICTURE";
 
 #[derive(Clone)]
 pub(crate) struct Admins {
@@ -56,6 +60,10 @@ pub struct ServerSettings {
     pub(crate) setup: Option<String>,
     pub(crate) tea: Option<String>,
     pub(crate) home: Option<String>,
+    pub(crate) channel_art: Option<String>,
+    pub(crate) settings_art: Option<String>,
+    pub(crate) tools_art: Option<String>,
+    pub(crate) publishers: Announcers,
 }
 
 impl fmt::Debug for ServerSettings {
@@ -79,6 +87,9 @@ impl ServerSettings {
                 || input.setup_picture.is_some()
                 || input.tea_picture.is_some()
                 || input.home_picture.is_some()
+                || input.channel_picture.is_some()
+                || input.settings_picture.is_some()
+                || input.tools_picture.is_some()
             {
                 return Err(invalid(
                     ADMINS,
@@ -121,6 +132,10 @@ impl ServerSettings {
             setup: picture(SETUP, input.setup_picture)?,
             tea: picture(TEA, input.tea_picture)?,
             home: picture(HOME, input.home_picture)?,
+            channel_art: picture(CHANNEL, input.channel_picture)?,
+            settings_art: picture(SETTINGS, input.settings_picture)?,
+            tools_art: picture(TOOLS, input.tools_picture)?,
+            publishers: Announcers::default(),
         }))
     }
 

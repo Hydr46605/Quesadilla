@@ -101,7 +101,12 @@ impl Delivery {
             return Ok(());
         };
         let message = greeting
-            .render(&self.settings, &member.server_id, &member.user_id)?
+            .render_member(
+                &self.settings,
+                &member.server_id,
+                &member.user_id,
+                member.username.as_deref(),
+            )?
             .payload();
         client.send_message(&greeting.channel, &message).await?;
         Ok(())

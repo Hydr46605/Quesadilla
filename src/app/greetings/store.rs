@@ -10,9 +10,42 @@ use crate::config::artwork;
 use crate::error::{QuesadillaError, Result};
 
 #[derive(Clone)]
-pub(super) struct Store(AnyPool);
+pub(in crate::app) struct Store(AnyPool);
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ClearPolicy {
+    pub enabled: bool,
+    revision: i64,
+}
 
 impl Store {
+    pub async fn clear_policy(&self, server: &ServerId) -> Result<ClearPolicy> {
+        let row = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT clear_enabled, revision FROM server_utility WHERE server_id=$1",
+        )
+        .bind(server.as_str())
+        .fetch_optional(&self.0)
+        .await
+        .map_err(|_| QuesadillaError::ServerSettings)?;
+        Ok(row
+            .map(|(enabled, revision)| ClearPolicy {
+                enabled: enabled == 1,
+                revision,
+            })
+            .unwrap_or_default())
+    }
+
+    pub async fn toggle_clear(&self, server: &ServerId, previous: ClearPolicy) -> Result<bool> {
+        let result=if previous.revision==0 {
+            sqlx::query("INSERT INTO server_utility (server_id,clear_enabled,revision) VALUES ($1,1,1) ON CONFLICT (server_id) DO NOTHING")
+                .bind(server.as_str()).execute(&self.0).await
+        }else{
+            sqlx::query("UPDATE server_utility SET clear_enabled=$1, revision=revision+1 WHERE server_id=$2 AND revision=$3")
+                .bind(i64::from(!previous.enabled)).bind(server.as_str()).bind(previous.revision).execute(&self.0).await
+        }.map_err(|_|QuesadillaError::ServerSettings)?;
+        Ok(result.rows_affected() == 1)
+    }
+
     pub fn attach_languages(&self, languages: &Languages) {
         languages.attach(self.0.clone());
     }
@@ -90,7 +123,7 @@ impl Store {
         Ok(Self(pool))
     }
 
-    pub async fn read(&self, server: &ServerId, kind: Kind) -> Result<Option<Greeting>> {
+    pub(super) async fn read(&self, server: &ServerId, kind: Kind) -> Result<Option<Greeting>> {
         let row = sqlx::query_as::<_, (String, String, String, String, i64, i64, Option<String>)>(
             "SELECT channel_id, title, body, theme, enabled, revision, picture
              FROM server_greetings WHERE server_id = $1 AND kind = $2",
@@ -123,11 +156,11 @@ impl Store {
     }
 
     /// A stale panel cannot replace a newer edit, including a simultaneous first save.
-    pub async fn save(&self, server: &ServerId, greeting: &Greeting) -> Result<bool> {
+    pub(super) async fn save(&self, server: &ServerId, greeting: &Greeting) -> Result<bool> {
         self.save_all(server, std::slice::from_ref(greeting)).await
     }
 
-    pub async fn save_all(&self, server: &ServerId, greetings: &[Greeting]) -> Result<bool> {
+    pub(super) async fn save_all(&self, server: &ServerId, greetings: &[Greeting]) -> Result<bool> {
         let mut tx = self
             .0
             .begin()

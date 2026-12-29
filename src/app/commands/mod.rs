@@ -5,6 +5,7 @@ pub mod ping;
 pub mod showcase;
 
 pub use announce::Announcers;
+pub(super) use announce::OPEN as ANNOUNCE;
 pub(super) use help::OPEN as HELP;
 
 use std::sync::Arc;

@@ -16,7 +16,7 @@ pub(super) fn control(action: &str, id: &MatadorId) -> Result<ComponentId> {
 pub(super) fn language(id: &MatadorId) -> Result<Reply> {
     Ok(ui::note(tr("Server language: English","Lingua del server: italiano"),
         tr("Choose the language for everyone in this server. It changes my replies and new greeting templates immediately. Saved messages stay as written.",
-           "Scegli la lingua per tutto il server. Le mie risposte e i nuovi modelli cambiano subito. I messaggi salvati restano come li hai scritti."))
+           "La scelta vale subito per tutto il server. Cambiano le mie risposte e i testi proposti per i nuovi saluti. I messaggi già salvati restano invariati."))
         .with_button(Button::action(control("it",id)?,"Italiano")?)
         .with_button(Button::action(control("en",id)?,"English")?)
         .with_button(Button::action(control("back",id)?,tr("Back","Indietro"))?))
@@ -24,6 +24,7 @@ pub(super) fn language(id: &MatadorId) -> Result<Reply> {
 
 pub(super) fn home(
     id: &MatadorId,
+    picture: Option<&str>,
     welcome: Option<&Greeting>,
     goodbye: Option<&Greeting>,
     icons: &Icons,
@@ -37,20 +38,20 @@ pub(super) fn home(
         None => tr("Off", "Disattivato").to_owned(),
     };
     let card = Card::new()
-        .title(tr("Server greetings", "Saluti del server"))
+        .title(tr("Server greetings", "Messaggi automatici"))
         .text(icons.text(
             Icon::Settings,
             tr(
                 "Choose a greeting to edit its text, move it or pause it.",
-                "Scegli un saluto per modificarlo, spostarlo o sospenderlo.",
+                "Seleziona un messaggio per cambiarne il testo, scegliere un altro canale o sospendere l'invio.",
             ),
         ))
         .field(
-            super::Kind::Welcome.label(),
+            super::Kind::Welcome.event(),
             icons.text(Icon::Happy, &status(welcome)),
         )
         .field(
-            super::Kind::Goodbye.label(),
+            super::Kind::Goodbye.event(),
             icons.text(Icon::Wink, &status(goodbye)),
         );
     let info = match icons.count() {
@@ -70,7 +71,7 @@ pub(super) fn home(
         )
         .to_owned(),
     };
-    Ok(ui::private(card)
+    Ok(ui::private(ui::illustrated(card, picture)?)
         .with_card(
             Card::new()
                 .title(tr("Server icons", "Icone del server"))
@@ -111,7 +112,10 @@ pub(super) fn preview(
     let id = ctx.interaction_id();
     let destination = channels::label(settings, server, channel, &g.channel);
     let icons = Icons::lookup(Some(&settings.admins.directory), Some(server));
-    let heading = format!("{}: {}", tr("Preview", "Anteprima"), g.kind.label());
+    let heading = match plan {
+        Some(wizard) => format!("{} · {}", wizard.progress(g.kind), g.kind.event()),
+        None => format!("{}: {}", tr("Preview", "Anteprima"), g.kind.label()),
+    };
     let mut caption = format!(
         "{}\n{}",
         icons.text(Icon::Edit, &heading),
@@ -137,27 +141,28 @@ pub(super) fn preview(
         ));
     } else if plan.is_some() {
         caption.push_str(tr(
-            "\nKeep this draft to review it before turning it on.",
-            "\nTieni la bozza per rivederla prima di attivare il saluto.",
+            "\nPrivate preview. Nothing goes live until you save.",
+            "\nAnteprima privata. Il messaggio si attiva solo dopo la conferma.",
         ));
     }
     let mut reply = g.render(settings, server, person)?.preview(caption);
     if error.is_none() {
-        let (action, label) = if plan.is_some() {
-            ("keep", tr("Keep draft", "Tieni bozza"))
+        let (action, label) = if let Some(wizard) = plan {
+            ("forward", wizard.next(g.kind))
         } else {
             ("save", save)
         };
-        reply = reply
-            .with_button(Button::main_action(control(action, id)?, label)?)
-            .with_button(Button::action(
+        reply = reply.with_button(Button::main_action(control(action, id)?, label)?);
+        if plan.is_none_or(|p| p.editing_review) {
+            reply = reply.with_button(Button::action(
                 control("channels", id)?,
                 tr("Channel", "Canale"),
             )?);
+        }
     }
     reply = reply.with_button(Button::action(
         control("edit", id)?,
-        tr("Edit text", "Testo"),
+        tr("Edit text", "Modifica testo"),
     )?);
     reply = reply.with_button(Button::action(
         control("image", id)?,
@@ -180,16 +185,14 @@ pub(super) fn preview(
                 tr("Pause", "Sospendi"),
             )?);
         }
-        if plan.is_some_and(|p| p.draft(g.kind).is_some()) {
-            reply = reply.with_button(Button::action(
-                control("remove", id)?,
-                tr("Remove draft", "Rimuovi bozza"),
-            )?);
-        }
     }
     reply = reply.with_button(Button::action(
         control("home", id)?,
-        tr("Back", "Indietro"),
+        match plan {
+            Some(p) if p.editing_review => tr("Discard edits", "Annulla modifiche"),
+            Some(_) => tr("← Channel", "← Canale"),
+            None => tr("Back", "Indietro"),
+        },
     )?);
     Ok(if ctx.kind() != Some(InteractionKind::Form) {
         reply.update()
@@ -211,8 +214,8 @@ pub(super) fn editor(id: &MatadorId) -> Result<Reply> {
             FormField::new(
                 ComponentId::parse("body")?,
                 tr(
-                    "Message (1-800). IDs: {user_id}, {server_id}",
-                    "Testo (1-800). ID: {user_id}, {server_id}",
+                    "Message (1-800): {username}, {server_name}, {user_id}, {server_id}",
+                    "Testo (1-800): {username}, {server_name}, {user_id}, {server_id}",
                 ),
                 true,
             )?,
@@ -222,12 +225,15 @@ pub(super) fn editor(id: &MatadorId) -> Result<Reply> {
 }
 
 pub(super) fn pause(id: &MatadorId, kind: super::Kind) -> Result<Reply> {
-    let title = format!("{} {}?", tr("Pause", "Sospendere"), kind.label());
+    let title = match kind {
+        super::Kind::Welcome => tr("Pause Welcome?", "Sospendere il messaggio di benvenuto?"),
+        super::Kind::Goodbye => tr("Pause Goodbye?", "Sospendere il messaggio di uscita?"),
+    };
     let message = tr(
         "I'll stop sending this greeting. Your saved settings stay, but you'll lose unsaved edits.",
-        "Non invierò più questo saluto. Conservo le impostazioni salvate, non le modifiche in corso.",
+        "L'invio si fermerà. Potrai riattivarlo con le impostazioni salvate. Le modifiche in corso andranno perse.",
     );
-    Ok(ui::note(&title, message)
+    Ok(ui::note(title, message)
         .update()
         .with_button(Button::main_action(
             control("confirm", id)?,
@@ -263,10 +269,14 @@ pub(super) fn saved(greeting: &Greeting, destination: &str, icons: &Icons) -> Re
             ),
         ),
     };
+    let subject = match greeting.kind {
+        super::Kind::Welcome => tr("Welcome", "Messaggio di benvenuto"),
+        super::Kind::Goodbye => tr("Goodbye", "Messaggio di uscita"),
+    };
     let title = if greeting.enabled {
-        format!("{} {status} in {destination}", greeting.kind.label())
+        format!("{subject} {status} in {destination}")
     } else {
-        format!("{} {status}", greeting.kind.label())
+        format!("{subject} {status}")
     };
     ui::note(&title, &icons.text(Icon::Check, message))
         .with_button(ui::button(OPEN, tr("Server settings", "Impostazioni")))

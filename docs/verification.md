@@ -29,6 +29,22 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
+## Private 2.7.0
+
+The loopback gateway handled 101 replies and seven synthetic sends across
+two starts. It supplied the admin's username for preview, another username
+on join and just an ID on departure. Both greetings used the expected name
+and server. The Utility switch survived restart. The temporary PostgreSQL
+database rejected stale switch updates.
+
+The separate cleanup fixture used Wiremock only. It checked conflicting
+callers and channels, missing permissions, invalid counts, cancellation,
+expired policy revisions, replacement previews, pin exclusion and replay.
+It recorded one DELETE against the exact mock message. No live deletion or
+permission availability is implied. In the web client fixture the same
+emoji rendered in card text, stayed literal in the button label and did
+not appear via a separate button emoji field.
+
 ## Private 2.6.0
 
 The Windows build handled 95 answers and five synthetic posts across two
