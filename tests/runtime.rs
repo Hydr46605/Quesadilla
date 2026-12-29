@@ -72,7 +72,7 @@ async fn confirm_after_reconnect(server: &MockServer, listener: &TcpListener) {
     exchange(server, &mut socket, (wrong_server, json!({"private":true}))).await;
     let post = announcement("4", "button", "announce-post:2");
     let public = json!({"content":"Announcement","previews":false,
-        "cards":[{"title":"Opening","text":"At noon","color":"#2964be"}]});
+        "cards":[{"title":"Opening","text":"At noon"}]});
     exchange(server, &mut socket, (post, public)).await;
 }
 
@@ -171,7 +171,7 @@ async fn only_valid_commands_after_ready_reach_the_answer_endpoint() {
     let answer = Mock::given(method("POST"))
         .and(path("/api/v1/interactions/2/fixture"))
         .and(body_partial_json(
-            json!({"content":"Pong.", "cards":[{"title":"Online"}],
+            json!({"cards":[{"title":"Pong! Right on time."}],
             "buttons":[{"id":"ping-refresh","label":"Refresh"}]}),
         ))
         .respond_with(ResponseTemplate::new(204))
@@ -331,7 +331,7 @@ async fn greeting_survives_restart_without_replaying_ready_or_duplicate_joins() 
             &mut socket,
             (
                 announcement("4", "chat", "ping"),
-                json!({"content":"Pong."}),
+                json!({"cards":[{"title":"Pong! Right on time."}]}),
             ),
         )
         .await;

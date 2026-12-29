@@ -17,6 +17,8 @@ use panel::Panel;
 use store::Store;
 use template::{Greeting, Kind, Theme};
 
+pub(super) const OPEN: &str = "open-settings";
+
 pub fn catalog(router: &Router, enabled: bool) -> Vec<Command> {
     let mut commands = router.commands().to_vec();
     if enabled {

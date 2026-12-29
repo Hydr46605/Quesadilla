@@ -21,13 +21,25 @@ If authentication fails, check the application and token in the portal. If the g
 Run only with the operator's approval. Use synthetic text and two test servers, A and B. Never point this procedure at a production application.
 
 1. Set `MATADOR_COMMAND_SERVER_ID` to A. Omit the deletion switch. Configure one publisher for A. Run `--commands` and `--check`. Confirm single-server scope, then run `--register` once and verify a successful exit.
-2. Start the bot. Check `/ping`, `/help`, `/about` and `/showcase` in A. Test card updates, the menu, suggestions and form submission. Check response visibility from a second account. Confirm B's command list did not change.
+2. Start the bot. Check `/ping`, `/help` and `/about` in A. If `/showcase` was explicitly enabled, test the menu, suggestions and form submission. Check response visibility from a second account. Confirm B's command list did not change.
 3. Try `/announce` as a non-publisher, in a direct message and as the configured publisher. Only the last case should open the form. Confirm that a draft stays private, Discard posts nothing, and Post creates one public card in the original channel. Click again and check that no second card appears.
 4. Submit another draft, wait five minutes, then try to post. Expect a private refusal. Restart and verify that a pending preview can no longer post.
 5. Repeat `--register` with server B as the registration scope. Confirm the publisher from A has no rights in B. If testing a nonzero `MATADOR_SHOWCASE_NEEDS`, choose a known Matador mask and compare visibility for accounts with different permissions.
 6. In a controlled session, interrupt the connection and restore it. Check for a fresh `READY` without duplicate replies or command replacement. Leave the bot idle for at least ten minutes, try `/ping` again, and stop with Ctrl+C.
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
+
+## Private 2.2.0
+
+The local Windows run used 27 replies and five synthetic posts. It covered
+the private Help shortcuts, access refusals, local picture keys, reconnect,
+restart, duplicate joins, moves and pauses. The preview images approximate
+client layout, not a live Matador session.
+
+Before public distribution, compare a member, admin and publisher in the
+real client. Check that Status and Refresh from Help never post publicly,
+that `/ping` does, and that editing a greeting, cancelling a form and going
+back all work on mobile. Verify the media keys separately from the PNGs.
 
 ## Verification for 2.1.0 and 2.1.1
 

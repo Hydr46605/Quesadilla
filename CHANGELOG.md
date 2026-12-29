@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-29
+
+### Changed
+
+- Private build. `/help` opens a private card with shortcuts to status, about, server settings and announcement drafts where permitted. Each destination rechecks access.
+- Use neutral cards for commands, greetings and errors. Remove the `/about` color picker. A public `/ping` stays public; checking status from Help stays private.
+- Add four monochrome cursor illustrations and optional `MATADOR_HELP_PICTURE` and `MATADOR_PING_PICTURE` keys. No upload occurs. Skip the duplicate greeting style when artwork is absent.
+- `/showcase` is now a development command. Only a nonzero `MATADOR_SHOWCASE_NEEDS` includes it in the catalog. Review `--commands` before explicitly replacing an older catalog. Old style buttons are retired.
+
 ## [2.1.1] - 2026-12-29
 
 ### Fixed

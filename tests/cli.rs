@@ -44,6 +44,21 @@ fn offline_commands_match_the_registration_payload_without_credentials() {
 }
 
 #[test]
+fn command_pictures_do_not_require_server_admins_or_accept_urls() {
+    let check = |key: &str| {
+        binary()
+            .arg("--check")
+            .env("MATADOR_TOKEN", "fixture")
+            .env("MATADOR_HELP_PICTURE", key)
+            .env("MATADOR_PING_PICTURE", "ping-art")
+            .output()
+            .unwrap()
+    };
+    assert!(check("help-art").status.success());
+    assert!(!check("https://example.org/help.png").status.success());
+}
+
+#[test]
 fn preview_applies_the_operator_mask_without_a_token() {
     let output = binary()
         .arg("--commands")

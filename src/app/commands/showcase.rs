@@ -3,6 +3,8 @@ use torero::commands::{Command, CommandOption};
 use torero::components::{Button, Card, ComponentId, Form, FormField, Menu, MenuChoice};
 use torero::interactions::Reply;
 
+use crate::app::ui;
+
 pub const NAME: &str = "showcase";
 pub const UPDATE_BUTTON: &str = "showcase:update";
 pub const FORM_BUTTON: &str = "showcase:form";
@@ -39,8 +41,6 @@ pub fn update_response() -> Reply {
             Card::new()
                 .title("Showcase updated")
                 .text("This card replaced the message that owned the button.")
-                .color("#38d0e0")
-                .expect("valid showcase color")
                 .field("Mechanism", "update: true"),
         )
 }
@@ -52,9 +52,9 @@ pub fn form_response() -> Reply {
 pub fn menu_response(context: &Context) -> Reply {
     match context.values() {
         [selected] if matches!(selected.as_str(), "cards" | "buttons" | "forms") => {
-            Reply::private_message(format!("You picked: {selected}."))
+            ui::note("Selection", &format!("You picked: {selected}."))
         }
-        _ => Reply::private_message("Pick one of the listed components."),
+        _ => ui::note("No selection", "Pick one of the listed components."),
     }
 }
 
@@ -65,7 +65,7 @@ pub fn feedback_response(context: &Context) -> Reply {
         }
         _ => "The form contained no feedback.",
     };
-    Reply::private_message(message)
+    ui::note("Form preview", message)
 }
 
 pub fn suggestions() -> Reply {
@@ -76,8 +76,6 @@ fn showcase_card(topic: &str) -> Card {
     Card::new()
         .title("Native interaction card")
         .text(format!("Topic: {topic}"))
-        .color("#fc2673")
-        .expect("valid showcase color")
         .field("Primitive", "card")
         .field("Buttons", "action and link")
         .footer("Quesadilla for Matador")

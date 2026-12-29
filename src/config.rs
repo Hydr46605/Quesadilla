@@ -25,6 +25,8 @@ const PRUNE_COMMANDS_VARIABLE: &str = "MATADOR_DELETE_SERVER_SCOPED_COMMANDS";
 const SHARD_VARIABLE: &str = "MATADOR_GATEWAY_SHARD";
 const SHOWCASE_NEEDS_VARIABLE: &str = "MATADOR_SHOWCASE_NEEDS";
 const ANNOUNCERS_VARIABLE: &str = "MATADOR_ANNOUNCERS";
+const HELP_PICTURE: &str = "MATADOR_HELP_PICTURE";
+const PING_PICTURE: &str = "MATADOR_PING_PICTURE";
 const REMOVED_TEST_SERVER_VARIABLE: &str = "MATADOR_TEST_SERVER_ID";
 const DEFAULT_MATADOR_URL: &str = "https://matador.chat";
 const MAX_DOTENV_BYTES: u64 = 64 * 1024;
@@ -38,6 +40,8 @@ pub struct AppConfig {
     pub runtime: RuntimeSettings,
     pub servers: Option<ServerSettings>,
     pub showcase_needs: PermissionMask,
+    pub(crate) help_picture: Option<String>,
+    pub(crate) ping_picture: Option<String>,
 }
 
 #[derive(Default)]
@@ -54,6 +58,8 @@ pub struct EnvironmentValues<'a> {
     pub database_url: Option<&'a str>,
     pub welcome_picture: Option<&'a str>,
     pub goodbye_picture: Option<&'a str>,
+    pub help_picture: Option<&'a str>,
+    pub ping_picture: Option<&'a str>,
     pub showcase_needs: Option<&'a str>,
     pub test_server_id: Option<&'a str>,
 }
@@ -105,6 +111,8 @@ impl AppConfig {
         let database_url = setting(server::DATABASE, file)?;
         let welcome_picture = setting(server::WELCOME, file)?;
         let goodbye_picture = setting(server::GOODBYE, file)?;
+        let help_picture = setting(HELP_PICTURE, file)?;
+        let ping_picture = setting(PING_PICTURE, file)?;
         let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, file)?;
         let test_server_id = setting(REMOVED_TEST_SERVER_VARIABLE, file)?;
         Self::parse(EnvironmentValues {
@@ -120,6 +128,8 @@ impl AppConfig {
             database_url: database_url.as_deref(),
             welcome_picture: welcome_picture.as_deref(),
             goodbye_picture: goodbye_picture.as_deref(),
+            help_picture: help_picture.as_deref(),
+            ping_picture: ping_picture.as_deref(),
             showcase_needs: showcase_needs.as_deref(),
             test_server_id: test_server_id.as_deref(),
         })
@@ -142,6 +152,8 @@ impl AppConfig {
             gateway_shard,
             runtime: RuntimeSettings::parse(&input)?,
             servers: ServerSettings::parse(&input)?,
+            help_picture: server::picture(HELP_PICTURE, input.help_picture)?,
+            ping_picture: server::picture(PING_PICTURE, input.ping_picture)?,
             showcase_needs: parse_showcase_needs(input.showcase_needs)?,
         })
     }

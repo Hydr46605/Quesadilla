@@ -4,11 +4,13 @@ use std::time::Duration;
 
 use tokio::sync::Mutex;
 use tokio::time::Instant;
-use torero::components::{Button, Card, ComponentId, Form, FormField};
+use torero::components::{Card, Form, FormField};
 use torero::events::InteractionKind;
 use torero::ids::{MatadorId, ServerId};
 use torero::{Command, Context, Reply, Router};
 
+use crate::app::ui;
+use crate::app::ui::component;
 use crate::error::{QuesadillaError, Result};
 
 const MAX_SERVERS: usize = 128;
@@ -16,6 +18,7 @@ const STEP_LIFETIME: Duration = Duration::from_secs(300);
 const FORM: &str = "announce-draft";
 const POST: &str = "announce-post";
 const CANCEL: &str = "announce-cancel";
+pub(super) const OPEN: &str = "open-announcement";
 const UNAVAILABLE: &str = "No active announcement here. Start again with /announce.";
 
 /// Each configured server has one publisher and one pending form or preview.
@@ -39,6 +42,18 @@ impl Announcers {
     pub fn enabled(&self) -> bool {
         !self.0.is_empty()
     }
+
+    pub(super) fn authorized_scope<'a>(
+        &self,
+        ctx: &'a Context,
+    ) -> Option<(&'a ServerId, &'a MatadorId)> {
+        let ids = ctx.ids();
+        let server = ids.server_id.as_ref()?;
+        if self.0.get(server)? != ids.person_id.as_ref()? {
+            return None;
+        }
+        Some((server, ids.channel_id.as_ref()?))
+    }
 }
 
 fn invalid_assignment() -> QuesadillaError {
@@ -50,7 +65,7 @@ fn invalid_assignment() -> QuesadillaError {
     }
 }
 
-pub(super) fn register(router: &mut Router, announcers: Announcers) -> torero::Result<()> {
+pub(super) fn register(router: &mut Router, announcers: Arc<Announcers>) -> torero::Result<()> {
     if !announcers.enabled() {
         return Ok(());
     }
@@ -62,11 +77,9 @@ pub(super) fn register(router: &mut Router, announcers: Announcers) -> torero::R
         let publisher = Arc::clone(&publisher);
         async move { Ok(publisher.handle(&context).await) }
     };
-    let command = Command::chat(
-        "announce",
-        "Preview a notice before posting it here (publishers only)",
-    );
+    let command = Command::chat("announce", "Draft and preview a notice for this channel");
     router.command(command, handler.clone())?;
+    router.button(OPEN, handler.clone())?;
     router.form(FORM, handler.clone())?;
     router.button(POST, handler.clone())?;
     router.button(CANCEL, handler)?;
@@ -74,7 +87,7 @@ pub(super) fn register(router: &mut Router, announcers: Announcers) -> torero::R
 }
 
 struct Publisher {
-    announcers: Announcers,
+    announcers: Arc<Announcers>,
     pending: Mutex<HashMap<ServerId, Pending>>,
 }
 
@@ -91,26 +104,17 @@ enum Step {
 }
 
 impl Publisher {
-    fn authorized_scope<'a>(&self, ctx: &'a Context) -> Option<(&'a ServerId, &'a MatadorId)> {
-        let ids = ctx.ids();
-        let server = ids.server_id.as_ref()?;
-        let publisher = self.announcers.0.get(server)?;
-        if publisher != ids.person_id.as_ref()? {
-            return None;
-        }
-        Some((server, ids.channel_id.as_ref()?))
-    }
-
     async fn handle(&self, ctx: &Context) -> Reply {
-        let Some((server, channel)) = self.authorized_scope(ctx) else {
-            return Reply::private_message(
-                "Only the configured publisher can post in a server channel.",
+        let Some((server, channel)) = self.announcers.authorized_scope(ctx) else {
+            return ui::note(
+                "Publisher access needed",
+                "Ask this server's publisher to post the notice.",
             );
         };
         let mut pending = self.pending.lock().await;
         let now = Instant::now();
         pending.retain(|_, draft| draft.expires > now);
-        if ctx.kind() == Some(InteractionKind::Chat) {
+        if ctx.kind() == Some(InteractionKind::Chat) || ctx.name() == Some(OPEN) {
             pending.insert(
                 server.clone(),
                 Pending::new(channel, ctx.interaction_id(), Step::Editing),
@@ -121,7 +125,7 @@ impl Publisher {
             .get_mut(server)
             .filter(|draft| draft.matches(ctx, channel))
         else {
-            return Reply::private_message(UNAVAILABLE);
+            return ui::note("Draft unavailable", UNAVAILABLE);
         };
         // Consume before sending: a second click cannot produce another public response.
         match draft.advance(ctx) {
@@ -166,16 +170,16 @@ impl Pending {
                     .with_card(card.clone()),
             ),
             (Step::Preview(_), Some(InteractionKind::Button), Some(CANCEL)) => {
-                Outcome::Remove(Reply::private_message("Draft discarded.").update())
+                Outcome::Remove(ui::note("Draft discarded", "Nothing was posted.").update())
             }
-            _ => Outcome::Keep(Reply::private_message(UNAVAILABLE)),
+            _ => Outcome::Keep(ui::note("Draft unavailable", UNAVAILABLE)),
         }
     }
 
     fn submit(&mut self, ctx: &Context) -> Outcome {
         let card = match notice(ctx) {
             Ok(card) => card,
-            Err(reason) => return Outcome::Remove(Reply::private_message(reason)),
+            Err(reason) => return Outcome::Remove(ui::note("Check your draft", reason)),
         };
         self.interaction = ctx.interaction_id().clone();
         self.expires = Instant::now() + STEP_LIFETIME;
@@ -203,11 +207,7 @@ fn notice(ctx: &Context) -> std::result::Result<Card, &'static str> {
     if title.contains('@') || text.contains('@') {
         return Err("Announcements cannot contain @ or mentions. Start again with /announce.");
     }
-    Ok(Card::new()
-        .title(title)
-        .text(text)
-        .color("#2964be")
-        .expect("static announcement color"))
+    Ok(Card::new().title(title).text(text))
 }
 
 fn editor(id: &MatadorId) -> Reply {
@@ -227,17 +227,11 @@ fn editor(id: &MatadorId) -> Reply {
 }
 
 fn preview(id: &MatadorId, card: Card) -> Reply {
-    let post = Button::main_action(component(&format!("{POST}:{id}")), "Post to this channel")
-        .expect("static post label");
-    let cancel = Button::action(component(&format!("{CANCEL}:{id}")), "Discard")
-        .expect("static discard label");
-    Reply::private_message("Preview only. Confirm within five minutes to post here.")
+    let post = ui::primary(&format!("{POST}:{id}"), "Post here");
+    let cancel = ui::button(&format!("{CANCEL}:{id}"), "Discard");
+    Reply::private_message("Private preview. Post here within 5 minutes or discard the draft.")
         .without_previews()
         .with_card(card)
         .with_button(post)
         .with_button(cancel)
-}
-
-fn component(name: &str) -> ComponentId {
-    ComponentId::parse(name).expect("static name with optional decimal interaction ID")
 }

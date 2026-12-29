@@ -60,10 +60,42 @@ fn click(preview: &Value, index: usize) -> Value {
 
 fn assert_denied(reply: &Value) {
     assert_eq!(reply["private"], true);
-    for field in ["cards", "form", "buttons", "update"] {
+    assert_eq!(reply["cards"].as_array().unwrap().len(), 1);
+    assert!(reply["cards"][0].get("color").is_none());
+    for field in ["form", "buttons", "update"] {
         assert!(reply.get(field).is_none());
     }
     assert!(!reply.to_string().contains("Library hours"));
+}
+
+#[tokio::test]
+async fn help_only_offers_a_draft_to_the_current_publisher_and_rechecks_on_click() {
+    let router = router();
+    let help = route(&router, event("1", "command", "help")).await;
+    let open = help["buttons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["label"] == "Draft notice")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    assert!(route(&router, event("2", "button", open)).await["form"].is_object());
+    for (field, value) in [
+        ("person_id", json!("21")),
+        ("channel_id", Value::Null),
+        ("server_id", json!("90")),
+        ("user", json!("44")),
+    ] {
+        let mut other = event("3", "command", "help");
+        other[field] = value;
+        let member = route(&router, other.clone()).await;
+        assert!(!member.to_string().contains("/announce"));
+        assert!(!member.to_string().contains(open));
+        other["kind"] = json!("button");
+        other["name"] = json!(open);
+        assert_denied(&route(&router, other).await);
+    }
 }
 
 #[test]

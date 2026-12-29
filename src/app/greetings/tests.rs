@@ -35,8 +35,8 @@ async fn panel() -> (Router, Store) {
 }
 
 fn interaction(id: u32, name: &str) -> Value {
-    let kind = if name == "config" {
-        "chat"
+    let kind = if matches!(name, "config" | "help") {
+        "command"
     } else if name.starts_with("cfg:submit:") {
         "form"
     } else {
@@ -74,6 +74,49 @@ async fn preview(router: &Router, start: u32, label: &str) -> Value {
 }
 
 #[tokio::test]
+async fn settings_shortcut_opens_the_real_panel_and_rechecks_current_authority() {
+    let config = config(None);
+    let mut router = crate::app::commands::configured(&config, Default::default()).unwrap();
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    Panel::register(&mut router, store, Arc::new(config.servers.unwrap())).unwrap();
+    let home = route(&router, interaction(1, "help")).await;
+    let open = click(2, &home, "Server settings");
+    for (key, value) in [
+        ("person_id", json!("40")),
+        ("server_id", json!("90")),
+        ("user_id", json!("31")),
+        ("channel_id", Value::Null),
+    ] {
+        let mut other = interaction(3, "help");
+        other[key] = value.clone();
+        let restricted = route(&router, other).await;
+        assert!(!restricted.to_string().contains("/config"));
+        assert!(!restricted.to_string().contains(OPEN));
+        let mut stale = open.clone();
+        stale[key] = value;
+        let denied = route(&router, stale).await;
+        assert!(denied.get("buttons").is_none() && denied.get("update").is_none());
+    }
+    let panel = route(&router, open).await;
+    assert_eq!(panel["update"], true);
+    let preview = route(&router, click(4, &panel, "Welcome")).await;
+    assert_eq!(preview["cards"][0]["picture"], "welcome-art");
+    assert!(preview["cards"][0].get("color").is_none());
+}
+
+#[test]
+fn missing_art_skips_the_duplicate_card_style() {
+    let mut settings = config(None).servers.unwrap();
+    settings.welcome = None;
+    let mut draft = Kind::Welcome.preset(&MatadorId::parse("30").unwrap());
+    assert_eq!(draft.style_label(&settings), "Card");
+    draft.cycle_style(&settings);
+    assert_eq!(draft.theme, Theme::Plain);
+    draft.cycle_style(&settings);
+    assert_eq!(draft.style_label(&settings), "Card");
+}
+
+#[tokio::test]
 async fn config_rechecks_identity_scope_expiry_and_one_time_buttons() {
     let (router, store) = panel().await;
     let preview = preview(&router, 1, "Welcome").await;
@@ -90,14 +133,20 @@ async fn config_rechecks_identity_scope_expiry_and_one_time_buttons() {
         let mut bad = confirm.clone();
         bad[field] = value;
         let denied = route(&router, bad).await;
-        assert!(denied.get("update").is_none() && denied.get("cards").is_none());
+        assert!(denied.get("update").is_none() && denied.get("buttons").is_none());
+        assert!(denied["cards"][0].get("picture").is_none());
     }
     let server = ServerId::parse("10").unwrap();
     assert!(store.read(&server, Kind::Welcome).await.unwrap().is_none());
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(301)).await;
     let expired = route(&router, confirm).await;
-    assert!(expired["content"].as_str().unwrap().contains("out of date"));
+    assert!(
+        expired["cards"][0]["title"]
+            .as_str()
+            .unwrap()
+            .contains("out of date")
+    );
     tokio::time::resume();
     assert!(store.read(&server, Kind::Welcome).await.unwrap().is_none());
 }
@@ -158,7 +207,13 @@ async fn dismissing_an_editor_preserves_the_preview_but_invalidates_late_submiss
         interaction(5, form["form"]["id"].as_str().unwrap()),
     )
     .await;
-    assert!(old.get("cards").is_none());
+    assert!(old.get("buttons").is_none());
+    assert!(
+        old["cards"][0]["title"]
+            .as_str()
+            .unwrap()
+            .contains("out of date")
+    );
     assert_eq!(
         route(&router, click(6, &next, "Enable here")).await["update"],
         true

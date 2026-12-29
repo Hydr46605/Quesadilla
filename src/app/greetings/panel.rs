@@ -10,12 +10,23 @@ use torero::events::InteractionKind;
 use torero::ids::{MatadorId, ServerId};
 use torero::{Context, Reply, Result, Router};
 
-use super::{Greeting, Kind, Store, definition};
+use super::{Greeting, Kind, OPEN, Store, definition};
+use crate::app::ui;
 use crate::config::ServerSettings;
 
-const EXPIRED: &str = "This panel is out of date. Open /config again.";
-const UNAVAILABLE: &str =
-    "Couldn't verify the settings. Reopen /config before making another change.";
+fn expired() -> Reply {
+    ui::note(
+        "This panel is out of date",
+        "Open /config again to see the latest settings.",
+    )
+}
+
+fn unavailable() -> Reply {
+    ui::note(
+        "I couldn't check your settings",
+        "Reopen /config before making another change.",
+    )
+}
 const LIFETIME: Duration = Duration::from_secs(300);
 type Owner = (ServerId, MatadorId);
 
@@ -56,10 +67,11 @@ impl Panel {
             async move {
                 timeout(Duration::from_secs(2), panel.handle(&ctx))
                     .await
-                    .unwrap_or_else(|_| Ok(Reply::private_message(UNAVAILABLE)))
+                    .unwrap_or_else(|_| Ok(unavailable()))
             }
         };
         router.command(definition(), handler.clone())?;
+        router.button(OPEN, handler.clone())?;
         router.button("cfg", handler.clone())?;
         router.form("cfg", handler)?;
         Ok(())
@@ -70,24 +82,31 @@ impl Panel {
         let (Some(server), Some(person), Some(channel)) =
             (&ids.server_id, &ids.person_id, &ids.channel_id)
         else {
-            return Ok(Reply::private_message("Open /config in a server channel."));
+            return Ok(ui::note(
+                "Server channel needed",
+                "Open /config where you want to send greetings.",
+            ));
         };
         if !self.settings.admins.permits(server, person) {
-            return Ok(Reply::private_message(
-                "Only the configured server admins can change greetings.",
+            return Ok(ui::note(
+                "Admin access needed",
+                "Ask a server admin to set up greetings here.",
             ));
         }
         let owner = (server.clone(), person.clone());
         if ctx.kind() == Some(InteractionKind::Chat) {
             return self.home(ctx, owner, channel, false).await;
         }
+        if ctx.name() == Some(OPEN) {
+            return self.home(ctx, owner, channel, true).await;
+        }
         let Some((action, nonce)) = ctx.component_argument().and_then(|id| id.split_once(':'))
         else {
-            return Ok(Reply::private_message(EXPIRED));
+            return Ok(expired());
         };
         let button = ctx.kind() == Some(InteractionKind::Button);
         let Some(screen) = self.take(&owner, channel, nonce, button).await else {
-            return Ok(Reply::private_message(EXPIRED));
+            return Ok(expired());
         };
         let id = ctx.interaction_id();
         let (next, reply) = match (screen, action, button) {
@@ -98,7 +117,7 @@ impl Panel {
                     Kind::Goodbye
                 };
                 let Ok(current) = self.store.read(server, kind).await else {
-                    return Ok(Reply::private_message(UNAVAILABLE));
+                    return Ok(unavailable());
                 };
                 let greeting = current.unwrap_or_else(|| kind.preset(channel));
                 self.preview(ctx, greeting, None)?
@@ -116,7 +135,7 @@ impl Panel {
                 self.preview(ctx, greeting, error)?
             }
             (Screen::Preview(mut greeting), "style", true) => {
-                greeting.theme = greeting.theme.next();
+                greeting.cycle_style(&self.settings);
                 self.preview(ctx, greeting, None)?
             }
             (Screen::Preview(greeting), "pause", true) if greeting.enabled => {
@@ -135,15 +154,15 @@ impl Panel {
             (Screen::Pause(greeting), "confirm", true) => {
                 // Discard unsaved edits. Pausing changes only the previously saved state.
                 let Ok(Some(mut saved)) = self.store.read(server, greeting.kind).await else {
-                    return Ok(Reply::private_message(UNAVAILABLE));
+                    return Ok(unavailable());
                 };
                 if saved.revision != greeting.revision {
-                    return Ok(Reply::private_message(EXPIRED));
+                    return Ok(expired());
                 }
                 saved.enabled = false;
                 return self.commit(server, &saved).await;
             }
-            _ => return Ok(Reply::private_message(EXPIRED)),
+            _ => return Ok(expired()),
         };
         self.remember(owner, channel, id, next).await;
         Ok(reply)
@@ -160,7 +179,7 @@ impl Panel {
             self.store.read(&owner.0, Kind::Welcome),
             self.store.read(&owner.0, Kind::Goodbye)
         ) else {
-            return Ok(Reply::private_message(UNAVAILABLE));
+            return Ok(unavailable());
         };
         let id = ctx.interaction_id();
         let reply = view::home(id, channel, welcome.as_ref(), goodbye.as_ref())?;
@@ -186,8 +205,8 @@ impl Panel {
     async fn commit(&self, server: &ServerId, greeting: &Greeting) -> Result<Reply> {
         match self.store.save(server, greeting).await {
             Ok(true) => Ok(view::saved(greeting)),
-            Ok(false) => Ok(Reply::private_message(EXPIRED)),
-            Err(_) => Ok(Reply::private_message(UNAVAILABLE)),
+            Ok(false) => Ok(expired()),
+            Err(_) => Ok(unavailable()),
         }
     }
 

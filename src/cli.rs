@@ -120,8 +120,8 @@ pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
         Some(entries) => println!("Server cache: up to {entries} entries per shard"),
         None => println!("Server cache: disabled"),
     }
-    println!(
-        "/showcase permission mask: {}",
-        config.showcase_needs.bits()
-    );
+    match config.showcase_needs.bits() {
+        0 => println!("/showcase disabled"),
+        bits => println!("/showcase permission mask: {bits}"),
+    }
 }

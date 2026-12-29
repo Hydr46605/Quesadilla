@@ -1,69 +1,41 @@
 pub mod about;
 mod announce;
+mod help;
 pub mod ping;
 pub mod showcase;
 
 pub use announce::Announcers;
 
-use tokio::time::Instant;
-use torero::commands::PermissionMask;
-use torero::{Command, Reply, Result, Router};
+use std::sync::Arc;
 
-use crate::app::greetings;
-use crate::config::ServerSettings;
+use torero::commands::PermissionMask;
+use torero::{Result, Router};
+
+use crate::config::AppConfig;
 
 pub fn router(showcase_needs: PermissionMask, announcers: Announcers) -> Result<Router> {
-    for_server(showcase_needs, announcers, None)
+    build(showcase_needs, announcers, None)
 }
 
-pub fn for_server(
+pub fn configured(config: &AppConfig, announcers: Announcers) -> Result<Router> {
+    build(config.showcase_needs, announcers, Some(config))
+}
+
+fn build(
     showcase_needs: PermissionMask,
     announcers: Announcers,
-    settings: Option<&ServerSettings>,
+    config: Option<&AppConfig>,
 ) -> Result<Router> {
     let mut router = Router::new();
-    let started = Instant::now();
-    router.command(
-        ping::definition(),
-        move |_| async move { ping::status(started) },
-    )?;
-    router.button(ping::REFRESH, move |_| async move {
-        Ok(ping::status(started)?.update())
-    })?;
-    router.command(about::definition(), |_| async { Ok(about::response()) })?;
-    router.button(about::STYLE_BUTTON, |ctx| async move {
-        Ok(about::change_style(&ctx))
-    })?;
-    register_showcase(&mut router, showcase_needs)?;
-    announce::register(&mut router, announcers)?;
-    register_help(&mut router, settings)?;
+    let announcers = Arc::new(announcers);
+    ping::register(&mut router, config.and_then(|c| c.ping_picture.clone()))?;
+    about::register(&mut router)?;
+    if showcase_needs.bits() != 0 {
+        register_showcase(&mut router, showcase_needs)?;
+    }
+    announce::register(&mut router, announcers.clone())?;
+    help::register(&mut router, config, announcers)?;
     Ok(router)
-}
-
-fn register_help(router: &mut Router, settings: Option<&ServerSettings>) -> Result<()> {
-    let help = Command::chat("help", "See available commands");
-    let admins = settings.map(|s| s.admins.clone());
-    let config = greetings::definition();
-    let lines = router
-        .commands()
-        .iter()
-        .chain([&help])
-        .filter(|command| !command.is_restricted())
-        .map(|command| format!("/{}: {}", command.name(), command.description()))
-        .collect::<Vec<_>>()
-        .join("\n");
-    router.command(help, move |ctx| {
-        let mut text = lines.clone();
-        let ids = ctx.ids();
-        if let (Some(admins), Some(server), Some(person)) =
-            (&admins, &ids.server_id, &ids.person_id)
-            && admins.permits(server, person)
-        {
-            text.push_str(&format!("\n/{}: {}", config.name(), config.description()));
-        }
-        std::future::ready(Ok(Reply::private_message(text)))
-    })?;
-    Ok(())
 }
 
 fn register_showcase(router: &mut Router, needs: PermissionMask) -> Result<()> {

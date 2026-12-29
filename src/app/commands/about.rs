@@ -1,44 +1,34 @@
-use torero::Context;
-use torero::commands::Command;
-use torero::components::{Button, ButtonColor, Card, ComponentId};
-use torero::interactions::Reply;
+use torero::components::Card;
+use torero::{Command, Reply, Result, Router};
+
+use super::help;
+use crate::app::ui;
 
 pub const NAME: &str = "about";
-pub(super) const STYLE_BUTTON: &str = "about-style";
+pub(super) const OPEN: &str = "open-about";
 
 pub fn definition() -> Command {
-    Command::chat(NAME, "View the bot version and shortcuts")
+    Command::chat(NAME, "Learn about Quesadilla and check the version")
+}
+
+pub(super) fn register(router: &mut Router) -> Result<()> {
+    router.command(definition(), |_| async { Ok(response()) })?;
+    router.button(OPEN, |_| async { Ok(response().update()) })?;
+    Ok(())
 }
 
 pub fn response() -> Reply {
-    about_card("#bfc1ca")
-}
-
-pub(super) fn change_style(context: &Context) -> Reply {
-    let color = match context.component_argument() {
-        Some("chili") => "#c93625",
-        Some("lime") => "#27834a",
-        Some("blue") => "#2964be",
-        _ => return Reply::private_message("That card color is unavailable."),
-    };
-    about_card(color).update()
-}
-
-fn about_card(color: &str) -> Reply {
     let card = Card::new()
         .title("Quesadilla for Matador")
-        .text("Try /ping to check the connection or /help to see commands.")
-        .footer("Color changes apply only to this card.")
-        .color(color)
-        .expect("built-in theme colors use six hex digits");
-    Reply::private_message(concat!("Quesadilla ", env!("CARGO_PKG_VERSION")))
-        .with_card(card)
-        .with_button(style_button("chili", "Chili", ButtonColor::Red))
-        .with_button(style_button("lime", "Lime", ButtonColor::Green))
-        .with_button(style_button("blue", "Blue corn", ButtonColor::Blue))
-}
-
-fn style_button(key: &str, label: &str, color: ButtonColor) -> Button {
-    let id = ComponentId::parse(&format!("{STYLE_BUTTON}:{key}")).expect("static style key");
-    Button::colored_action(id, label, color).expect("static theme label")
+        .text("I help server teams welcome new members, say goodbye and share news.")
+        .field(
+            "Who can see this?",
+            "Just you. Help and settings are private, too.",
+        )
+        .footer(concat!(
+            "Version ",
+            env!("CARGO_PKG_VERSION"),
+            "  /  Built with Torero"
+        ));
+    ui::private(card).with_button(ui::button(help::OPEN, "Help"))
 }

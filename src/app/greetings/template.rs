@@ -3,6 +3,7 @@ use torero::ids::{MatadorId, ServerId};
 use torero::messages::MessagePayload;
 use torero::{Reply, Result};
 
+use crate::app::ui;
 use crate::config::ServerSettings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +87,28 @@ pub(super) struct Greeting {
 }
 
 impl Greeting {
+    fn picture<'a>(&self, settings: &'a ServerSettings) -> Option<&'a str> {
+        match self.kind {
+            Kind::Welcome => settings.welcome.as_deref(),
+            Kind::Goodbye => settings.goodbye.as_deref(),
+        }
+    }
+
+    pub fn style_label(&self, settings: &ServerSettings) -> &'static str {
+        match self.theme {
+            Theme::Signature if self.picture(settings).is_some() => "Illustrated card",
+            Theme::Signature | Theme::Mono => "Card",
+            Theme::Plain => "Plain text",
+        }
+    }
+
+    pub fn cycle_style(&mut self, settings: &ServerSettings) {
+        self.theme = match (self.theme, self.picture(settings)) {
+            (Theme::Signature, None) => Theme::Plain,
+            _ => self.theme.next(),
+        }
+    }
+
     pub fn set_text(&mut self, title: &str, body: &str) -> std::result::Result<(), &'static str> {
         let title = title.trim();
         let body = body.trim().replace("\r\n", "\n");
@@ -128,20 +151,11 @@ impl Greeting {
         if self.theme == Theme::Plain {
             return Ok(Rendered::Text(format!("{title}\n{body}")));
         }
-        let (accent, picture) = match self.kind {
-            Kind::Welcome => ("#69e4b4", &settings.welcome),
-            Kind::Goodbye => ("#ffb573", &settings.goodbye),
-        };
-        let mut card = Card::new().title(title).text(body);
-        if self.theme == Theme::Signature {
-            card = card.color(accent)?;
-            if let Some(key) = picture {
-                card = card.picture(key)?;
-            }
-        } else {
-            card = card.color("#bfc1ca")?;
-        }
-        Ok(Rendered::Card(card))
+        let picture = self
+            .picture(settings)
+            .filter(|_| self.theme == Theme::Signature);
+        let card = Card::new().title(title).text(body);
+        Ok(Rendered::Card(ui::illustrated(card, picture)?))
     }
 }
 

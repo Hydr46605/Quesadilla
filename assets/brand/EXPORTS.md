@@ -7,7 +7,18 @@ Keep the original SVGs and GIFs intact. Regenerate the PNGs from the vectors:
 
 Use the transparent animation and white mark only over dark backgrounds.
 
-Greeting artwork: `welcome.png` and `goodbye.png` are 1200 x 312 opaque
-PNG strips based on `mark-white.svg`. The cursor and horizon use mint
-(`#69e4b4`) for arrivals and amber (`#ffb573`) for departures. Keep the
-text in the Matador card, not in the picture. See [greetings](../../docs/greetings.md).
+Run `python assets/brand/scenes.py` with Pillow and CairoSVG to reproduce
+the four 1200 x 312 grayscale PNGs. The script extracts the cursor from
+`mark-white.svg` and renders a 400 x 104 pixel scene at triple scale.
+These tools are for exporting art only. Neither Python nor a renderer is
+needed by the bot.
+
+| Scene | Matador picture key setting |
+| --- | --- |
+| [Route map](help.png) | `MATADOR_HELP_PICTURE` |
+| [Signal](ping.png) | `MATADOR_PING_PICTURE` |
+| [Doorway](welcome.png) | `MATADOR_WELCOME_PICTURE` |
+| [Moonrise](goodbye.png) | `MATADOR_GOODBYE_PICTURE` |
+
+Keep all text in the native card. Supply existing keys, not paths or URLs.
+See [greetings](../../docs/greetings.md) for the fallback behavior.

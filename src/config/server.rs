@@ -113,7 +113,7 @@ pub(super) fn administrators(value: &str) -> Result<HashSet<(ServerId, MatadorId
     Ok(entries)
 }
 
-fn picture(name: &'static str, input: Option<&str>) -> Result<Option<String>> {
+pub(super) fn picture(name: &'static str, input: Option<&str>) -> Result<Option<String>> {
     let Some(value) = input else { return Ok(None) };
     if !(1..=256).contains(&value.len())
         || !value

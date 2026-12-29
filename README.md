@@ -40,7 +40,7 @@ cargo run --locked -- --commands
 | Linux or macOS archive | `./quesadilla --check` | `./quesadilla --register` | `./quesadilla --listen` |
 | Source | `cargo run --locked -- --check` | `cargo run --locked -- --register` | `cargo run --locked -- --listen` |
 
-Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop with Ctrl+C. On Unix, SIGTERM also starts a graceful shutdown.
+Wait for `gateway is ready`, then send `/help` in Matador. Choose **Status** for a private check or use `/ping` for a public one. Stop with Ctrl+C. On Unix, SIGTERM also starts a graceful shutdown.
 
 ### Choose a startup mode
 
@@ -60,19 +60,22 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 
 | Command | What happens |
 | --- | --- |
-| `/ping` | Sends `Pong.` and the current process uptime. Refresh updates that message in place. |
-| `/help` | Shows command descriptions privately. Only configured admins see the `/config` entry here. |
-| `/about` | Opens a private version card. Choose Chili, Lime or Blue corn to recolor it in place. |
-| `/showcase` | Suggests topics and sends a public card. Open the form, pick a menu entry or update the card. Form and menu replies are private. The bot does not store submissions. |
+| `/help` | Opens a private guide. Server settings appears for assigned admins and Draft notice for the current publisher in a server channel. |
+| `/ping` | Shows uptime in a public card. Refresh updates that message in place. |
+| `/about` | Opens a private version card with a shortcut to Help. |
 | `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
 | `/config` | Opens the private server greetings panel. Disabled by default. |
+
+The 2.2.0 private build omits the `/showcase` developer demo by default. An existing registration does not change automatically. Check `--commands` before updating it, or the client may still offer a retired command. Never register just to restart the bot.
+
+The [four illustrations](assets/brand/EXPORTS.md) are optional. Cards work without them. This build neither uploads local files nor adds an accent color.
 
 ## Server greetings
 
 Requires 2.1.0 or later. Set `MATADOR_CONFIG_ADMINS=123:456` with your server and person IDs. Use `--commands` and `--check` to inspect the setup offline. Register once when adding or removing `/config`, then start a listener with the same settings. No greeting is active yet.
 
 1. In the destination channel, open `/config` and choose **Welcome** or **Goodbye**. The panel shows both destinations and whether each message is active.
-2. Choose **Edit text** to replace the title and message. **Next style** cycles through a colored card with optional artwork, a neutral card and plain text.
+2. Choose **Edit text** to replace the title and message. **Next style** cycles through the available formats: illustrated card (when configured), card and plain text.
 3. Review the private preview. **Enable here** saves it for future membership changes without posting a test message. **Back** discards the draft.
 4. To move an active message, open `/config` in another channel and choose **Move here**. To stop it without losing the saved text, choose **Pause** and confirm.
 
@@ -98,7 +101,7 @@ sequenceDiagram
     M-->>T: READY over WebSocket
     M-->>T: INTERACTION /ping
     T->>Q: Run the chat handler
-    Q-->>T: Public reply "Pong."
+    Q-->>T: Public uptime card with Refresh
     T->>M: POST one interaction answer
 ```
 
@@ -123,7 +126,7 @@ fn main() -> Result<()> {
 }
 ```
 
-In [the existing router](src/app/commands/mod.rs), insert only the `router.chat(...)` call before `register_help(&mut router, settings)?;` so `/help` includes the new command. Run `cargo run --locked -- --commands` to inspect the JSON, then `cargo run --locked -- --register` to deploy it. Restart listeners with the new build.
+Register a command in [the router](src/app/commands/mod.rs). Add its description and audience to [Help](src/app/commands/help.rs) separately. Inspect `cargo run --locked -- --commands` before any explicit registration.
 
 For options, see [showcase](src/app/commands/showcase.rs) and [its routing tests](tests/interaction_router.rs). Read values through [Torero's `Context`](https://docs.rs/torero/1.9.1/torero/runtime/struct.Context.html). Buttons, menus and forms match an exact ID before the prefix preceding `:`. This is a routing convention, not a permission check.
 
@@ -136,7 +139,8 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `MATADOR_TOKEN` | Required to start or check. Use a bot token, never a user session. |
 | `MATADOR_URL` | Defaults to `https://matador.chat`. Use a trusted HTTPS origin without a path, query, fragment or credentials. HTTP is for loopback tests only. |
 | `MATADOR_COMMAND_SERVER_ID` | Decimal server ID for development. Omit for global registration. Replaces `MATADOR_TEST_SERVER_ID`. |
-| `MATADOR_SHOWCASE_NEEDS` | Decimal Matador permission mask for `/showcase`. Zero adds no requirement. Use Matador values, not bit assignments from another platform. |
+| `MATADOR_SHOWCASE_NEEDS` | Nonzero decimal Matador permission mask to enable the `/showcase` demo. Zero or omitted disables it. Never infer permissions from another platform. |
+| `MATADOR_HELP_PICTURE`, `MATADOR_PING_PICTURE` | Existing Matador media keys for the guide and uptime card, independent of server settings. |
 | `MATADOR_ANNOUNCERS` | Up to 128 comma-separated `server_id:person_id` pairs. No spaces or duplicate servers. Omit to disable `/announce`. |
 | `MATADOR_CONFIG_ADMINS` | Up to 256 distinct `server_id:person_id` pairs without spaces. Multiple administrators per server are supported. |
 | `QUESADILLA_DATABASE_URL` | Defaults to `sqlite://quesadilla.sqlite3?mode=rwc` when administrators are configured. Use a dedicated PostgreSQL database across machines. |

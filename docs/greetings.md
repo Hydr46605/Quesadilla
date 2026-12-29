@@ -30,7 +30,7 @@ previews. The served text can still include links, so choose admins carefully.
 
 | Style | Public message |
 | --- | --- |
-| Signature | A mint Welcome or amber Goodbye card, optionally with the corresponding picture. |
+| Signature | An illustrated card when the corresponding picture key is available, otherwise a neutral card. |
 | Mono | A neutral card with no picture. |
 | Plain | Title and body on separate lines. |
 
@@ -40,7 +40,8 @@ artwork files are local exports. A file path does not work in Matador's
 `MATADOR_WELCOME_PICTURE` and `MATADOR_GOODBYE_PICTURE` (letters, digits,
 hyphens, underscores and dots, up to 256 characters). The keys apply to
 Signature cards throughout this installation. The bot never uploads art or
-changes the account avatar. Leave the settings unset to use text and color.
+changes the account avatar. Without a picture, the style switch skips the
+duplicate card. Existing saved styles keep their original database keys.
 
 ## Storage and recovery
 
