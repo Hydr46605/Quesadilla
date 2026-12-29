@@ -9,6 +9,7 @@ use super::{HELP_PICTURE, PING_PICTURE, server};
 use crate::error::{QuesadillaError::Artwork, Result};
 
 const DIRECTORY: &str = ".quesadilla-art";
+const ICON_STRIP: &str = "MATADOR_ICONS_PICTURE_V2";
 const ARTWORK: [(&str, &[u8]); 5] = [
     (HELP_PICTURE, include_bytes!("../../assets/brand/help.gif")),
     (PING_PICTURE, include_bytes!("../../assets/brand/ping.gif")),
@@ -20,10 +21,7 @@ const ARTWORK: [(&str, &[u8]); 5] = [
         server::GOODBYE,
         include_bytes!("../../assets/brand/goodbye.gif"),
     ),
-    (
-        server::ICONS,
-        include_bytes!("../../assets/brand/icons.png"),
-    ),
+    (ICON_STRIP, include_bytes!("../../assets/brand/icons.png")),
 ];
 
 pub(crate) fn media_key(value: &str) -> Option<String> {
@@ -40,6 +38,11 @@ pub(crate) fn media_key(value: &str) -> Option<String> {
 }
 
 pub(super) fn installed(name: &str) -> Result<Option<String>> {
+    let name = if name == server::ICONS {
+        ICON_STRIP
+    } else {
+        name
+    };
     let mut key = String::new();
     match File::open(Path::new(DIRECTORY).join(name)) {
         Ok(file) => file

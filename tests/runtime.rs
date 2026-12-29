@@ -23,6 +23,20 @@ use contract_fixtures::contract_client;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+async fn remove_fixture(file: &str) {
+    // On Windows SQLx's SQLite worker may still be releasing its handle after pool drop.
+    for _ in 0..50 {
+        match std::fs::remove_file(file) {
+            Ok(()) => return,
+            Err(e) if cfg!(windows) && e.raw_os_error() == Some(32) => {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Err(e) => panic!("fixture cleanup failed: {e}"),
+        }
+    }
+    panic!("SQLite fixture is still open");
+}
+
 #[tokio::test]
 async fn announcement_survives_reconnect_without_reregistering_or_crossing_servers() {
     let server = MockServer::start().await;
@@ -217,7 +231,7 @@ async fn run_local(
 async fn run_with_settings(
     server: &MockServer,
     gateway: &TcpListener,
-    router: Router,
+    router: impl Into<Option<Router>>,
     shutdown: impl Future<Output = Result<()>>,
     settings: Option<(&str, &str)>,
 ) -> Result<()> {
@@ -230,6 +244,10 @@ async fn run_with_settings(
         ..Default::default()
     })
     .unwrap();
+    let router = match router.into() {
+        Some(router) => router,
+        None => commands::configured(&config, Default::default())?,
+    };
     let bot = run_until(config, router, Startup::ListenOnly, shutdown);
     tokio::pin!(bot);
     let mut connections = JoinSet::new();
@@ -351,7 +369,7 @@ async fn greeting_survives_restart_without_replaying_ready_or_duplicate_joins() 
     .unwrap()
     .unwrap();
     assert_eq!(server.received_requests().await.unwrap().len(), 5);
-    std::fs::remove_file(file).unwrap();
+    remove_fixture(&file).await;
 }
 
 #[tokio::test]
@@ -432,7 +450,79 @@ async fn owner_channel_picker_rechecks_permission_offered_choices_and_channel_re
     .unwrap()
     .unwrap();
     assert_eq!(server.received_requests().await.unwrap().len(), 12);
-    std::fs::remove_file(file).unwrap();
+    remove_fixture(&file).await;
+}
+
+#[tokio::test]
+async fn replies_follow_server_emoji_changes_and_never_use_raw_codes_in_controls() {
+    let server = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "ui-{}-{}.sqlite3",
+        std::process::id(),
+        listener.local_addr().unwrap().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let url = format!("sqlite://{file}?mode=rwc");
+    let run = async {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = accept_async(stream).await.unwrap();
+        let ready = json!({"t":"READY","d":{"servers":[
+            {"id":"10","emoji":[{"name":"q_happy"},{"name":"q_ping"},{"name":"Q_INFO"}]},
+            {"id":"11","emoji":[{"name":"q_wink"}]}
+        ]}});
+        socket.send(Message::text(ready.to_string())).await.unwrap();
+        for (id, server_id) in [("1", "10"), ("2", "11"), ("3", "10")] {
+            if id == "3" {
+                socket
+                    .send(Message::text(
+                        r#"{"t":"SERVER_UPDATE","d":{"id":"10","emoji":[]}}"#,
+                    ))
+                    .await
+                    .unwrap();
+            }
+            let mut event = announcement(id, "command", "help");
+            event["server_id"] = json!(server_id);
+            exchange(&server, &mut socket, (event, json!({"private":true}))).await;
+        }
+        Ok(())
+    };
+    timeout(
+        TIMEOUT,
+        run_with_settings(&server, &listener, None, run, Some(("10:20", &url))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let requests = server.received_requests().await.unwrap();
+    let replies: Vec<Value> = requests.iter().map(|r| r.body_json().unwrap()).collect();
+    let help = &replies[0];
+    assert_eq!(help["cards"].as_array().unwrap().len(), 2);
+    assert!(
+        help["cards"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with(":q_happy: ")
+    );
+    assert!(
+        help["cards"][0]["fields"][0]["value"]
+            .as_str()
+            .unwrap()
+            .starts_with(":q_ping: ")
+    );
+    assert!(!help.to_string().contains(":q_info:"));
+    assert!(!help["buttons"].to_string().contains(":q_"));
+    for card in help["cards"].as_array().unwrap() {
+        for field in ["title", "footer"] {
+            assert!(!card[field].to_string().contains(":q_"));
+        }
+        for field in card["fields"].as_array().unwrap() {
+            assert!(!field["name"].to_string().contains(":q_"));
+        }
+    }
+    assert_eq!(replies[1]["cards"].as_array().unwrap().len(), 1);
+    assert!(replies[1..].iter().all(|r| !r.to_string().contains(":q_")));
+    remove_fixture(&file).await;
 }
 
 #[tokio::test]
@@ -523,7 +613,7 @@ async fn setup_installs_only_missing_icons_after_consent_and_never_replays_uncer
         .unwrap()
         .unwrap();
     }
-    std::fs::remove_file(file).unwrap();
+    remove_fixture(&file).await;
 }
 
 fn local_gateway(listener: &TcpListener) -> Gateway {

@@ -3,9 +3,12 @@
 ## Guided setup
 
 Open `/setup` or **Start setup** in `/help` as an assigned administrator.
-Choose **Welcome**, **Goodbye** or **Both**. The private previews use
-the same channel picker, forms and styles as `/config`. **Review** lists
-the destinations. **Save greetings** turns on only the selected greetings
+Choose **Welcome**, **Goodbye** or **Both**. Select **Channel** to choose
+the destination and **Customize** for text, image and style. **Done editing**
+returns to the preview. After the last greeting, **Include icons** and
+**Maybe later** both lead to a private review. If the whole pack is visible,
+you go straight to review. The first card lists your choices, followed by
+the greetings in the same order. Saving turns on only the selected greetings
 in one transaction, even if one was previously paused. If another admin
 changes either selected greeting before you save, neither edit is applied.
 **Cancel** exits before saving. Starting a new panel replaces your previous
@@ -13,16 +16,23 @@ draft on this server. Each step expires after five minutes.
 
 ## Server icons
 
-Choose **Icons only** or finish saving your greetings. **Maybe later** skips
-the pack without undoing saved changes. **Install icons** lets Quesadilla
-upload and create up to four server emoji: `q_happy`, `q_wink`, `q_home`,
-`q_check`. **Check progress** reads the result of an existing job.
+Choose **Save & add icons** to install after a successful save. If the
+upload fails, greetings remain saved. **Maybe later** leads to **Save
+greetings**, which never uploads anything. To add icons without editing
+greetings, choose **Icons only** in `/setup` or **Server icons** in
+`/config`, then **Install icons**. **Check progress** reads the existing job.
+
+The pack includes `q_happy`, `q_wink`, `q_home`, `q_check`, `q_settings`,
+`q_ping`, `q_info`, `q_channel`, `q_notice` and `q_edit`. The bot uses
+exact matching names from the current server snapshot, including manually
+installed emoji. A server controls what those names look like. Unknown or
+missing names leave labels intact, without placeholder codes.
 Nothing runs on join or reconnect. Allow only administrators you trust to
 add emoji. Matador ultimately decides whether the bot can create them.
 
 This is experimental. The [community report](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/analysis/api_reference.txt#L1037-L1045)
 describes an empty creation response. We do not infer emoji IDs, ownership,
-available slots or inline syntax for cards. A missing emoji list blocks new
+or available slots. A missing emoji list blocks new
 uploads. Names in the latest server snapshot are skipped, including case
 variants. That snapshot can lag behind a concurrent change.
 

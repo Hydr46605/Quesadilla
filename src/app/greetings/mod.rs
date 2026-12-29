@@ -39,7 +39,7 @@ fn setup() -> Command {
 }
 
 pub(super) fn definition() -> Command {
-    Command::chat("config", "Set welcome and goodbye messages for this server")
+    Command::chat("config", "Manage greetings and server icons")
 }
 
 pub(super) async fn install(

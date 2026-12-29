@@ -102,9 +102,10 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         let ext = if scene == "icons" { "png" } else { "gif" };
         let image = std::fs::read(format!("assets/brand/{scene}.{ext}")).unwrap();
         let name = format!("u-{scene}");
+        let suffix = if scene == "icons" { "_V2" } else { "" };
         let key_file = dir
             .join(".quesadilla-art")
-            .join(format!("MATADOR_{key}_PICTURE"));
+            .join(format!("MATADOR_{key}_PICTURE{suffix}"));
         if scene == "ping" {
             let unavailable = Mock::given(method("POST"))
                 .and(path("/api/v1/media"))

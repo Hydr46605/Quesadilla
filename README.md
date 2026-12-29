@@ -65,7 +65,7 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | `/ping` | Shows uptime in a public card. Refresh updates that message in place. |
 | `/about` | Opens a private version card with a shortcut to Help. |
 | `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
-| `/config` | Opens the private server greetings panel. Disabled by default. |
+| `/config` | Opens private greeting settings and the server icon pack. Disabled by default. |
 
 The private build omits the `/showcase` developer demo by default. An existing registration does not change automatically. Check `--commands` before updating it, or the client may still offer a retired command. Never register just to restart the bot.
 
@@ -81,7 +81,7 @@ To use your own picture, run `quesadilla --upload-image "workshop.png"` and past
 
 Set `MATADOR_CONFIG_ADMINS=123:456` with your server and person IDs. Use `--commands` and `--check` to inspect the setup offline. Register once when adding or removing `/config` or `/setup`, then start a listener with the same settings. Installation does not enable greetings or create emoji.
 
-For a guided start, open `/setup` or choose **Start setup** in `/help`. Pick one or both greetings, preview each and choose **Save greetings**. The [optional icon pack](docs/greetings.md#server-icons) is a separate decision. To make a quick change later:
+For a guided start, open `/setup` or choose **Start setup** in `/help`. Pick one or both greetings and check the channel on each preview. Choose **Include icons** or **Maybe later** at the [optional icon break](docs/greetings.md#server-icons). Review the cards together before saving. To make a quick change later:
 
 1. Open `/config` in a server channel. Choose **Welcome** or **Goodbye**, then **Channel** to select a destination in that server.
 2. **Edit text** replaces the title and message. **Image** accepts a media key, `default` or `none`. **Next style** cycles through the available card and plain text formats.

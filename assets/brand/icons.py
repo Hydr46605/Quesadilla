@@ -1,4 +1,4 @@
-"""Export the optional server emoji from the cursor sheet and two outlined glyphs."""
+"""Export the server emoji and the two-row preview shown before installation."""
 
 from io import BytesIO
 from pathlib import Path
@@ -38,9 +38,19 @@ if __name__ == "__main__":
         "wink": expression(3),
         "home": glyph("M4 14 L16 4 L28 14 M7 12 V27 H25 V12 M16 27 V20"),
         "check": glyph("M5 16 L13 24 L27 8"),
+        "settings": glyph("M5 9 H27 M5 23 H27 M11 5 V13 M21 19 V27"),
+        "ping": glyph("M4 17 H10 L14 6 L19 26 L23 15 H28"),
+        "info": glyph("M16 4 A12 12 0 1 0 16.01 4 M16 15 V22 M16 10 V10.2"),
+        "channel": glyph("M12 5 L8 27 M24 5 L20 27 M6 11 H27 M5 21 H26"),
+        "notice": glyph("M5 12 H12 L26 5 V25 L12 18 H5 Z M10 19 L13 27"),
+        "edit": glyph("M5 27 L7 20 L22 5 L27 10 L12 25 Z M18 9 L23 14"),
     }
-    preview = Image.new("L", (960, 200), 8)
+    preview = Image.new("L", (960, 336), 8)
     for index, (name, icon) in enumerate(icons.items()):
         icon.save(ROOT / f"q_{name}.png", optimize=True)
-        preview.paste(icon.getchannel("L"), (116 + 200 * index, 36), icon.getchannel("A"))
+        row, column = divmod(index, 5)
+        mark = icon.resize((106, 106), Image.Resampling.LANCZOS)
+        preview.paste(
+            mark.getchannel("L"), (87 + 170 * column, 40 + 150 * row), mark.getchannel("A")
+        )
     preview.save(ROOT / "icons.png", optimize=True)

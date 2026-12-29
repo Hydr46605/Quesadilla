@@ -5,6 +5,7 @@ pub mod ping;
 pub mod showcase;
 
 pub use announce::Announcers;
+pub(super) use help::OPEN as HELP;
 
 use std::sync::Arc;
 
@@ -28,8 +29,15 @@ fn build(
 ) -> Result<Router> {
     let mut router = Router::new();
     let announcers = Arc::new(announcers);
-    ping::register(&mut router, config.and_then(|c| c.ping_picture.clone()))?;
-    about::register(&mut router)?;
+    let directory = config
+        .and_then(|c| c.servers.as_ref())
+        .map(|s| s.admins.directory.clone());
+    ping::register(
+        &mut router,
+        config.and_then(|c| c.ping_picture.clone()),
+        directory.clone(),
+    )?;
+    about::register(&mut router, directory)?;
     if showcase_needs.bits() != 0 {
         register_showcase(&mut router, showcase_needs)?;
     }

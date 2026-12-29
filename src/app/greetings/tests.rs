@@ -111,32 +111,42 @@ async fn setup_keeps_drafts_private_until_review_and_separates_icon_consent() {
     let server = ServerId::parse("10").unwrap();
     let start = route(&router, interaction(1, "setup")).await;
     let first = route(&router, click(2, &start, "Both")).await;
-    let edit = route(&router, click(3, &first, "Edit text")).await;
+    let customizing = route(&router, click(30, &first, "Customize")).await;
+    let edit = route(&router, click(3, &customizing, "Edit text")).await;
     let mut submit = interaction(4, edit["form"]["id"].as_str().unwrap());
     submit["options"] = json!({"title":"Welcome aboard","body":"Coffee is ready."});
     let edited = route(&router, submit).await;
-    let second = route(&router, click(5, &edited, "Next: Goodbye")).await;
+    let draft = route(&router, click(31, &edited, "Done editing")).await;
+    let second = route(&router, click(5, &draft, "Next: Goodbye")).await;
     let back = route(&router, click(6, &second, "Back")).await;
     assert_eq!(back["cards"][0]["title"], "Welcome aboard");
     let menu = route(&router, click(7, &back, "Back")).await;
     let welcome = route(&router, click(8, &menu, "Welcome")).await;
     assert_eq!(welcome["cards"], edited["cards"]);
-    let review = route(&router, click(9, &welcome, "Review")).await;
-    assert!(store.read(&server, Kind::Welcome).await.unwrap().is_none());
-    let save = click(10, &review, "Save greetings");
-    let icons = route(&router, save.clone()).await;
+    let icons = route(&router, click(9, &welcome, "Continue")).await;
     assert_eq!(icons["cards"][0]["title"], "Make yourself at home.");
     assert_eq!(
         icons["cards"][0]["text"],
         "Quesadilla comes with a small collection of custom icons and expressions.\n\nWould you like to add them to your server?"
     );
+    assert_eq!(icons["cards"][1]["title"], "10 server emoji");
+    let included = route(&router, click(10, &icons, "Include icons")).await;
+    assert_eq!(included["cards"][1], edited["cards"][0]);
+    let stale = click(11, &included, "Save & add icons");
+    let again = route(&router, click(12, &included, "Back")).await;
+    let review = route(&router, click(13, &again, "Maybe later")).await;
+    assert!(store.read(&server, Kind::Welcome).await.unwrap().is_none());
+    assert!(route(&router, stale).await.get("buttons").is_none());
+    let save = click(14, &review, "Save greetings");
+    let done = route(&router, save.clone()).await;
+    assert_eq!(done["cards"][0]["title"], "You're all set.");
+    assert!(done.to_string().contains("No changes."));
     assert!(route(&router, save).await.get("buttons").is_none());
-    let done = route(&router, click(11, &icons, "Maybe later")).await;
-    assert!(done.to_string().contains("Skipped"));
     assert!(
-        route(&router, click(12, &icons, "Install icons"))
+        store
+            .icon_state(&server, "q_happy")
             .await
-            .get("buttons")
+            .unwrap()
             .is_none()
     );
     let saved = store.read(&server, Kind::Welcome).await.unwrap().unwrap();
@@ -155,8 +165,9 @@ async fn wizard_rejects_direct_save_and_cancels_without_mutation() {
     assert!(forged.to_string().contains("out of date"));
     let start = route(&router, interaction(4, SETUP)).await;
     let draft = route(&router, click(5, &start, "Goodbye")).await;
-    let review = route(&router, click(6, &draft, "Review")).await;
-    let cancelled = route(&router, click(7, &review, "Cancel")).await;
+    let offer = route(&router, click(6, &draft, "Continue")).await;
+    let review = route(&router, click(7, &offer, "Include icons")).await;
+    let cancelled = route(&router, click(8, &review, "Cancel")).await;
     assert!(cancelled.to_string().contains("Nothing changed"));
     assert!(store.read(&server, Kind::Goodbye).await.unwrap().is_none());
 }
@@ -168,15 +179,41 @@ async fn concurrent_goodbye_edit_rolls_back_both_wizard_writes() {
     let home = route(&router, interaction(1, "setup")).await;
     let first = route(&router, click(2, &home, "Both")).await;
     let second = route(&router, click(3, &first, "Next: Goodbye")).await;
-    let review = route(&router, click(4, &second, "Review")).await;
+    let offer = route(&router, click(4, &second, "Continue")).await;
+    let review = route(&router, click(5, &offer, "Include icons")).await;
+    assert_eq!(review["cards"].as_array().unwrap().len(), 3);
+    assert_eq!(review["cards"][1], first["cards"][0]);
+    assert_eq!(review["cards"][2], second["cards"][0]);
     let external = Kind::Goodbye.preset(&MatadorId::parse("31").unwrap());
     assert!(store.save(&server, &external).await.unwrap());
-    let stale = route(&router, click(5, &review, "Save greetings")).await;
+    let stale = route(&router, click(6, &review, "Save & add icons")).await;
     assert!(stale.to_string().contains("out of date"));
     assert!(store.read(&server, Kind::Welcome).await.unwrap().is_none());
     let saved = store.read(&server, Kind::Goodbye).await.unwrap().unwrap();
     assert_eq!(saved.channel, external.channel);
     assert!(!saved.enabled);
+}
+
+#[tokio::test]
+async fn icon_shortcut_returns_to_the_origin_and_cannot_bypass_review() {
+    let (router, store) = panel().await;
+    let settings = route(&router, interaction(1, "config")).await;
+    let direct = route(&router, click(2, &settings, "Server icons")).await;
+    let back = route(&router, click(3, &direct, "Back")).await;
+    assert_eq!(back["cards"], settings["cards"]);
+    let home = route(&router, interaction(4, "setup")).await;
+    let first = route(&router, click(5, &home, "Welcome")).await;
+    let offer = route(&router, click(6, &first, "Continue")).await;
+    assert!(!offer.to_string().contains("Install icons"));
+    let invalid = route(&router, interaction(7, "cfg:install:6")).await;
+    assert!(invalid.to_string().contains("out of date"));
+    assert!(
+        store
+            .read(&ServerId::parse("10").unwrap(), Kind::Welcome)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]

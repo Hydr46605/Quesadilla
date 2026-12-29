@@ -29,6 +29,21 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
+## Private 2.5.0
+
+Run `cargo test --locked --test runtime` to check icon rendering across
+two servers and after a server update. The loopback Windows run covered
+62 answers, five synthetic posts, a reconnect and a restart. It exercised
+the ten-icon pack, slow installation and skipping an already complete pack.
+
+With the Matador web app (build `239816d7aba3`) served locally, Chromium
+rendered `:q_happy:` as an image in content, card text and field values.
+Titles, field names, footers and buttons kept the literal code. The
+three-card review and two-card interlude were checked at 390 and 1350 px
+using fixture messages, not a logged-in account or the native phone app.
+The simulated client also submitted `name` and `picture` in an emoji
+request. This does not prove the live server will accept bot creation.
+
 ## Private 2.4.0
 
 The setup tests cover stale second writes, draft navigation, cancel,

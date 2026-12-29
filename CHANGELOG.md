@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-29
+
+### Changed
+
+- `/setup` keeps edits private through the optional icon break. Review destinations and one card per greeting together, then save once. Use **Customize** for text, image and style.
+- `/help` separates server tools from everyday commands. `/config` shows greetings and icons in separate cards and offers direct access to the pack.
+- Ten original emoji now appear in replies when the server lists their exact names. Titles and buttons remain plain. A complete pack skips the offer.
+- A refused emoji now identifies the name, HTTP status and number added. The new preview has a separate local key, leaving the 2.4 strip and existing GIFs untouched.
+
 ## [2.4.0] - 2026-12-29
 
 ### Added

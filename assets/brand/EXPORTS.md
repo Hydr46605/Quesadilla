@@ -29,10 +29,11 @@ the PNG with `--upload-image` and use the returned key for that scene.
 The bot embeds the four GIFs and does not render frames at runtime.
 
 Run `python assets/brand/icons.py` after exporting the sprite sheet. It
-produces four 128 x 128 transparent server emoji and the 960 x 200
-[preview strip](icons.png). `--upload-art` uploads the strip as
-`MATADOR_ICONS_PICTURE`. Only **Install icons** uploads the individual
-`q_happy`, `q_wink`, `q_home` and `q_check` PNGs as server emoji.
+produces ten 128 x 128 transparent server emoji and the 960 x 336
+[preview strip](icons.png). `--upload-art` caches this strip separately
+as `.quesadilla-art/MATADOR_ICONS_PICTURE_V2`. The environment override
+is still `MATADOR_ICONS_PICTURE`. Only **Install icons** or **Save & add
+icons** uploads individual emoji.
 
 Keep all text in the native card. Supply existing keys, not paths or URLs.
 See [greetings](../../docs/greetings.md) for the fallback behavior.

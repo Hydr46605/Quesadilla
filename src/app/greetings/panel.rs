@@ -14,6 +14,7 @@ use torero::{Context, Reply, Result, Router};
 
 use self::setup::{Plan, Step};
 use super::{Greeting, Kind, OPEN, SETUP, Store, definition, icons};
+use crate::app::icon::Icons;
 use crate::app::ui;
 use crate::config::ServerSettings;
 
@@ -64,6 +65,10 @@ enum Editor {
 }
 
 impl Panel {
+    fn icons_for(&self, server: &ServerId) -> Icons {
+        Icons::lookup(Some(&self.settings.admins.directory), Some(server))
+    }
+
     pub fn register(
         router: &mut Router,
         store: Store,
@@ -129,7 +134,8 @@ impl Panel {
         if menu != (action == "destination") {
             return Ok(expired());
         }
-        let Some((screen, plan)) = self.take(&owner, channel, nonce, button || menu).await else {
+        let Some((screen, mut plan)) = self.take(&owner, channel, nonce, button || menu).await
+        else {
             return Ok(expired());
         };
         let id = ctx.interaction_id();
@@ -139,7 +145,16 @@ impl Panel {
             }
             return self.advance(ctx, owner, channel, step, action).await;
         }
-        if plan.is_some() {
+        if let Some(wizard) = plan.as_mut() {
+            if button && matches!(action, "customize" | "done") {
+                let Screen::Preview(greeting) = screen else {
+                    return Ok(expired());
+                };
+                wizard.customizing = action == "customize";
+                let (next, reply) = self.preview(ctx, greeting, None, Some(wizard))?;
+                self.remember(owner, channel, id, next, plan).await;
+                return Ok(reply);
+            }
             if matches!(action, "save" | "here" | "pause" | "confirm") {
                 return Ok(expired());
             }
@@ -162,6 +177,11 @@ impl Panel {
         }
         let preview = |g, error| self.preview(ctx, g, error, plan.as_ref());
         let (next, reply) = match (screen, action, button) {
+            (Screen::Home, "icons", true) => {
+                return self
+                    .offer_icons(ctx, owner, channel, Step::Icons(setup::Origin::Settings))
+                    .await;
+            }
             (Screen::Home, "welcome" | "goodbye", true) => {
                 let kind = if action == "welcome" {
                     Kind::Welcome
@@ -268,9 +288,13 @@ impl Panel {
             return Ok(unavailable());
         };
         let id = ctx.interaction_id();
-        let reply = view::home(id, welcome.as_ref(), goodbye.as_ref(), |dest| {
-            channels::label(&self.settings, &owner.0, channel, dest)
-        })?;
+        let reply = view::home(
+            id,
+            welcome.as_ref(),
+            goodbye.as_ref(),
+            &self.icons_for(&owner.0),
+            |dest| channels::label(&self.settings, &owner.0, channel, dest),
+        )?;
         self.remember(owner, channel, id, Screen::Home, None).await;
         Ok(if update { reply.update() } else { reply })
     }
@@ -301,6 +325,7 @@ impl Panel {
             Ok(true) => Ok(view::saved(
                 greeting,
                 &channels::label(&self.settings, server, channel, &greeting.channel),
+                &self.icons_for(server),
             )),
             Ok(false) => Ok(expired()),
             Err(_) => Ok(unavailable()),

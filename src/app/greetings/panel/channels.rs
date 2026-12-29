@@ -3,6 +3,7 @@ use torero::ids::{MatadorId, ServerId};
 use torero::{Context, Reply, Result};
 
 use super::{Greeting, Screen, ServerSettings, view::control};
+use crate::app::icon::{Icon, Icons};
 use crate::app::ui;
 
 const PAGE_SIZE: usize = 25;
@@ -124,13 +125,17 @@ pub(super) fn choose(
     } else {
         "Choose where I'll post. You'll see a preview before anything changes."
     };
-    let mut reply = ui::note(&format!("{} channel", greeting.kind.label()), text)
-        .update()
-        .with_menu(Menu::new(
-            control("destination", nonce)?,
-            Some(format!("Choose a channel ({}/{pages})", index + 1)),
-            choices,
-        )?);
+    let icons = Icons::lookup(Some(&settings.admins.directory), Some(server));
+    let mut reply = ui::note(
+        &format!("{} channel", greeting.kind.label()),
+        &icons.text(Icon::Channel, text),
+    )
+    .update()
+    .with_menu(Menu::new(
+        control("destination", nonce)?,
+        Some(format!("Choose a channel ({}/{pages})", index + 1)),
+        choices,
+    )?);
     if index > 0 {
         reply = reply.with_button(Button::action(control("prev", nonce)?, "Previous")?);
     }

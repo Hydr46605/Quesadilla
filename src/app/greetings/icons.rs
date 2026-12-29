@@ -8,37 +8,28 @@ use torero::ids::ServerId;
 use torero::{Client, Error};
 
 use super::Store;
+use crate::app::icon::Icon;
 use crate::config::ServerSettings;
-
-const PACK: [(&str, &[u8]); 4] = [
-    (
-        "q_happy",
-        include_bytes!("../../../assets/brand/q_happy.png"),
-    ),
-    ("q_wink", include_bytes!("../../../assets/brand/q_wink.png")),
-    ("q_home", include_bytes!("../../../assets/brand/q_home.png")),
-    (
-        "q_check",
-        include_bytes!("../../../assets/brand/q_check.png"),
-    ),
-];
-
-pub(super) fn names() -> String {
-    PACK.map(|(name, _)| name).join(", ")
-}
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Outcome {
-    Complete { added: usize, skipped: usize },
+    Complete {
+        added: usize,
+        skipped: usize,
+    },
     NoDirectory,
     Denied,
-    Rejected,
+    Rejected {
+        name: &'static str,
+        status: u16,
+        added: usize,
+    },
     Unconfirmed,
     Interrupted,
 }
 
 impl Outcome {
-    pub fn message(&self) -> &'static str {
+    pub fn message(&self) -> String {
         match self {
             Self::NoDirectory => {
                 "I can't check this server's emoji right now. Try Icons only in /setup after I reconnect."
@@ -46,8 +37,15 @@ impl Outcome {
             Self::Denied => {
                 "Check your admin access and my permission to add emoji, then try Icons only in /setup."
             }
-            Self::Rejected => {
-                "Matador declined an icon. Check server permissions and available emoji slots before trying again."
+            Self::Rejected {name, status, added} => {
+                let advice = match status {
+                    403 => "Check my permission to add server emoji.",
+                    409 => "Check for a matching name in server emoji.",
+                    429 => "Give Matador a moment before trying again.",
+                    400 | 422 => "Check the emoji name, image limits and free slots.",
+                    _ => "Check my access to this server."
+                };
+                return format!("{added} added. Matador declined {name} (HTTP {status}). {advice}");
             }
             Self::Unconfirmed => {
                 "I couldn't confirm an emoji. Check your server emoji before trying again. I won't repeat an uncertain request."
@@ -56,7 +54,7 @@ impl Outcome {
                 "I couldn't finish. Check your server emoji, then reopen /setup. Confirmed icons won't be added twice."
             }
             Self::Complete { .. } => "Icon setup complete.",
-        }
+        }.to_owned()
     }
 }
 
@@ -130,7 +128,8 @@ impl Installer {
             return Outcome::Denied;
         };
         let mut added = 0;
-        for (name, image) in PACK {
+        for &icon in Icon::ALL {
+            let name = icon.name();
             if !self.settings.admins.permits(ids) {
                 return Outcome::Denied;
             }
@@ -146,7 +145,7 @@ impl Installer {
                 Some(false) if state.as_deref() == Some("pending") => return Outcome::Unconfirmed,
                 Some(false) => {}
             }
-            let Ok(media) = client.upload_avatar(image.to_vec()).await else {
+            let Ok(media) = client.upload_avatar(icon.png().to_vec()).await else {
                 return Outcome::Interrupted;
             };
             if !self.settings.admins.permits(ids) {
@@ -163,30 +162,34 @@ impl Installer {
                 Err(_) => return Outcome::Interrupted,
             }
             let result = client.server(server).add_emoji(name, &media).await;
-            let refused = match result {
-                Ok(()) => false,
+            let refusal = match result {
+                Ok(()) => None,
                 Err(Error::MatadorApi {
-                    status: 400 | 401 | 403 | 404 | 409 | 422 | 429,
+                    status: status @ (400 | 401 | 403 | 404 | 409 | 422 | 429),
                     ..
-                }) => true,
+                }) => Some(status),
                 Err(_) => return Outcome::Unconfirmed,
             };
             if self
                 .store
-                .finish_icon(server, name, !refused)
+                .finish_icon(server, name, refusal.is_none())
                 .await
                 .is_err()
             {
                 return Outcome::Unconfirmed;
             }
-            if refused {
-                return Outcome::Rejected;
+            if let Some(status) = refusal {
+                return Outcome::Rejected {
+                    name,
+                    status,
+                    added,
+                };
             }
             added += 1;
         }
         Outcome::Complete {
             added,
-            skipped: PACK.len() - added,
+            skipped: Icon::ALL.len() - added,
         }
     }
 }
