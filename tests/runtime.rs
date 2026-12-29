@@ -5,7 +5,7 @@ use futures_util::{SinkExt, StreamExt};
 use quesadilla::app::bot::{Startup, run_until};
 use quesadilla::app::commands::{self, Announcers};
 use quesadilla::config::{AppConfig, EnvironmentValues};
-use quesadilla::error::Result;
+use quesadilla::error::{QuesadillaError, Result};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, copy_bidirectional};
 use tokio::net::TcpListener;
@@ -31,7 +31,6 @@ async fn announcement_survives_reconnect_without_reregistering_or_crossing_serve
         Announcers::parse("10:20,11:20").unwrap(),
     )
     .unwrap();
-    mount_catalog(&server, json!(router.commands())).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let scenario = async {
         let mut socket = ready_session(&listener).await;
@@ -63,7 +62,7 @@ async fn announcement_survives_reconnect_without_reregistering_or_crossing_serve
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(server.received_requests().await.unwrap().len(), 6);
+    assert_eq!(server.received_requests().await.unwrap().len(), 4);
 }
 
 async fn confirm_after_reconnect(server: &MockServer, listener: &TcpListener) {
@@ -169,7 +168,6 @@ async fn probe_does_not_reconnect_after_an_early_close() {
 async fn only_valid_commands_after_ready_reach_the_answer_endpoint() {
     let server = MockServer::start().await;
     let router = commands::router(Default::default(), Default::default()).unwrap();
-    mount_catalog(&server, json!(router.commands())).await;
     let answer = Mock::given(method("POST"))
         .and(path("/api/v1/interactions/2/fixture"))
         .and(body_json(json!({"content":"Pong."})))
@@ -190,23 +188,7 @@ async fn only_valid_commands_after_ready_reach_the_answer_endpoint() {
     };
     let (result, ()) = timeout(TIMEOUT, run).await.expect("bot did not drain");
     result.expect("clean shutdown");
-    assert_eq!(server.received_requests().await.unwrap().len(), 3);
-}
-
-async fn mount_catalog(server: &MockServer, definitions: Value) {
-    Mock::given(method("GET"))
-        .and(path("/api/v1/bot"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"123"})))
-        .expect(1)
-        .mount(server)
-        .await;
-    Mock::given(method("PUT"))
-        .and(path("/api/v1/apps/123/commands"))
-        .and(body_json(definitions))
-        .respond_with(ResponseTemplate::new(204))
-        .expect(1)
-        .mount(server)
-        .await;
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 
 fn local_config(origin: &str) -> AppConfig {
@@ -228,7 +210,7 @@ async fn run_local(
 ) -> Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let config = local_config(&format!("http://{}", listener.local_addr().unwrap()));
-    let bot = run_until(config, router, Startup::RegisterAndListen, shutdown);
+    let bot = run_until(config, router, Startup::ListenOnly, shutdown);
     tokio::pin!(bot);
     let mut connections = JoinSet::new();
     loop {
@@ -308,7 +290,7 @@ async fn registration_failure_stops_before_the_gateway_without_logging_server_te
     let result = run_until(
         local_config(&server.uri()),
         router,
-        Startup::RegisterAndListen,
+        Startup::RegisterOnly,
         std::future::pending(),
     );
     let error = timeout(TIMEOUT, result).await.unwrap().unwrap_err();
@@ -321,13 +303,14 @@ async fn registration_failure_stops_before_the_gateway_without_logging_server_te
 async fn cancellation_before_startup_prevents_command_replacement() {
     let server = MockServer::start().await;
     let router = commands::router(Default::default(), Default::default()).unwrap();
-    run_until(
+    let error = run_until(
         local_config(&server.uri()),
         router,
-        Startup::RegisterAndListen,
+        Startup::RegisterOnly,
         async { Ok(()) },
     )
     .await
-    .unwrap();
+    .unwrap_err();
+    assert!(matches!(error, QuesadillaError::RegistrationInterrupted));
     assert!(server.received_requests().await.unwrap().is_empty());
 }

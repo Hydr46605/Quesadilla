@@ -12,7 +12,7 @@ cargo build --locked
 cargo audit --deny warnings
 ```
 
-Tests run against local fixtures. Keep live checks separate: `--probe` reads the bot identity and waits for `READY`. Startup without arguments replaces commands. `--listen` answers interactions but skips registration and cleanup. See [Matador verification](docs/verification.md).
+Tests run against local fixtures. Keep live checks separate: `--probe` reads the bot identity and waits for `READY`. No arguments and `--listen` answer interactions but skip registration and cleanup. Only `--register` replaces commands, optionally prunes server-scoped rows and exits. See [Matador verification](docs/verification.md).
 
 ## Secrets
 

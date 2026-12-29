@@ -131,6 +131,8 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then binary+=".exe"; fi
           test "$("$binary" --version | tr -d '\r')" = "Quesadilla $VERSION"
           "$binary" --help | grep -F -- '--listen'
+          "$binary" --help | grep -F -- '--register'
+          MATADOR_TOKEN=offline-fixture "$binary" --check | grep -F -- 'Only --register changes the catalog'
           "$binary" --commands | grep -F '"name": "ping"'
           MATADOR_ANNOUNCERS=10:20 "$binary" --commands | grep -F '"name": "announce"'
 

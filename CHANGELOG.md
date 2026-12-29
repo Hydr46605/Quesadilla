@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-29
+
+**Breaking change: starting Quesadilla no longer installs commands.** With no arguments the bot behaves like `--listen`. It answers interactions, including approved announcements, without replacing or deleting the catalog. Use `--probe` if you only want to check connectivity.
+
+**Migration from 1.x:** If the same commands are already installed, simply restart. For a new installation or changed catalog, run `quesadilla --commands` and `quesadilla --check`, verify the scope, then run `quesadilla --register` once. Start the listeners only after it succeeds. Use one process per shard, not one registration per shard.
+
+- Only `--register` can replace commands and run the optional global cleanup. It exits without connecting to the gateway. An interrupted registration now exits unsuccessfully because the remote outcome may be unknown.
+- Existing `.env` settings and the four default commands plus optional `/announce` are unchanged. The executable includes [Torero 1.9.1](https://crates.io/crates/torero/1.9.1), per-shard diagnostics and the optional server cache introduced in 1.3.0.
+- Source integrations should replace `Startup::RegisterAndListen` with separate `Startup::RegisterOnly` and `Startup::ListenOnly` invocations.
+
 ## [1.3.0] - 2026-12-29
 
 Quesadilla now uses [Torero 1.9.1](https://crates.io/crates/torero/1.9.1). Existing command definitions and publisher checks are unchanged.

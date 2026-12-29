@@ -103,7 +103,7 @@ fn check_does_not_inherit_a_parent_dotenv() {
 }
 
 #[test]
-fn check_describes_destructive_startup_without_connecting() {
+fn check_identifies_the_only_mode_that_can_change_the_catalog() {
     let output = binary()
         .arg("--check")
         .env("MATADOR_TOKEN", "local-marker")
@@ -113,6 +113,7 @@ fn check_describes_destructive_startup_without_connecting() {
         .unwrap();
     assert!(output.status.success());
     assert!(output_text(&output).contains("WARNING"));
+    assert!(output_text(&output).contains("Only --register changes the catalog"));
     assert!(!output_text(&output).contains("local-marker"));
 }
 
@@ -208,6 +209,15 @@ fn probe_refuses_custom_origins_before_sending_credentials() {
 
 #[tokio::test]
 async fn listen_connects_to_the_shard_without_registration_or_pruning() {
+    assert_listener_only(&["--listen"]).await;
+}
+
+#[tokio::test]
+async fn default_startup_is_safe_even_with_global_cleanup_configured() {
+    assert_listener_only(&[]).await;
+}
+
+async fn assert_listener_only(args: &'static [&'static str]) {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/api/v1/gateway"))
@@ -220,7 +230,7 @@ async fn listen_connects_to_the_shard_without_registration_or_pruning() {
     let origin = server.uri();
     let output = tokio::task::spawn_blocking(move || {
         binary()
-            .arg("--listen")
+            .args(args)
             .env("MATADOR_URL", origin)
             .env("MATADOR_TOKEN", "local-marker")
             .env("MATADOR_GATEWAY_SHARD", "1,4")

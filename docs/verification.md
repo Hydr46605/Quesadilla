@@ -20,23 +20,25 @@ If authentication fails, check the application and token in the portal. If the g
 
 Run only with the operator's approval. Use synthetic text and two test servers, A and B. Never point this procedure at a production application.
 
-1. Set `MATADOR_COMMAND_SERVER_ID` to A. Omit the deletion switch. Configure one publisher for A. Run `--commands` and `--check`. Confirm single-server registration before starting the bot.
+1. Set `MATADOR_COMMAND_SERVER_ID` to A. Omit the deletion switch. Configure one publisher for A. Run `--commands` and `--check`. Confirm single-server scope, then run `--register` once and verify a successful exit.
 2. Start the bot. Check `/ping`, `/help`, `/about` and `/showcase` in A. Test card updates, the menu, suggestions and form submission. Check response visibility from a second account. Confirm B's command list did not change.
 3. Try `/announce` as a non-publisher, in a direct message and as the configured publisher. Only the last case should open the form. Confirm that a draft stays private, Discard posts nothing, and Post creates one public card in the original channel. Click again and check that no second card appears.
 4. Submit another draft, wait five minutes, then try to post. Expect a private refusal. Restart and verify that a pending preview can no longer post.
-5. Repeat with server B as the registration scope. Confirm the publisher from A has no rights in B. If testing a nonzero `MATADOR_SHOWCASE_NEEDS`, choose a known Matador mask and compare visibility for accounts with different permissions.
+5. Repeat `--register` with server B as the registration scope. Confirm the publisher from A has no rights in B. If testing a nonzero `MATADOR_SHOWCASE_NEEDS`, choose a known Matador mask and compare visibility for accounts with different permissions.
 6. In a controlled session, interrupt the connection and restore it. Check for a fresh `READY` without duplicate replies or command replacement. Leave the bot idle for at least ten minutes, try `/ping` again, and stop with Ctrl+C.
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
-## Verification for 1.2.0
+## Verification for 2.0.0
 
 | Check | Evidence |
 | --- | --- |
 | Bot identity and `READY` | Loopback checks for this release. The live probe on 2026-12-28 used 1.1.0, before the Torero migration. |
-| `--listen` with cleanup enabled | [CLI test](../tests/cli.rs) checks that the only request is the selected gateway shard, even when the handshake fails. |
+| No arguments and `--listen` with cleanup enabled | [CLI tests](../tests/cli.rs) check that the only request is the selected gateway shard, even when the handshake fails. |
+| `--register` | [CLI tests](../tests/cli.rs) compare the deployed body to the offline preview and check that the process exits without a gateway request. |
+| Saturated observer and exhausted cache | [Diagnostics test](../src/app/diagnostics/tests.rs) checks that activity updates the cache before filtering and that commands continue when the cache becomes unavailable. |
 | Registration, reconnect, server isolation and announcement answers | [Local HTTP and WebSocket tests](../tests/runtime.rs) |
 | Authorization, stale confirmations, double clicks and expiry | [Router tests](../tests/announcements.rs) |
 | Matador client rendering, live command permissions, posting and sustained operation | Require the approved installation tests above. Not verified by the probe. |
 
-For a restart test, stop the first process and run the same executable with `--listen`. Expect `/ping` to work without registration. This is an active bot, not a read-only check. If you change the command definitions, deploy them once without `--listen` before restarting other shards.
+For a restart test, stop the first process and run the same executable with `--listen`. Expect `/ping` to work without registration. This is an active bot, not a read-only check. If you change the command definitions, deploy them once with `--register` before restarting other shards.

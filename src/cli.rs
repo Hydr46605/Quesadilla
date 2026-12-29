@@ -10,10 +10,10 @@ use torero::Client;
 pub const HELP: &str = "\
 Usage: quesadilla [OPTION]
 
-With no arguments, replace the configured Matador command list and run the bot.
+With no arguments, listen without registering or deleting commands.
 Set MATADOR_TOKEN in the environment or in .env in the working directory.
 
-  --listen        Answer interactions without replacing or deleting commands
+  --listen        Answer interactions (default; leaves registered commands unchanged)
   --register      Replace the selected catalog, apply configured cleanup and exit
 
 Online check (official Matador only):
@@ -37,7 +37,7 @@ pub enum Action {
 impl Action {
     pub fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Self> {
         let Some(argument) = args.next() else {
-            return Some(Self::Run(Startup::RegisterAndListen));
+            return Some(Self::Run(Startup::ListenOnly));
         };
         if args.next().is_some() {
             return None;
@@ -87,8 +87,9 @@ pub fn print_commands() -> Result<()> {
 
 pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
     println!("Configuration valid locally. No network requests made.");
-    println!("Registration plan (no arguments or --register; --listen skips all catalog changes):");
+    println!("Default or --listen: answer interactions without changing registered commands.");
     println!("/announce enabled: {}", announcers.enabled());
+    println!("Only --register changes the catalog, then exits:");
     match &config.command_registration {
         CommandRegistration::Server(_) => println!("Replace commands on one configured server"),
         CommandRegistration::Global {

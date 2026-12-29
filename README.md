@@ -11,13 +11,13 @@ Run the standalone executable with a bot token. You don't need a database, an in
 ## Run the bot
 
 > [!IMPORTANT]
-> Starting **without arguments replaces the entire command list** in the selected scope. Use a dedicated application. Set `MATADOR_COMMAND_SERVER_ID` to a test server for your first run. Without it, registration is global. If the commands are already installed, use `--listen` to leave them unchanged.
+> **Only `--register` replaces the entire command list** in the selected scope. Use a dedicated application. Set `MATADOR_COMMAND_SERVER_ID` to a test server for your first installation. Without it, registration is global. Starting without arguments answers interactions without changing the catalog.
 
 ### Choose a build
 
 **Standalone:** Download the [latest release](https://github.com/Hydr46605/Quesadilla/releases/latest) for Windows x64, Linux x64 or macOS on Apple silicon. [Verify the checksum](#verification), extract the archive and open a terminal in the extracted directory. Each archive contains the executable, `.env.example` and `LICENSE`. Rust is not required.
 
-**Upgrading from 1.2.0:** Keep your `.env`. The command definitions haven't changed. Restart with `--listen`. For future catalog changes, run `--register` once before restarting listeners. These two explicit flags will also work when the next major version switches to listening by default.
+**Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
 **From source:** Use a recent stable Rust toolchain, clone this repository and run these commands from its root. Neither command needs a token.
 
@@ -47,11 +47,10 @@ Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop w
 | Goal | Arguments | Changes on Matador |
 | --- | --- | --- |
 | First installation or changed definitions | `--register` | Replace the selected catalog once, optionally prune, then exit. |
-| Legacy combined startup | No arguments | Replace the catalog, optionally prune, then listen. |
-| Restart or run another shard | `--listen` | Answer interactions, including authorized posts. Never replace or delete commands, even if cleanup is enabled. |
+| Start or restart a shard | No arguments or `--listen` | Answer interactions, including authorized posts. Never replace or delete commands, even if cleanup is enabled. |
 | Check connectivity only | `--probe` | Verify identity and wait for `READY`. No registration or replies. |
 
-For example, `cargo run --locked -- --listen` runs from source. Use one process per shard and let just one process register the commands. Reconnecting never repeats registration.
+For example, `cargo run --locked` starts a listener from source. Run a single registration job per catalog, then start one listener per shard. Reconnecting never repeats registration.
 
 `--check` validates local settings, not credentials or installation. `--commands` prints the registration JSON without publisher IDs. `--version` and `--help` work without configuration. These four flags stay offline.
 

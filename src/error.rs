@@ -24,6 +24,8 @@ pub enum QuesadillaError {
     Json { line: usize, column: usize },
     #[error("connection check failed at {stage}")]
     ProbeFailed { stage: &'static str },
+    #[error("registration interrupted; verify the remote catalog before restarting listeners")]
+    RegistrationInterrupted,
     #[error("shutdown signal failed: {0}")]
     ShutdownSignal(#[from] std::io::Error),
 }

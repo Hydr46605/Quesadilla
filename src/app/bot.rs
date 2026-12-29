@@ -7,10 +7,9 @@ use torero::{Bot, Client, Router};
 use crate::app::command_registration::register_commands;
 use crate::app::diagnostics::Diagnostics;
 use crate::config::AppConfig;
-use crate::error::Result;
+use crate::error::{QuesadillaError, Result};
 
 pub enum Startup {
-    RegisterAndListen,
     RegisterOnly,
     ListenOnly,
 }
@@ -22,19 +21,14 @@ pub async fn run_until(
     shutdown: impl Future<Output = Result<()>>,
 ) -> Result<()> {
     let client = Client::with_origin(config.base_url, config.token)?;
-    tokio::pin!(shutdown);
-    if !matches!(startup, Startup::ListenOnly) {
-        tokio::select! {
+    if matches!(startup, Startup::RegisterOnly) {
+        return tokio::select! {
             biased;
-            signal = &mut shutdown => return signal,
-            result = register_commands(&client, router.commands(), &config.command_registration) => result?,
-        }
-        if matches!(startup, Startup::RegisterOnly) {
-            return Ok(());
-        }
-    } else {
-        tracing::info!("listening without changing registered commands");
+            signal = shutdown => signal.and(Err(QuesadillaError::RegistrationInterrupted)),
+            result = register_commands(&client, router.commands(), &config.command_registration) => result.map_err(Into::into),
+        };
     }
+    tracing::info!("listening without changing registered commands");
     let diagnostics = Diagnostics::new(config.runtime, config.gateway_shard);
     let mut bot = Bot::new(client, router)
         .with_worker_limits(config.runtime.workers(), config.runtime.queue_capacity())?;
