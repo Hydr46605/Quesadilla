@@ -156,8 +156,13 @@ impl Guild {
                 parent,
             });
         }
+        seen.clear();
         for role in self.roles {
-            if role.managed || id(&role.id)? == 0 || role.name == "@everyone" {
+            let role_id = id(&role.id)?;
+            if !seen.insert(role_id) {
+                return None;
+            }
+            if role.managed || role_id == 0 || role.name == "@everyone" {
                 layout.skipped += 1;
                 continue;
             }
@@ -177,6 +182,24 @@ mod tests {
     use super::*;
     use serde_json::json;
     use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+    #[test]
+    fn ambiguous_resource_ids_cancel_the_entire_preview() {
+        for (roles, channels) in [
+            (
+                json!([{"id":1,"name":"A"},{"id":"1","name":"B"}]),
+                json!([]),
+            ),
+            (
+                json!([]),
+                json!([{"id":"2","name":"X","type":0},{"id":2,"name":"Y","type":4}]),
+            ),
+        ] {
+            let guild: Guild =
+                serde_json::from_value(json!({"roles":roles,"channels":channels})).unwrap();
+            assert!(guild.layout().is_none());
+        }
+    }
 
     #[tokio::test]
     async fn imports_public_structure_without_discord_permissions_or_private_descendants() {

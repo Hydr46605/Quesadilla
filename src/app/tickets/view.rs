@@ -130,6 +130,36 @@ fn intake(enabled: bool) -> &'static str {
 }
 
 impl Desk {
+    pub(super) async fn summary(&self, scope: &Scope) -> sqlx::Result<Reply> {
+        let (open, waiting, free, assigned, urgent) = self.tickets.counts(scope).await?;
+        let mut card = Card::new()
+            .title(tr("Queue overview", "Riepilogo coda"))
+            .text(tr(
+                "Open tickets only. One ticket can appear in several groups.",
+                "Solo ticket aperti. Lo stesso ticket può comparire in più gruppi.",
+            ));
+        let mut reply = Reply::default().private().without_previews();
+        for (filter, label, count) in [
+            ("queue", tr("All open", "Tutti gli aperti"), open),
+            (
+                "waiting",
+                tr("Awaiting staff", "In attesa dello staff"),
+                waiting,
+            ),
+            ("free", tr("Unassigned", "Da assegnare"), free),
+            ("assigned", tr("Assigned to me", "Assegnati a me"), assigned),
+            ("urgent", tr("Urgent", "Urgenti"), urgent),
+        ] {
+            card = card.field(label, count.to_string());
+            if count > 0 || filter == "queue" {
+                reply = reply.with_button(ui::button(&format!("desk:list:{filter}:open:0"), label));
+            }
+        }
+        Ok(reply
+            .with_card(card)
+            .with_button(ui::button("desk:summary", tr("Refresh", "Aggiorna"))))
+    }
+
     pub(super) async fn settings_view(&self, scope: &Scope) -> sqlx::Result<Reply> {
         let (enabled, rev) = self.tickets.policy(scope).await?;
         let description = tr(
@@ -196,6 +226,8 @@ impl Desk {
         if (queue && !staff) || !triage::valid_filter(mode) {
             return Ok(denied());
         }
+        // Old archive buttons can still carry an open-queue filter.
+        let mode = if queue && closed { "queue" } else { mode };
         let (enabled, _) = self.tickets.policy(scope).await?;
         let rows = self.tickets.list(scope, mode, closed, page).await?;
         let title = match (queue, closed) {
@@ -204,7 +236,12 @@ impl Desk {
             (false, true) => tr("My closed tickets", "I miei ticket chiusi"),
             (false, false) => tr("My tickets", "I miei ticket"),
         };
-        let text = if queue {
+        let text = if closed {
+            tr(
+                "Read a closed ticket or return to open tickets.",
+                "Leggi un ticket chiuso o torna a quelli aperti.",
+            )
+        } else if queue {
             tr(
                 "Claim a request before replying. Check back here for updates.",
                 "Prendi in carico una richiesta per rispondere. Torna qui per gli aggiornamenti.",
@@ -223,7 +260,10 @@ impl Desk {
             );
         }
         if rows.is_empty() {
-            card = card.field("Ticket", tr("No requests here.", "Nessuna richiesta qui."));
+            card = card.field(
+                tr("Ticket", "Ticket"),
+                tr("No requests here.", "Nessuna richiesta qui."),
+            );
         }
         let mut reply = ui::private(card);
         if !closed && !queue && enabled {
@@ -231,7 +271,12 @@ impl Desk {
         }
         if !closed && queue {
             let template = self.tickets.template(scope).await?;
-            reply = reply.with_menu(triage::filters(mode, &template));
+            reply = reply
+                .with_menu(triage::filters(mode, &template))
+                .with_button(ui::button(
+                    "desk:summary",
+                    tr("Queue overview", "Riepilogo coda"),
+                ));
         }
         for (index, ticket) in rows.iter().take(5).enumerate() {
             let num = ticket
@@ -248,8 +293,9 @@ impl Desk {
             if queue {
                 item = item.field(ticket.topic(), ticket.priority_label());
                 item = item.footer(format!(
-                    "ID {} · Staff: {}",
+                    "ID {} · {}: {}",
                     ticket.requester,
+                    tr("Staff", "Staff"),
                     ticket
                         .assigned
                         .as_deref()
@@ -275,7 +321,8 @@ impl Desk {
             .with_button(ui::button(&list(page), tr("Refresh", "Aggiorna")))
             .with_button(ui::button(
                 &format!(
-                    "desk:list:{mode}:{}:0",
+                    "desk:list:{}:{}:0",
+                    if queue { "queue" } else { "mine" },
                     if closed { "open" } else { "closed" }
                 ),
                 if closed {
@@ -326,7 +373,7 @@ impl Desk {
             }
         }
         if let Some(person) = &ticket.assigned {
-            header = header.field("Staff", person);
+            header = header.field(tr("Staff", "Staff"), person);
         }
         let mut reply = ui::private(header);
         for (actor, event, body, time) in rows.iter().take(4).rev() {
@@ -335,7 +382,7 @@ impl Desk {
             } else if actor == &ticket.requester {
                 tr("Requester", "Richiedente")
             } else {
-                "Staff"
+                tr("Staff", "Staff")
             };
             let text = match event.as_str() {
                 "claim" => tr("Ticket claimed.", "Ticket preso in carico.").into(),

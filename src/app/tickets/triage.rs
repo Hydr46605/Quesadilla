@@ -59,7 +59,7 @@ impl Ticket {
     pub fn reference(&self) -> String {
         self.number
             .map(|n| format!("#{n}"))
-            .unwrap_or_else(|| format!("Ticket {}", self.id))
+            .unwrap_or_else(|| format!("{} {}", tr("Ticket", "Ticket"), self.id))
     }
     pub fn topic(&self) -> &str {
         if self.category_name.is_empty() {

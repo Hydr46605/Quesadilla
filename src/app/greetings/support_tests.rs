@@ -64,6 +64,19 @@ async fn ticket_panels_keep_categories_separate_and_staff_notes_private() {
     let queue = route(&r, event(15, "desk:list:urgent:open:0", "20")).await;
     assert_eq!(queue["cards"].as_array().unwrap().len(), 2);
     assert!(queue.to_string().contains("Safety"));
+    assert!(queue.to_string().contains("desk:summary"));
+    let summary = route(&r, event(151, "desk:summary", "20")).await;
+    let fields = &summary["cards"][0]["fields"];
+    assert_eq!(fields[0]["value"], "2");
+    assert_eq!(fields[4]["value"], "1");
+    assert!(!summary.to_string().contains("Private problem"));
+    assert!(summary.to_string().contains("desk:list:urgent:open:0"));
+    let mut other = event(152, "desk:summary", "20");
+    other["server_id"] = json!("11");
+    assert_eq!(
+        route(&r, other).await["cards"][0]["fields"][0]["value"],
+        "0"
+    );
     route(&r, event(16, "desk:work:note:11:2", "20")).await;
     let mut note = event(17, "desk:submit:16", "20");
     note["options"] = json!({"note":"secret-staff-only"});
@@ -79,6 +92,7 @@ async fn ticket_panels_keep_categories_separate_and_staff_notes_private() {
         "desk:work:tools:11",
         "desk:list:urgent:open:0",
         "desk:edit:team",
+        "desk:summary",
     ] {
         let answer = route(&r, event(18, name, "42")).await;
         assert!(!answer.to_string().contains("secret-staff-only"));
@@ -88,6 +102,9 @@ async fn ticket_panels_keep_categories_separate_and_staff_notes_private() {
     }
     route(&r, event(19, "desk:close:11:2", "42")).await;
     route(&r, event(20, "desk:confirm:19", "42")).await;
+    let summary = route(&r, event(153, "desk:summary", "20")).await;
+    assert_eq!(summary["cards"][0]["fields"][0]["value"], "1");
+    assert!(!summary.to_string().contains("desk:list:urgent:open:0"));
     let rating = route(&r, event(21, "desk:work:rate:11:3:5", "42")).await;
     assert!(rating.to_string().contains("5/5"));
     let other = route(&r, event(22, "desk:work:rate:11:3:1", "43")).await;
@@ -338,6 +355,16 @@ pub(super) async fn ticket_lifecycle(store: &Store, reopened: &Store) {
             .to_string()
             .contains("Ticket closed.")
     );
+    let archive = route(&b, event(150, "desk:list:urgent:closed:0", staff)).await;
+    assert!(archive.to_string().contains("Private problem"));
+    assert!(archive.to_string().contains("desk:list:queue:open:0"));
+    assert!(!archive.to_string().contains("Claim a request"));
+    assert!(
+        !route(&b, event(151, "desk:list:urgent:closed:0", "43"))
+            .await
+            .to_string()
+            .contains("Private problem")
+    );
     assert_eq!(
         route(&b, event(16, "desk:intake:0", staff)).await["cards"][0]["title"],
         "New tickets paused"
@@ -503,6 +530,27 @@ async fn instant_utilities_validate_limits_without_storage() {
         ("roll", json!({"sides":10.5}), "Invalid die"),
         ("roll", json!({"sides":1000}), "D1000"),
         ("choose", json!({"options":"yes,no"}), "My pick"),
+        ("choose", json!({"options":"苹果，梨"}), "My pick"),
+        ("flip", json!({}), "Coin toss"),
+        ("rps", json!({}), "Rock, paper, scissors"),
+        ("teams", json!({"names":"A,B,C"}), "Random teams"),
+        (
+            "teams",
+            json!({"names":"A,B,C","count":4}),
+            "Check the teams",
+        ),
+        (
+            "teams",
+            json!({"names":"A,B,C","count":2.5}),
+            "Check the teams",
+        ),
+        (
+            "teams",
+            json!({"names":"A,B,C","count":"bad"}),
+            "Check the teams",
+        ),
+        ("teams", json!({"names":"A,b,B"}), "Check the teams"),
+        ("teams", json!({"names":"a,@all"}), "Check the teams"),
         ("choose", json!({"options":"yes,yes"}), "Check your options"),
         (
             "choose",
@@ -515,4 +563,15 @@ async fn instant_utilities_validate_limits_without_storage() {
         let reply = route(&router, e).await;
         assert_eq!(reply["cards"][0]["title"], title);
     }
+    let game = route(&router, event(50, "rps", "42")).await;
+    let result = route(&router, click(51, &game, "Scissors")).await;
+    assert_eq!(result["update"], true);
+    assert_eq!(result["cards"][0]["fields"][0]["value"], "Scissors");
+    let flip = route(&router, event(52, "flip", "42")).await;
+    let next = route(&router, click(53, &flip, "Flip again")).await;
+    assert_eq!(next["update"], true);
+    assert!(matches!(
+        next["cards"][0]["text"].as_str(),
+        Some("Heads" | "Tails")
+    ));
 }

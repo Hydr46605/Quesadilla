@@ -29,6 +29,36 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
+## Private 2.11.0
+
+- **Catalogs: PASS.** `python locales/check.py` matched 633 entries per
+  new language. Router tests switched through all eight settings, rebuilt
+  the router and checked that another server stayed in English. This is
+  coverage and token validation, not a native-speaker sign-off.
+- **Storage: PASS.** SQLite migration 0011 preserved the contents of
+  all 18 application tables in a synthetic 0010 database. Integrity and
+  foreign key checks passed. The separate PostgreSQL test covered migrations,
+  competing writes, ticket access and stale edits.
+- **Loopback: PASS.** Each backend handled 318 interactions and seven
+  simulated sends over two process starts. Fixtures included the three
+  games, staff summary, revoked operator access and partial cleanup.
+- **Layout: PASS at tested sizes.** The Matador web fixture rendered 167
+  replies at both 390 and 1350 CSS pixels with no message overflow or
+  missing images. Help also passed nested field overflow checks at 320,
+  360, 675 and 768 pixels in all eight languages. At 390 pixels wide,
+  Spanish admin Help went from 1392 to 1064 pixels high.
+- **Keyboard and contrast: PASS on the sampled controls.** Tab advanced
+  between native language buttons with a visible 2 px outline. The muted
+  field label on the dark card measured 5.65:1. The client sets button
+  height (32 px in this fixture). Physical touch, software keyboards,
+  screen readers and actual browser zoom still need device checks.
+- **Package: PASS.** The extracted Windows x64 binary reported 2.11.0.
+  The offline catalogs contained 13 basic commands, 27 with server
+  settings and 28 with both settings and announcements, without duplicates.
+
+No registration, connection probe or live server changes were part of
+these checks. Keep the local SDK checkout available when rebuilding.
+
 ## Private 2.10.0
 
 The Windows release answered 213 interactions and sent seven fixture

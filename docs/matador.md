@@ -170,7 +170,7 @@ Exceeding a limit returns HTTP 429 with code `slow_down`. Torero retries eligibl
 
 ## Library availability
 
-Quesadilla uses Torero, an independent Rust SDK. The private 2.1.1 build uses the local 1.9.2 decoder fix. The [published API reference](https://docs.rs/torero/1.9.1/torero/) and [coverage notes](https://github.com/Hydr46605/Torero/blob/v1.9.1/docs/architecture/overview.md) describe the preceding version.
+The private build uses Torero 1.10.0, including the command decoder fix introduced in 1.9.2. Build the pinned SDK reference with `cargo doc --locked -p torero --no-deps` as described in the [fork guide](../CONTRIBUTING.md#start-a-fork).
 
 An unofficial Python package named `matador-chat` exists, but it is new, has very little public history, is not affiliated with Matador, and includes selfbot functionality. It is useful as evidence that the HTTP API is reachable, but it is not a suitable dependency or implementation base for Quesadilla.
 

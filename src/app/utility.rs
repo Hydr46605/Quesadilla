@@ -1,4 +1,5 @@
-mod clear;
+pub(super) mod clear;
+mod games;
 
 use std::sync::Arc;
 
@@ -23,7 +24,7 @@ pub(super) fn server_command() -> Command {
     )
 }
 
-pub(super) fn definitions() -> [Command; 7] {
+pub(super) fn definitions() -> [Command; 10] {
     [
         Command::chat(
             "permissions",
@@ -52,6 +53,21 @@ pub(super) fn definitions() -> [Command; 7] {
                 .about("2 to 10 choices separated by commas")
                 .required(),
         ),
+        Command::chat("flip", "Flip a coin privately"),
+        Command::chat(
+            "rps",
+            "Play rock, paper, scissors against Quesadilla privately",
+        ),
+        Command::chat("teams", "Split names into balanced random teams privately")
+            .with_option(
+                CommandOption::text("names")
+                    .about("2 to 24 names separated by commas, no mentions")
+                    .required(),
+            )
+            .with_option(
+                CommandOption::new("count", CommandOptionKind::Number)
+                    .about("2 to 6 teams, default 2"),
+            ),
         Command::chat(
             "clear",
             "Review up to 10 recent messages in this channel before deletion",
@@ -75,7 +91,18 @@ pub(super) fn register(
         .as_ref()
         .map(|s| s.languages.clone())
         .unwrap_or_default();
-    let [permissions, member, ids, channel, roll, choose, clear] = definitions();
+    let [
+        permissions,
+        member,
+        ids,
+        channel,
+        roll,
+        choose,
+        flip,
+        rps,
+        teams,
+        clear,
+    ] = definitions();
     let cleanup = Arc::new(clear::Cleanup::new(directory.clone(), client));
     let handler = languages.wrap(move |ctx: Context| {
         let cleanup = cleanup.clone();
@@ -96,6 +123,7 @@ pub(super) fn register(
                     let mut reply = overview(
                         settings.as_ref().and_then(|s| s.tools_art.as_deref()),
                         admin,
+                        admin || ctx.ids().server_id.is_some() && clear::permitted(&ctx),
                     )?;
                     if admin {
                         reply = reply.with_button(ui::button(SETUP, tr("Setup", "Configurazione")));
@@ -108,6 +136,12 @@ pub(super) fn register(
                 Some("channel" | "utility-channel") => channel_info(&directory, &ctx),
                 Some("choose") => pick(ctx.text_option("options").unwrap_or_default()),
                 Some("roll") => die(&ctx),
+                Some("flip" | "coin-again") => games::coin(),
+                Some("rps" | "play-rps") => games::round(None),
+                Some(name) if name.starts_with("play-rps:") => {
+                    games::round(ctx.component_argument())
+                }
+                Some("teams") => games::teams(&ctx),
                 Some("server" | SERVER) if admin => details(&directory, &ctx),
                 _ => ui::note(
                     tr("Admin access needed", "Accesso riservato"),
@@ -124,7 +158,17 @@ pub(super) fn register(
             })
         }
     });
-    for cmd in [permissions, member, ids, channel, roll, choose] {
+    for cmd in [
+        permissions,
+        member,
+        ids,
+        channel,
+        roll,
+        choose,
+        flip,
+        rps,
+        teams,
+    ] {
         router.command(cmd, info.clone())?;
     }
     if configured {
@@ -137,24 +181,42 @@ pub(super) fn register(
         "utility-channel",
         "utility-member",
         "utility-permissions",
+        "coin-again",
+        "play-rps",
     ] {
         router.button(action, info.clone())?;
     }
     Ok(())
 }
 
-fn overview(picture: Option<&str>, admin: bool) -> Result<Reply> {
-    let mut card = Card::new().title(tr("Utility", "Strumenti")).field(
-        "/id",
-        tr(
-            "Show your ID and those of the channel and server.",
-            "Mostra il tuo ID e quelli del canale e del server.",
-        ),
-    )
-    .field("/channel",tr("Check your permissions here.","Verifica i tuoi permessi qui."))
-    .field("/roll",tr("Roll a die with 2 to 1000 sides.","Lancia un dado da 2 a 1000 facce."))
-    .field("/choose",tr("Separate choices with commas.","Separa le alternative con una virgola."))
-    .field("/clear",tr("Review recent messages before deleting them. Requires message permissions.","Controlla gli ultimi messaggi prima di eliminarli. Servono i permessi di moderazione."));
+fn overview(picture: Option<&str>, admin: bool, cleanup: bool) -> Result<Reply> {
+    let mut card = Card::new()
+        .title(tr("Utility", "Strumenti"))
+        .field(
+            "/id",
+            tr(
+                "Show your ID and those of the channel and server.",
+                "Mostra il tuo ID e quelli del canale e del server.",
+            ),
+        )
+        .field(
+            "/member",
+            tr("Your server profile.", "Il tuo profilo nel server."),
+        )
+        .field(
+            "/permissions",
+            tr("Your current permissions.", "I tuoi permessi attuali."),
+        )
+        .field(
+            "/channel",
+            tr(
+                "Check your permissions here.",
+                "Verifica i tuoi permessi qui.",
+            ),
+        );
+    if cleanup {
+        card=card.field("/clear",tr("Review recent messages before deleting them. Requires message permissions.","Controlla gli ultimi messaggi prima di eliminarli. Servono i permessi di moderazione."));
+    }
     if admin {
         card = card.field(
             "/server",
@@ -164,7 +226,39 @@ fn overview(picture: Option<&str>, admin: bool) -> Result<Reply> {
             ),
         );
     }
+    let games = Card::new()
+        .title(tr("Games", "Giochi"))
+        .field(
+            "/roll",
+            tr(
+                "Roll a die with 2 to 1000 sides.",
+                "Lancia un dado da 2 a 1000 facce.",
+            ),
+        )
+        .field(
+            "/choose",
+            tr(
+                "Separate choices with commas.",
+                "Separa le alternative con una virgola.",
+            ),
+        )
+        .field(
+            "/teams",
+            tr(
+                "Split names into balanced random teams.",
+                "Dividi i nomi in squadre casuali equilibrate.",
+            ),
+        )
+        .field(
+            "/flip · /rps",
+            tr(
+                "Flip a coin or play rock, paper, scissors.",
+                "Lancia una moneta o gioca a morra cinese.",
+            ),
+        )
+        .footer("/teams names:Ada, Bo, Cam, Di count:2");
     let mut reply = ui::private(ui::illustrated(card, picture)?)
+        .with_card(games)
         .with_button(ui::button(
             "utility-member",
             tr("My profile", "Il mio profilo"),
@@ -174,7 +268,15 @@ fn overview(picture: Option<&str>, admin: bool) -> Result<Reply> {
             tr("Permissions", "Permessi"),
         ))
         .with_button(ui::button("utility-channel", tr("Channel", "Canale")))
-        .with_button(ui::button(IDS, tr("Show IDs", "Mostra ID")));
+        .with_button(ui::button(IDS, tr("Show IDs", "Mostra ID")))
+        .with_button(ui::button(
+            "coin-again",
+            tr("Flip a coin", "Lancia una moneta"),
+        ))
+        .with_button(ui::button(
+            "play-rps",
+            tr("Rock, paper, scissors", "Morra cinese"),
+        ));
     if admin {
         reply = reply.with_button(ui::button(SERVER, tr("Server details", "Dati del server")));
     }
@@ -214,7 +316,7 @@ fn profile(directory: &ServerCache, ctx: &Context, admin: bool) -> Reply {
         );
     }
     if let Some(server) = snapshot.name() {
-        card = card.field("Server", super::session::display(server));
+        card = card.field(tr("Server", "Server"), super::session::display(server));
     }
     ui::private(card).with_button(ui::button(OPEN, tr("Utility", "Strumenti")))
 }
@@ -283,7 +385,7 @@ fn identifiers(ctx: &Context) -> Reply {
         card = card.field(tr("Channel", "Canale"), channel.as_str());
     }
     if let Some(server) = &ids.server_id {
-        card = card.field("Server", server.as_str());
+        card = card.field(tr("Server", "Server"), server.as_str());
     }
     if ids.person_id.is_none() && ids.channel_id.is_none() && ids.server_id.is_none() {
         card = card.text(tr("No IDs available here.", "Nessun ID disponibile qui."));
@@ -392,17 +494,28 @@ fn die(ctx: &Context) -> Reply {
     )
 }
 
+fn options(raw: &str, limit: usize, length: usize) -> Option<Vec<&str>> {
+    let mut values = Vec::new();
+    let mut unique = std::collections::HashSet::new();
+    for item in raw.split([',', '、', '，']).map(str::trim) {
+        if values.len() >= limit
+            || item.is_empty()
+            || item.chars().count() > length
+            || item.contains(['@', '<', '>'])
+            || item.chars().any(|c| {
+                c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+            })
+            || !unique.insert(item.to_lowercase())
+        {
+            return None;
+        }
+        values.push(item);
+    }
+    (values.len() >= 2).then_some(values)
+}
+
 fn pick(raw: &str) -> Reply {
-    let choices: Vec<_> = raw.split(',').map(str::trim).take(11).collect();
-    if !(2..=10).contains(&choices.len())
-        || choices.iter().enumerate().any(|(i, c)| {
-            c.is_empty()
-                || c.chars().count() > 80
-                || c.contains('@')
-                || c.chars().any(char::is_control)
-                || choices[..i].contains(c)
-        })
-    {
+    let Some(choices) = options(raw, 10, 80) else {
         return ui::note(
             tr("Check your options", "Controlla le alternative"),
             tr(
@@ -410,7 +523,7 @@ fn pick(raw: &str) -> Reply {
                 "Inserisci da 2 a 10 alternative diverse, separate da virgole. Massimo 80 caratteri ciascuna, senza menzioni.",
             ),
         );
-    }
+    };
     ui::note(
         tr("My pick", "La mia scelta"),
         choices[rand::random_range(0..choices.len())],

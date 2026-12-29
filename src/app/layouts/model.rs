@@ -38,7 +38,7 @@ impl Kind {
             Self::Text => tr("Text", "Testo"),
             Self::Voice => tr("Voice", "Voce"),
             Self::Announcement => tr("News", "Annunci"),
-            Self::Forum => "Forum",
+            Self::Forum => tr("Forum", "Forum"),
             Self::Stage => tr("Stage", "Palco"),
         }
     }

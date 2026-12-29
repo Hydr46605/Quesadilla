@@ -1,8 +1,8 @@
 [package]
 name = "quesadilla"
-version = "2.10.0"
+version = "2.11.0"
 license = "MIT"
-description = "A Matador bot for server greetings and private announcement previews, built with Torero"
+description = "A multilingual Matador bot for community support, onboarding, moderation and channel tools"
 edition = "2024"
 publish = false
 

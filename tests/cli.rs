@@ -307,24 +307,15 @@ async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway(
         .output()
         .unwrap();
     let commands: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
-    assert_eq!(
-        commands
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["name"] == "setup")
-            .count(),
-        1
-    );
-    assert_eq!(
-        commands
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["name"] == "config")
-            .count(),
-        1
-    );
+    let definitions = commands.as_array().unwrap();
+    let names: std::collections::HashSet<_> = definitions
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), definitions.len());
+    for command in ["setup", "config", "flip", "rps", "teams"] {
+        assert!(names.contains(command), "missing /{command}");
+    }
     Mock::given(method("GET"))
         .and(path("/api/v1/bot"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id":"8"})))

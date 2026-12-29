@@ -6,7 +6,7 @@ use torero::{Context, Reply, Result};
 use super::{Greeting, OPEN, Plan, ServerSettings, channels, expired};
 use crate::app::commands::HELP;
 use crate::app::icon::{Icon, Icons};
-use crate::app::language::tr;
+use crate::app::language::{Language, tr};
 use crate::app::ui;
 
 pub(super) fn control(action: &str, id: &MatadorId) -> Result<ComponentId> {
@@ -14,12 +14,30 @@ pub(super) fn control(action: &str, id: &MatadorId) -> Result<ComponentId> {
 }
 
 pub(super) fn language(id: &MatadorId) -> Result<Reply> {
-    Ok(ui::note(tr("Server language: English","Lingua del server: italiano"),
-        tr("Choose the language for everyone in this server. It changes my replies and new greeting templates immediately. Saved messages stay as written.",
-           "La scelta vale subito per tutto il server. Cambiano le mie risposte e i testi proposti per i nuovi saluti. I messaggi già salvati restano invariati."))
-        .with_button(Button::action(control("it",id)?,"Italiano")?)
-        .with_button(Button::action(control("en",id)?,"English")?)
-        .with_button(Button::action(control("back",id)?,tr("Back","Indietro"))?))
+    let title = format!(
+        "{} · {}",
+        tr("Language", "Lingua"),
+        Language::current().name()
+    );
+    let mut reply = ui::note(
+        &title,
+        tr(
+            "This changes bot replies for everyone on this server. Saved messages stay as written.",
+            "La scelta cambia le risposte del bot per tutto il server. I messaggi salvati restano come li hai scritti.",
+        ),
+    );
+    for language in Language::ALL {
+        let button = control(language.code(), id)?;
+        reply = reply.with_button(if language == Language::current() {
+            Button::main_action(button, language.name())?
+        } else {
+            Button::action(button, language.name())?
+        });
+    }
+    Ok(reply.with_button(Button::action(
+        control("back", id)?,
+        tr("Back", "Indietro"),
+    )?))
 }
 
 pub(super) fn home(
@@ -38,12 +56,12 @@ pub(super) fn home(
         None => tr("Off", "Disattivato").to_owned(),
     };
     let card = Card::new()
-        .title(tr("Server greetings", "Messaggi automatici"))
+        .title(tr("Server settings", "Impostazioni del server"))
         .text(icons.text(
             Icon::Settings,
             tr(
-                "Choose a greeting to edit its text, move it or pause it.",
-                "Seleziona un messaggio per cambiarne il testo, scegliere un altro canale o sospendere l'invio.",
+                "Edit a greeting or open a section below.",
+                "Modifica un saluto o scegli una delle sezioni qui sotto.",
             ),
         ))
         .field(
@@ -95,7 +113,7 @@ pub(super) fn home(
         )?)
         .with_button(ui::button("roles:settings", tr("Roles", "Ruoli")))
         .with_button(ui::button("moderate", tr("Moderation", "Moderazione")))
-        .with_button(ui::button("desk:settings", "Ticket"))
+        .with_button(ui::button("desk:settings", tr("Ticket", "Ticket")))
         .with_button(ui::button("desk:faq", "FAQ"))
         .with_button(ui::button(
             "layout",
@@ -282,9 +300,9 @@ pub(super) fn saved(greeting: &Greeting, destination: &str, icons: &Icons) -> Re
         super::Kind::Goodbye => tr("Goodbye", "Messaggio di uscita"),
     };
     let title = if greeting.enabled {
-        format!("{subject} {status} in {destination}")
+        format!("{subject} · {status} · {destination}")
     } else {
-        format!("{subject} {status}")
+        format!("{subject} · {status}")
     };
     ui::note(&title, &icons.text(Icon::Check, message))
         .with_button(ui::button(OPEN, tr("Server settings", "Impostazioni")))

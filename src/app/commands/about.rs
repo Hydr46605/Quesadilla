@@ -42,8 +42,8 @@ fn about(icons: &Icons) -> Reply {
         .text(icons.text(
             Icon::Wink,
             tr(
-                "I help run your server with announcements, automatic messages and channel tools.",
-                "Ti aiuto a gestire il server, dagli annunci ai messaggi automatici fino alla pulizia dei canali.",
+                "I help members find answers, choose roles and contact staff. Use /help to get started.",
+                "Ti aiuto a trovare risposte, scegliere i ruoli e contattare lo staff. Inizia da /help.",
             ),
         ))
         .field(

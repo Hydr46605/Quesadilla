@@ -74,6 +74,18 @@ pub(super) type Entry = (String, String, String, i64);
 pub(super) struct Tickets(pub AnyPool);
 
 impl Tickets {
+    pub async fn counts(&self, scope: &Scope) -> Result<(i64, i64, i64, i64, i64)> {
+        sqlx::query_as(
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE waiting_staff=1),
+             COUNT(*) FILTER (WHERE assigned IS NULL), COUNT(*) FILTER (WHERE assigned=$2),
+             COUNT(*) FILTER (WHERE priority=2) FROM tickets WHERE server_id=$1 AND closed=0",
+        )
+        .bind(scope.server.as_str())
+        .bind(scope.person.as_str())
+        .fetch_one(&self.0)
+        .await
+    }
+
     pub async fn waiting(&self, scope: &Scope) -> Result<i64> {
         sqlx::query_scalar(
             "SELECT COUNT(*) FROM tickets WHERE server_id=$1 AND closed=0 AND waiting_staff=1",

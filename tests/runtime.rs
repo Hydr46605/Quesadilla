@@ -14,6 +14,7 @@ use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tokio_tungstenite::accept_async;
 use tokio_tungstenite::tungstenite::Message;
+use torero::commands::PermissionMask as Mask;
 use torero::{BotToken, Error, Gateway, Router, Url};
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -293,7 +294,7 @@ async fn greeting_survives_restart_without_replaying_ready_or_duplicate_joins() 
                 "1",
                 "chat",
                 "config",
-                json!({"cards":[{"title":"Server greetings"}]}),
+                json!({"cards":[{"title":"Server settings"}]}),
             ),
             (
                 "2",
@@ -493,7 +494,7 @@ async fn owner_channel_picker_rechecks_permission_offered_choices_and_channel_re
         let denied = json!({"cards":[{"title":"Admin access needed"}],"private":true});
         let expired = json!({"cards":[{"title":"This panel is out of date"}]});
         let menu = json!({"menus":[{"choices":[{"label":"#staff","value":"30"},{"label":"#welcome","value":"31"}]}]});
-        let home = json!({"cards":[{"title":"Server greetings"}]});
+        let home = json!({"cards":[{"title":"Server settings"}]});
         let preview = json!({"cards":[{"title":"You're in!"}]});
         exchange(
             &server,
@@ -690,7 +691,7 @@ async fn replies_follow_server_emoji_changes_and_never_use_raw_codes_in_controls
             {"id":"11","emoji":[{"name":"q_wink"}]}
         ]}});
         socket.send(Message::text(ready.to_string())).await.unwrap();
-        for (id, server_id) in [("1", "10"), ("2", "11"), ("3", "10")] {
+        for (id, server_id) in [("1", "10"), ("2", "11"), ("3", "10"), ("4", "11")] {
             if id == "3" {
                 socket
                     .send(Message::text(
@@ -701,6 +702,13 @@ async fn replies_follow_server_emoji_changes_and_never_use_raw_codes_in_controls
             }
             let mut event = announcement(id, "command", "help");
             event["server_id"] = json!(server_id);
+            if id == "4" {
+                event["permissions"] = json!(
+                    (Mask::MANAGE_MESSAGES | Mask::READ_HISTORY)
+                        .bits()
+                        .to_string()
+                );
+            }
             exchange(&server, &mut socket, (event, json!({"private":true}))).await;
         }
         Ok(())
@@ -720,6 +728,8 @@ async fn replies_follow_server_emoji_changes_and_never_use_raw_codes_in_controls
     assert!(help["cards"][3].to_string().contains("/clear"));
     assert!(!replies[1].to_string().contains("/ticket"));
     assert!(!replies[1].to_string().contains("/clear"));
+    assert!(replies[3].to_string().contains("/clear"));
+    assert!(!replies[3].to_string().contains("/setup"));
     assert!(
         help["cards"][0]["text"]
             .as_str()
@@ -744,6 +754,9 @@ async fn replies_follow_server_emoji_changes_and_never_use_raw_codes_in_controls
     }
     assert_eq!(replies[1]["cards"].as_array().unwrap().len(), 2);
     assert!(replies[1]["cards"][1].to_string().contains("/id"));
+    for name in ["/flip", "/rps", "/teams"] {
+        assert!(replies[1]["cards"][1].to_string().contains(name));
+    }
     assert!(!replies[1].to_string().contains("/server"));
     assert!(replies[1..].iter().all(|r| !r.to_string().contains(":q_")));
     remove_fixture(&file).await;

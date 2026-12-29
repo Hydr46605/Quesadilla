@@ -16,6 +16,13 @@ const MAX_PENDING: usize = 128;
 const EXPIRY: Duration = Duration::from_secs(30);
 const BUDGET: Duration = Duration::from_millis(2200);
 
+pub(in crate::app) fn permitted(ctx: &Context) -> bool {
+    ctx.ids().permissions.is_some_and(|p| {
+        p.contains(PermissionMask::ADMINISTRATOR)
+            || p.contains(PermissionMask::MANAGE_MESSAGES | PermissionMask::READ_HISTORY)
+    })
+}
+
 struct Selection {
     person: MatadorId,
     nonce: MatadorId,
@@ -64,11 +71,7 @@ impl Cleanup {
                 "Usa /clear in un canale del server.",
             )));
         };
-        let permitted = ids.permissions.is_some_and(|p| {
-            p.contains(PermissionMask::ADMINISTRATOR)
-                || p.contains(PermissionMask::MANAGE_MESSAGES | PermissionMask::READ_HISTORY)
-        });
-        if !permitted {
+        if !permitted(ctx) {
             return Ok(refusal(if ids.permissions.is_none() {
                 tr(
                     "Matador didn't send your permissions for this action.",

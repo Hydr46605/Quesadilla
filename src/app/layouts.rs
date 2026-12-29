@@ -279,7 +279,7 @@ impl Layouts {
             ))
         }
         for (i, (key, when, body)) in rows.iter().enumerate() {
-            let label = format!("Backup {}", i + 1);
+            let label = format!("{} {}", tr("Backup", "Backup"), i + 1);
             let count = decode(body)?.items.len();
             card = card.field(
                 &label,
@@ -480,7 +480,12 @@ impl Layouts {
                     };
                     return Ok(back(ui::note(
                         why,
-                        &format!("{}: {done}. Stop: {}", tr("Created", "Creati"), item.name),
+                        &format!(
+                            "{}: {done}. {}: {}",
+                            tr("Created", "Creati"),
+                            tr("Stopped at", "Interrotto su"),
+                            session::display(&item.name)
+                        ),
                     )));
                 }
             }

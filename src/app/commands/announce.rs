@@ -23,7 +23,6 @@ const CANCEL: &str = "announce-cancel";
 const IMAGE: &str = "announce-image";
 const PICTURE: &str = "announce-picture";
 pub(crate) const OPEN: &str = "open-announcement";
-const UNAVAILABLE: &str = "No active announcement here. Start again with /announce.";
 
 /// Each configured server has one publisher and one pending form or preview.
 #[derive(Clone, Default)]
@@ -156,7 +155,7 @@ fn unavailable() -> Reply {
     ui::note(
         tr("Draft unavailable", "Bozza non disponibile"),
         tr(
-            UNAVAILABLE,
+            "No active announcement here. Start again with /announce.",
             "Non c'è una bozza attiva qui. Riapri /announce.",
         ),
     )

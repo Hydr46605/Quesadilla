@@ -167,7 +167,7 @@ impl Desk {
         };
         match args.as_slice() {
             [""] => self.list(scope, staff, "mine", false, 0).await,
-            ["list", mode, status, page] => {
+            ["list", mode, status @ ("open" | "closed"), page] => {
                 let Ok(page) = page.parse::<u32>() else {
                     return Ok(session::stale());
                 };
@@ -175,6 +175,7 @@ impl Desk {
                     .await
             }
             ["settings"] if admin => self.settings_view(scope).await,
+            ["summary"] if staff => self.summary(scope).await,
             ["faq"] => self.articles(scope, None, None).await,
             ["faq", rest @ ..] if admin => self.manage_article(ctx, scope, rest).await,
             ["answers", id, rev] if staff => self.articles(scope, None, Some((id, rev))).await,

@@ -4,13 +4,13 @@ The [binary](../../src/main.rs) chooses a mode before constructing the bot. Offl
 
 ## Torero integration
 
-Quesadilla is a standalone application. The private build temporarily uses a sibling `../Torero` checkout of version 1.9.2 for the observed gateway command format. Switch to the pinned registry package before publishing. The executable uses the default runtime without WebRTC. Keep protocol code in [Torero](https://github.com/Hydr46605/Torero) and publisher policy here.
+Quesadilla is a standalone application. The private build uses [Torero](https://github.com/Hydr46605/Torero) 1.10.0 at `../Torero` with `interaction-permissions`. Torero owns HTTP, gateway decoding and scheduling. Quesadilla owns server policy and user-visible behavior. See [fork setup](../../CONTRIBUTING.md#start-a-fork).
 
-1. The [router](../../src/app/commands/mod.rs) binds Torero commands to handlers. `--commands` and registration use the same catalog, appending the optional `/config` definition without opening storage. The listener binds that definition to the live panel. [Help](../../src/app/commands/help.rs) uses the same admin and publisher policies as the destinations. A shortcut is not a grant. Public ping and private status have distinct refresh routes.
+1. The [router](../../src/app/commands/mod.rs) binds the base commands. Both `--commands` and registration use [the catalog](../../src/app/greetings/mod.rs), which adds utilities and, when administrators are configured, server commands without opening storage. Only a configured listener installs the server handlers and runs migrations. [Help](../../src/app/commands/help.rs) checks the current audience. A shortcut is not a grant.
 2. `--register` runs [registration](../../src/app/command_registration.rs) and exits. Only explicit global cleanup can remove server-scoped rows. Both listener entry points (no arguments and `--listen`) skip this entire step, including the identity request.
 3. The [application](../../src/app/bot.rs) passes the client and router to `torero::Bot`. Torero waits for `READY`, reconnects without registering, and drains workers on shutdown. Eight workers share 64 queue slots by default. The 4.5-second budget includes queue time and reserves a second for the initial answer.
 4. Torero routes by kind and name. Buttons, menus and forms try an exact match before the prefix preceding `:`. Unmatched interactions get no answer. The SDK validates each `Reply` and attempts the initial HTTP answer once.
-5. The [observer](../../src/app/diagnostics.rs) normally receives only `READY`, with room for one pending observation. With greetings enabled it also receives `MEMBER_JOIN` and `MEMBER_LEAVE`, with 128 slots. The server count is a sample at connection time. There is no second directory reconstructed from a lossy queue.
+5. The [observer](../../src/app/diagnostics.rs) normally receives only `READY`, with room for one pending observation. With server settings enabled it also receives `MEMBER_JOIN` and `MEMBER_LEAVE`, with 128 slots. Role assignments on join do not depend on greetings being enabled. There is no second directory reconstructed from a lossy queue.
 
 ## Server greetings
 

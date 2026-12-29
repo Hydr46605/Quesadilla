@@ -7,7 +7,7 @@ use torero::{Context, Reply, Result, Router};
 use super::{Announcers, about, announce, ping};
 use crate::app::icon::{Icon, Icons};
 use crate::app::language::{Languages, tr};
-use crate::app::{greetings, ui};
+use crate::app::{greetings, ui, utility};
 use crate::config::AppConfig;
 
 pub(crate) const OPEN: &str = "open-help";
@@ -34,7 +34,17 @@ pub(super) fn register(
             .as_ref()
             .zip(ctx.ids().server_id.as_ref())
             .is_some_and(|(a, s)| a.serves(s));
-        let reply = home(admin, publish, tools, support, picture.as_deref(), &icons).map(|reply| {
+        let cleanup = ctx.ids().server_id.is_some() && utility::clear::permitted(&ctx);
+        let reply = home(
+            admin,
+            publish,
+            tools,
+            support,
+            cleanup,
+            picture.as_deref(),
+            &icons,
+        )
+        .map(|reply| {
             if ctx.kind() == Some(InteractionKind::Button) {
                 reply.update()
             } else {
@@ -53,6 +63,7 @@ fn home(
     publish: bool,
     tools_enabled: bool,
     support: bool,
+    cleanup: bool,
     picture: Option<&str>,
     icons: &Icons,
 ) -> Result<Reply> {
@@ -70,8 +81,8 @@ fn home(
             "Scrivi un annuncio qui. La bozza la vedi solo tu.",
         ),
         (false, false) => tr(
-            "Hi! Check my status or see what I do here.",
-            "Ciao! Qui puoi vedere se sono online e cosa faccio nel server.",
+            "Choose a tool below or type a command in chat.",
+            "Scegli uno strumento qui sotto o scrivi un comando in chat.",
         ),
     };
     let card = Card::new()
@@ -91,7 +102,7 @@ fn home(
             "/about",
             icons.text(
                 Icon::Info,
-                tr("Check my version.", "Scopri cosa posso fare."),
+                tr("Check my version.", "Controlla la versione."),
             ),
         );
     let mut reply = ui::private(ui::illustrated(card, picture)?);
@@ -102,17 +113,18 @@ fn home(
             icons.text(
                 Icon::Home,
                 tr(
-                    "Set up messages, moderation and support.",
-                    "Configura messaggi, moderazione e assistenza.",
+                    "Manage roles, messages, moderation and support.",
+                    "Gestisci ruoli, messaggi, moderazione e assistenza.",
                 ),
             ),
         );
         tools = tools
+            .field("/template", tr("Discord template", "Modello Discord"))
             .field(
-                "/template · /backup",
+                "/backup",
                 tr(
-                    "Import a Discord template or save this server's layout.",
-                    "Importa un modello Discord o salva la struttura del server.",
+                    "Save or restore a layout.",
+                    "Salva o ripristina la struttura.",
                 ),
             )
             .field(
@@ -174,52 +186,17 @@ fn home(
         );
     }
     if tools_enabled {
-        let mut utility = Card::new().title(tr("Utility", "Strumenti")).field(
-            "/id",
-            icons.text(
-                Icon::Info,
-                tr(
-                    "Find your ID and the channel and server IDs.",
-                    "Trova il tuo ID e quelli del canale e del server.",
-                ),
-            ),
-        );
-        utility = utility
-            .field(
-                "/member",
-                tr("Your server profile.", "Il tuo profilo nel server."),
-            )
-            .field(
-                "/permissions",
-                tr("Your current permissions.", "I tuoi permessi attuali."),
-            )
-            .field(
-                "/channel",
-                tr("Check your permissions.", "Controlla i tuoi permessi."),
-            )
-            .field(
-                "/roll · /choose",
-                tr(
-                    "Roll a die or pick an option.",
-                    "Lancia un dado o scegli tra alternative.",
-                ),
-            );
+        let mut utility = Card::new()
+            .title(tr("Utility", "Strumenti"))
+            .field(tr("Member", "Membro"), "/member · /id")
+            .field(tr("Permissions", "Permessi"), "/channel · /permissions")
+            .field(tr("Games", "Giochi"), "/rps · /flip · /roll")
+            .field(tr("Random draw", "Sorteggio"), "/choose · /teams");
         if admin {
-            utility = utility
-                .field(
-                    "/server",
-                    tr(
-                        "Count visible channels, roles and emoji.",
-                        "Consulta il numero di canali, ruoli ed emoji.",
-                    ),
-                )
-                .field(
-                    "/clear",
-                    tr(
-                        "Preview a cleanup of this channel.",
-                        "Scegli quanti messaggi eliminare da questo canale.",
-                    ),
-                );
+            utility = utility.field(tr("Server", "Server"), "/server");
+        }
+        if admin || cleanup {
+            utility = utility.field(tr("Cleanup", "Pulizia"), "/clear");
         }
         reply = reply.with_card(utility);
     }
@@ -243,7 +220,7 @@ fn home(
     if support {
         reply = reply
             .with_button(ui::button("desk:faq", "FAQ"))
-            .with_button(ui::button("desk", "Ticket"))
+            .with_button(ui::button("desk", tr("Ticket", "Ticket")))
             .with_button(ui::button("roles", tr("My roles", "I miei ruoli")));
     }
     if tools_enabled {

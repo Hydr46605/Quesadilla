@@ -1,4 +1,4 @@
-# Server greetings
+# Server administration
 
 ## Guided setup
 
@@ -95,9 +95,20 @@ before reconnecting. Older copies may re-enable earlier role rules.
 
 ## Utility
 
-`/id`, `/channel`, `/roll`, `/choose` and `/clear` work without a database
+`/id`, `/channel`, `/permissions`, `/member`, `/roll`, `/choose`,
+`/teams`, `/rps`, `/flip` and `/clear` work without a database
 or feature switch. With server settings, `/server` shows administrators
 what the gateway reported. Unknown counts do not mean zero.
+
+For `/teams`, enter 2 to 24 different names, up to 32 characters each,
+without mentions. Separate names with `,`, `、` or `，`. The optional
+`count` is 2 to 6 teams, never more than the number of players. The bot
+shuffles and deals names in turn, so teams differ by at most one player.
+It does not assess skill, store a roster or create Matador roles.
+The results of all three games are private. `/choose` accepts the same
+separators and treats names differing only in case as duplicates.
+
+### Cleanup
 
 The `server_utility` rows from 2.7 are preserved but no longer used.
 The caller must have current `MANAGE_MESSAGES` and `READ_HISTORY`
@@ -153,8 +164,11 @@ expire after five minutes. Each requester can have one open ticket per
 category per server. Selecting the same category opens the existing case.
 Pausing intake blocks new tickets and reopening but not ongoing replies.
 
-In **Staff queue**, filter by category, assignment, urgency or who owes
-a reply. Claim before responding. Only the requester and assigned operator
+In **Staff queue**, use **Queue overview** to see all open tickets,
+those awaiting staff, unassigned tickets, your assignments and urgent
+requests. Counts overlap: an urgent ticket may also be unassigned. Select
+a group to open its list. The archive starts unfiltered and never includes
+open cases. Claim before responding. Only the requester and assigned operator
 can reply. Use **Staff tools** for priority and internal notes. Notes are
 stored separately and are never included in the requester transcript.
 Closing requires confirmation. The requester can rate a closed ticket.
@@ -194,13 +208,17 @@ does not collect message content for a second scanner.
 ## Server language
 
 Choose **Language** on the initial `/setup` screen or in `/config`.
-Selecting **Italiano** or **English** changes bot replies and new templates
-for the entire server immediately. **Cancel** discards greeting drafts,
-not this language setting. Use **Lingua** to switch back. English is the
+Choose **English**, **Italiano**, **Español**, **日本語**, **简体中文**,
+**हिन्दी**, **Русский** or **Українська**. The selected language applies
+immediately to replies and new templates across this server. **Back**
+leaves it unchanged. To switch back, reopen the same section and select
+the native name. Changing languages does not edit earlier public panels.
+English is the
 default for unconfigured servers, direct messages and unavailable language
 lookups. Slash command names and catalog descriptions stay global. Saved
 messages, draft content, channel names and user-entered text are not translated.
-Back up the database before starting 2.6.0: migration 0004 adds `server_language`.
+Back up the database before starting 2.11.0. Migration 0011 copies the
+existing server preferences into a table that accepts all eight codes.
 
 ## Server icons
 

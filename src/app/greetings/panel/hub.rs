@@ -6,7 +6,7 @@ use super::view::control;
 use super::{Owner, Panel, Step};
 use crate::app::commands::{ANNOUNCE, HELP};
 use crate::app::icon::Icon;
-use crate::app::language::tr;
+use crate::app::language::{Language, tr};
 use crate::app::ui;
 
 impl Panel {
@@ -58,7 +58,7 @@ impl Panel {
                 ),
             )
             .field(
-                "Ticket",
+                tr("Ticket", "Ticket"),
                 tr(
                     "Create a public panel, customize topics and choose operators.",
                     "Crea il pannello pubblico, personalizza le categorie e scegli gli operatori.",
@@ -86,7 +86,7 @@ impl Panel {
         };
         options = options
             .field(tr("Icons", "Icone"), icons.text(Icon::Wink, &pack))
-            .field(tr("Language", "Lingua"), tr("English", "Italiano"));
+            .field(tr("Language", "Lingua"), Language::current().name());
         let mut reply = ui::private(ui::illustrated(
             intro,
             self.settings.settings_art.as_deref(),
@@ -98,7 +98,7 @@ impl Panel {
         )?)
         .with_button(ui::button("roles:settings", tr("Roles", "Ruoli")))
         .with_button(ui::button("moderate", tr("Moderation", "Moderazione")))
-        .with_button(ui::button("desk:settings", "Ticket"))
+        .with_button(ui::button("desk:settings", tr("Ticket", "Ticket")))
         .with_button(ui::button("desk:faq", "FAQ"))
         .with_button(ui::button(
             "layout",

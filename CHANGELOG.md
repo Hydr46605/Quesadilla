@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.0] - 2026-12-29
+
+### Added
+
+- Server-wide Spanish, Japanese, Simplified Chinese, Hindi, Russian and Ukrainian. The six catalogs are embedded in the executable.
+- Private `/flip`, `/rps` and `/teams` without a storage requirement.
+- A staff queue overview linking to open, waiting, urgent, unassigned and personally assigned tickets.
+- A fork walkthrough, offline vocabulary check and migration tests.
+
+### Fixed
+
+- Show cleanup in Help for eligible non-admin moderators. Give `/config` a title matching its scope.
+- Clear open-queue filters in the archive and reject ambiguous template resource IDs.
+- Accept Japanese and Chinese separators in `/choose` and reject duplicate options regardless of case.
+
+### Upgrade
+
+Back up the database before migration 0011. Stop older listeners before selecting a new language. Inspect `--commands` and register the new definitions separately. Existing messages, role rules and panel posts are not rewritten.
+
 ## [2.10.0] - 2026-12-29
 
 ### Added

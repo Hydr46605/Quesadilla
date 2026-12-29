@@ -43,14 +43,14 @@ pub fn catalog(router: &Router, enabled: bool) -> Vec<Command> {
 fn setup() -> Command {
     Command::chat(
         "setup",
-        "Set up automatic messages, moderation, tickets, icons and language",
+        "Set up roles, support, moderation, messages, layouts and language",
     )
 }
 
 pub(super) fn definition() -> Command {
     Command::chat(
         "config",
-        "Edit server messages, moderation, tickets and language",
+        "Check current greetings and edit your server settings",
     )
 }
 

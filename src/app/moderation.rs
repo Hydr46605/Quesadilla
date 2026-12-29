@@ -291,7 +291,7 @@ impl Moderation {
                 .title(format!("{}. {state} · {}", i + 1, session::age(*created)))
                 .text(session::display(reason));
             if staff {
-                card = card.footer(format!("Staff: {author}"));
+                card = card.footer(format!("{}: {author}", tr("Staff", "Staff")));
                 if revoked.is_none() {
                     reply = reply.with_button(ui::button(
                         &format!("moderate:revoke:{id}"),

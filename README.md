@@ -6,7 +6,7 @@ Quesadilla is a [Matador](https://matador.chat) bot built with [Torero](https://
 
 **[Run the bot](#run-the-bot) · [Post a notice](#post-a-notice) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification)**
 
-Run the standalone executable with a bot token. Only [server settings](#server-greetings) use a database. Local SQLite support is built in. Building your own bot? Start with the [Torero API](https://docs.rs/torero/1.9.1/torero/) or [follow a ping](#follow-a-ping) through Quesadilla.
+Run the standalone executable with a bot token. Basic tools and games need no database. Configuring server admins enables SQLite or PostgreSQL for greetings, roles, support, moderation and backups. Building your own bot? Start with the [fork guide](CONTRIBUTING.md#start-a-fork) or [follow a ping](#follow-a-ping).
 
 ## Run the bot
 
@@ -15,7 +15,7 @@ Run the standalone executable with a bot token. Only [server settings](#server-g
 
 ### Choose a build
 
-**Standalone:** Download the [latest release](https://github.com/Hydr46605/Quesadilla/releases/latest) for Windows x64, Linux x64 or macOS on Apple silicon. [Verify the checksum](#verification), extract the archive and open a terminal in the extracted directory. Each archive contains the executable, `.env.example` and `LICENSE`. Rust is not required.
+**Standalone:** For this private version, use the matching local archive. The [public downloads](https://github.com/Hydr46605/Quesadilla/releases/latest) may have different commands and settings. [Verify the checksum](#verification), extract the archive and check `quesadilla --version` in the extracted directory. Rust is not required.
 
 **Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
@@ -73,6 +73,9 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | `/permissions` | Inspect the permission flags Matador sent with this interaction. |
 | `/roll` | Roll a die privately. Default: six sides. Range: 2 to 1000. |
 | `/choose` | Pick from 2 to 10 comma-separated alternatives. |
+| `/flip` | Toss a coin privately. Choose **Flip again** to update the result. |
+| `/rps` | Play rock, paper, scissors with the bot. Pick another move for a new round. |
+| `/teams` | Try `/teams names:Ada, Bo, Cam, Di, Eli count:2`. The two teams will have three and two players. |
 | `/clear` | Review and delete up to 10 recent messages. No setup. See [permissions and limits](docs/greetings.md#utility). |
 | `/mod` | Open the staff panel for warnings, filters and the action log. |
 | `/kick`, `/ban`, `/unban` | Review a removal, ban or ban reversal with a private reason. Configured server owner only. |
@@ -85,7 +88,7 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
 | `/config` | Edit messages, icons, language, moderation and ticket intake. |
 
-`/id`, `/channel`, `/member`, `/permissions`, `/roll`, `/choose` and `/clear` do not require storage.
+`/id`, `/channel`, `/member`, `/permissions`, `/roll`, `/choose`, `/flip`, `/rps`, `/teams` and `/clear` do not require storage.
 The server settings group enables roles, FAQ, layouts, the ticket desk, warning records, AutoMod
 and `/server`. **Configuration admins can read all tickets and warnings
 for their server.** Ticket operators can see the full desk but do not gain
@@ -112,7 +115,9 @@ To use your own picture, run `quesadilla --upload-image "workshop.png"` and past
 
 Set `MATADOR_CONFIG_ADMINS=123:456` with your server and person IDs. Use `--commands` and `--check` to inspect the setup offline. Register once when adding or removing `/config` or `/setup`, then start a listener with the same settings. Installation does not enable greetings or create emoji.
 
-For a guided start, open `/setup` or choose **Start setup** in `/help`. **Language** switches the server between English and Italian immediately without rewriting saved messages. Choose **Auto messages**, then select one or both greetings. Pick a channel for each, edit the previews and continue to the [optional icon break](docs/greetings.md#server-icons). Review the cards together before saving. To make a quick change later:
+Open `/setup` or choose **Start setup** in `/help`. [Language](docs/greetings.md#server-language) changes bot replies for everyone on the server: English, Italiano, Español, 日本語, 简体中文, हिन्दी, Русский or Українська. Saved text stays as written.
+
+Choose **Auto messages**, then select one or both greetings. Pick a channel for each, edit the previews and continue to the [optional icon break](docs/greetings.md#server-icons). Review the cards together before saving. To make a quick change later:
 
 1. Open `/config` in a server channel. Choose **Welcome** or **Goodbye**, then **Channel** to select a destination in that server.
 2. **Edit text** replaces the title and message. **Image** accepts a media key, `default` or `none`. **Next style** cycles through the available card and plain text formats.
@@ -145,7 +150,7 @@ sequenceDiagram
     T->>M: POST one interaction answer
 ```
 
-[Quesadilla](src/app/bot.rs) passes the [command router](src/app/commands/mod.rs) to [Torero's `Bot`](https://docs.rs/torero/1.9.1/torero/runtime/struct.Bot.html). By default, eight workers share a queue of 64. The [ping handler](src/app/commands/ping.rs) returns a `Reply`. Torero sends it back to Matador.
+[Quesadilla](src/app/bot.rs) passes the [command router](src/app/commands/mod.rs) to Torero's `Bot`. By default, eight workers share a queue of 64. The [ping handler](src/app/commands/ping.rs) returns a `Reply`. Torero sends it back to Matador.
 
 Matador allows five seconds. Quesadilla budgets 4.5 seconds locally, including queue time, and reserves the final second for the answer. It cancels late handlers and never retries the first answer. [The runtime test](tests/runtime.rs) exercises this route with a local gateway and HTTP server.
 
@@ -166,9 +171,9 @@ fn main() -> Result<()> {
 }
 ```
 
-Register a command in [the router](src/app/commands/mod.rs). Add its description and audience to [Help](src/app/commands/help.rs) separately. Inspect `cargo run --locked -- --commands` before any explicit registration.
+This standalone example only exercises a router. To ship the command, add it to `build` in [the bot router](src/app/commands/mod.rs) before `Ok(router)`, not to `main`. Use `languages.wrap` like [About](src/app/commands/about.rs), then document the command in [Help](src/app/commands/help.rs). For storage-backed commands, follow [the two registration paths](CONTRIBUTING.md#choose-a-command-path).
 
-For options, see [showcase](src/app/commands/showcase.rs) and [its routing tests](tests/interaction_router.rs). Read values through [Torero's `Context`](https://docs.rs/torero/1.9.1/torero/runtime/struct.Context.html). Buttons, menus and forms match an exact ID before the prefix preceding `:`. This is a routing convention, not a permission check.
+For options and buttons, follow `/teams` and `/rps` from [registration](src/app/utility.rs) to [the handlers](src/app/utility/games.rs) and [routing tests](src/app/greetings/support_tests.rs). Inspect `cargo run --locked -- --commands` before any explicit registration. Do not run `--register` as a test.
 
 ## Configuration
 
@@ -201,6 +206,7 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 Install `rustfmt`, `clippy` and `cargo-audit` for development. Tests use loopback servers and synthetic inputs. They never require a real bot token.
 
 ```sh
+python locales/check.py
 cargo fmt --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --locked

@@ -116,6 +116,51 @@ async fn settings_shortcut_opens_the_real_panel_and_rechecks_current_authority()
 }
 
 #[tokio::test]
+async fn every_language_switch_updates_setup_and_survives_a_new_router() {
+    let (router, store) = panel().await;
+    let mut start = route(&router, interaction(1, "setup")).await;
+    for (i, lang) in Language::ALL
+        .into_iter()
+        .cycle()
+        .skip(1)
+        .take(8)
+        .enumerate()
+    {
+        let id = 10 * (i as u32 + 1);
+        let control = start["buttons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|b| b["id"].as_str().filter(|v| v.starts_with("cfg:language:")))
+            .unwrap();
+        let menu = route(&router, interaction(id, control)).await;
+        assert_eq!(
+            menu["buttons"].as_array().unwrap().len(),
+            Language::ALL.len() + 1
+        );
+        start = route(&router, click(id + 1, &menu, lang.name())).await;
+        assert!(start.to_string().contains(lang.name()));
+        assert!(start.to_string().contains("/setup"));
+        let mut fresh = Router::new();
+        Panel::register(
+            &mut fresh,
+            store.clone(),
+            Arc::new(config(None).servers.unwrap()),
+        )
+        .unwrap();
+        let after = route(&fresh, interaction(id + 2, "setup")).await;
+        assert_eq!(after["cards"], start["cards"]);
+        let mut other = interaction(id + 3, "setup");
+        other["server_id"] = json!("11");
+        let other = route(&fresh, other).await;
+        assert_eq!(other["cards"][0]["title"], "Set up Quesadilla");
+        if lang != Language::English {
+            assert_ne!(after["cards"][0]["title"], other["cards"][0]["title"]);
+        }
+    }
+}
+
+#[tokio::test]
 async fn language_is_admin_only_server_scoped_and_keeps_saved_greeting_text() {
     let store = Store::open("sqlite::memory:").await.unwrap();
     let server = ServerId::parse("10").unwrap();
@@ -178,7 +223,7 @@ async fn language_is_admin_only_server_scoped_and_keeps_saved_greeting_text() {
     let home = route(&router, interaction(13, "config")).await;
     let menu = route(&router, click(14, &home, "Lingua")).await;
     let home = route(&router, click(15, &menu, "English")).await;
-    assert_eq!(home["cards"][0]["title"], "Server greetings");
+    assert_eq!(home["cards"][0]["title"], "Server settings");
     assert_eq!(
         store
             .read(&server, Kind::Welcome)

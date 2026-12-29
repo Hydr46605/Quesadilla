@@ -199,19 +199,19 @@ impl Panel {
                     .pick_language(ctx, owner, channel, setup::Origin::Settings)
                     .await;
             }
-            (Screen::Language(origin, previous), "en" | "it" | "back", true) => {
-                let language = match action {
-                    "it" => Language::Italian,
-                    "en" => Language::English,
-                    _ => Language::current(),
-                };
-                if action != "back" {
+            (Screen::Language(origin, previous), _, true) => {
+                let language = if action == "back" {
+                    Language::current()
+                } else {
+                    let Some(language) = Language::parse(action) else {
+                        return Ok(expired());
+                    };
                     match self.store.set_language(server, previous, language).await {
-                        Ok(true) => {}
+                        Ok(true) => language,
                         Ok(false) => return Ok(expired()),
                         Err(_) => return Ok(unavailable()),
                     }
-                }
+                };
                 return language
                     .scope(async {
                         match origin {
