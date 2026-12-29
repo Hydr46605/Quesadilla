@@ -4,13 +4,19 @@ The [binary](../../src/main.rs) chooses a mode before constructing the bot. Offl
 
 ## Torero integration
 
-Quesadilla is a standalone application. Cargo resolves the pinned `torero` dependency from crates.io, not a sibling checkout. The executable uses the default runtime without WebRTC. Keep protocol code in [Torero](https://github.com/Hydr46605/Torero/tree/v1.1.0) and publisher policy here.
+Quesadilla is a standalone application. Cargo resolves the pinned `torero` dependency from crates.io, not a sibling checkout. The executable uses the default runtime without WebRTC. Keep protocol code in [Torero](https://github.com/Hydr46605/Torero/tree/v1.9.1) and publisher policy here.
 
 1. The [router](../../src/app/commands/mod.rs) binds Torero commands to handlers. `--commands`, `/help` and registration all read `Router::commands()`. Build `/help` last to include every unrestricted command.
-2. Without arguments, [registration](../../src/app/command_registration.rs) replaces one nonempty command list. Only an explicit global cleanup can remove server-scoped rows. `--listen` skips this entire step, including the identity request.
-3. The [application](../../src/app/bot.rs) passes the same client and router to `torero::Bot`. Torero waits for `READY`, reconnects without registering, and drains workers on shutdown. Eight workers share 64 queue slots. The 4.5-second budget includes queue time and reserves a second for the initial answer.
+2. `--register` runs [registration](../../src/app/command_registration.rs) and exits. In 1.3, no arguments still register before listening. Only explicit global cleanup can remove server-scoped rows. `--listen` skips this entire step, including the identity request.
+3. The [application](../../src/app/bot.rs) passes the client and router to `torero::Bot`. Torero waits for `READY`, reconnects without registering, and drains workers on shutdown. Eight workers share 64 queue slots by default. The 4.5-second budget includes queue time and reserves a second for the initial answer.
 4. Torero routes by kind and name. Buttons, menus and forms try an exact match before the prefix preceding `:`. Unmatched interactions get no answer. The SDK validates each `Reply` and attempts the initial HTTP answer once.
-5. A separate [observer](../../src/app/server_installations.rs) counts visible servers. Torero drops observations if its 32-slot queue fills. Each observed `READY` replaces the snapshot. No authorization check reads this count.
+5. The [observer](../../src/app/diagnostics.rs) receives only `READY`, with room for one pending observation. The server count is a sample at connection time. There is no second directory reconstructed from a lossy queue.
+
+## Runtime diagnostics
+
+Torero updates the optional server cache before filtering activity. It counts servers, channels, members, roles, assignments and channel exceptions. It holds identifiers and permission metadata, not message bodies. On disconnect the cache clears. Invalid data or an exceeded budget makes the cache unavailable until a valid `READY`. Commands continue running. Neither the cache nor a role position proves permission.
+
+Every minute and after workers stop, the process reports cumulative interaction counters for that shard. `rejected` counts failed queue admissions; `expired` counts admitted jobs that ran out of time. `unmatched` indicates a missing local route. `answered` includes successful private fallbacks, so it can overlap `handler_errors` or `panics`. Check `answer_errors` separately. `observer_full` and `observer_closed` concern diagnostics, not command delivery. Counters reset on process restart, not reconnect.
 
 ## Announcement lifecycle
 

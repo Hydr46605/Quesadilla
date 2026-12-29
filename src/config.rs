@@ -1,3 +1,5 @@
+mod runtime;
+
 use std::collections::HashMap;
 use std::env::VarError;
 use std::fs::File;
@@ -11,6 +13,8 @@ use torero::{BotToken, Gateway, GatewayShard, Url};
 use crate::app::command_registration::CommandRegistration;
 use crate::app::commands::Announcers;
 use crate::error::{QuesadillaError, Result};
+
+pub use runtime::RuntimeSettings;
 
 const TOKEN_VARIABLE: &str = "MATADOR_TOKEN";
 const URL_VARIABLE: &str = "MATADOR_URL";
@@ -29,6 +33,7 @@ pub struct AppConfig {
     pub base_url: Url,
     pub command_registration: CommandRegistration,
     pub gateway_shard: Option<GatewayShard>,
+    pub runtime: RuntimeSettings,
     pub showcase_needs: PermissionMask,
 }
 
@@ -39,6 +44,9 @@ pub struct EnvironmentValues<'a> {
     pub command_server_id: Option<&'a str>,
     pub delete_server_scoped_commands: Option<&'a str>,
     pub gateway_shard: Option<&'a str>,
+    pub workers: Option<&'a str>,
+    pub queue_capacity: Option<&'a str>,
+    pub cache_entries: Option<&'a str>,
     pub showcase_needs: Option<&'a str>,
     pub test_server_id: Option<&'a str>,
 }
@@ -74,6 +82,9 @@ impl AppConfig {
         let command_server_id = setting(COMMAND_SERVER_VARIABLE, file)?;
         let delete_server_scoped_commands = setting(PRUNE_COMMANDS_VARIABLE, file)?;
         let gateway_shard = setting(SHARD_VARIABLE, file)?;
+        let workers = setting(runtime::WORKERS, file)?;
+        let queue_capacity = setting(runtime::QUEUE, file)?;
+        let cache_entries = setting(runtime::CACHE, file)?;
         let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, file)?;
         let test_server_id = setting(REMOVED_TEST_SERVER_VARIABLE, file)?;
         Self::parse(EnvironmentValues {
@@ -82,6 +93,9 @@ impl AppConfig {
             command_server_id: command_server_id.as_deref(),
             delete_server_scoped_commands: delete_server_scoped_commands.as_deref(),
             gateway_shard: gateway_shard.as_deref(),
+            workers: workers.as_deref(),
+            queue_capacity: queue_capacity.as_deref(),
+            cache_entries: cache_entries.as_deref(),
             showcase_needs: showcase_needs.as_deref(),
             test_server_id: test_server_id.as_deref(),
         })
@@ -102,6 +116,7 @@ impl AppConfig {
             base_url,
             command_registration,
             gateway_shard,
+            runtime: RuntimeSettings::parse(&input)?,
             showcase_needs: parse_showcase_needs(input.showcase_needs)?,
         })
     }

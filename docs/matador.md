@@ -37,7 +37,7 @@ Bots hear events through one WebSocket at:
 /api/v1/gateway
 ```
 
-The same bot authorization header is used. Every event has a type in `t` and data in `d`. `READY` arrives first and carries the state the bot can see. Live observation confirms that the test application's `READY` payload contains a top-level `servers` array whose entries include an `id` alongside server metadata, channels, members, and roles. Quesadilla keeps only those ids and discards the rest at the boundary. If the connection drops, clients reconnect with increasing delay; the next `READY` brings the bot up to date. Large bots can shard with `?shard=index,count`; the index is zero-based, so shard zero of four uses `?shard=0,4`. Direct messages go to shard zero.
+The same bot authorization header is used. Every event has a type in `t` and data in `d`. `READY` arrives first and carries the state the bot can see. Live observation confirms that the test application's `READY` payload contains a top-level `servers` array whose entries include an `id` alongside server metadata, channels, members, and roles. By default Quesadilla logs the visible server count and drops the snapshot. Operators may opt into [Torero's bounded cache](architecture/README.md#runtime-diagnostics). If the connection drops, clients reconnect with increasing delay; the next `READY` brings the bot up to date. Large bots can shard with `?shard=index,count`; the index is zero-based, so shard zero of four uses `?shard=0,4`. Direct messages go to shard zero.
 
 The gateway event vocabulary includes `SERVER_CREATE`, `SERVER_UPDATE`, and `SERVER_DELETE`. Their exact payload shapes are not part of the authoritative embedded documentation. Quesadilla treats create/delete id extraction as opportunistic, ignores unsupported shapes, and relies on the next authoritative `READY` for repair.
 
@@ -168,7 +168,7 @@ Exceeding a limit returns HTTP 429 with code `slow_down`. Torero retries eligibl
 
 ## Library availability
 
-Quesadilla uses [Torero 1.1.0](https://docs.rs/torero/1.1.0/torero/), an independent Rust SDK. See its [coverage notes](https://github.com/Hydr46605/Torero/blob/v1.1.0/docs/architecture/overview.md) for the distinction between documented bot operations and community observations.
+Quesadilla uses [Torero 1.9.1](https://docs.rs/torero/1.9.1/torero/), an independent Rust SDK. See its [coverage notes](https://github.com/Hydr46605/Torero/blob/v1.9.1/docs/architecture/overview.md) for the distinction between documented bot operations and community observations.
 
 An unofficial Python package named `matador-chat` exists, but it is new, has very little public history, is not affiliated with Matador, and includes selfbot functionality. It is useful as evidence that the HTTP API is reachable, but it is not a suitable dependency or implementation base for Quesadilla.
 

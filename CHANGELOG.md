@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-29
+
+Quesadilla now uses [Torero 1.9.1](https://crates.io/crates/torero/1.9.1). Existing command definitions and publisher checks are unchanged.
+
+**Migration:** In this version, starting without arguments still replaces the selected command list. Switch deployment scripts to `quesadilla --register` once when definitions change, then `quesadilla --listen` for each shard. The next major version will listen by default.
+
+- `--register` deploys the catalog and exits without starting the gateway. Review `--check` first, especially if server-scoped cleanup is enabled.
+- `MATADOR_WORKERS` and `MATADOR_QUEUE_CAPACITY` tune per-shard concurrency. The defaults remain 8 workers and 64 pending interactions.
+- The bot filters unused gateway activity and no longer reconstructs a server directory from potentially dropped observations. Set `MATADOR_CACHE_ENTRIES` to opt into the bounded SDK cache.
+- Logs show cumulative runtime counters every minute and after worker shutdown. These counters contain no interaction content or user identifiers.
+
 ## [1.2.0] - 2026-12-28
 
 Quesadilla now runs on [Torero 1.1.0](https://crates.io/crates/torero/1.1.0). The SDK is part of the executable. You don't need to install Rust or Torero to run a release build.

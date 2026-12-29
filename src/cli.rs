@@ -14,6 +14,7 @@ With no arguments, replace the configured Matador command list and run the bot.
 Set MATADOR_TOKEN in the environment or in .env in the working directory.
 
   --listen        Answer interactions without replacing or deleting commands
+  --register      Replace the selected catalog, apply configured cleanup and exit
 
 Online check (official Matador only):
   --probe         Check bot identity and READY without registering or answering
@@ -48,6 +49,7 @@ impl Action {
             "--check" => Some(Self::Check),
             "--probe" => Some(Self::Probe),
             "--listen" => Some(Self::Run(Startup::ListenOnly)),
+            "--register" => Some(Self::Run(Startup::RegisterOnly)),
             _ => None,
         }
     }
@@ -85,7 +87,7 @@ pub fn print_commands() -> Result<()> {
 
 pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
     println!("Configuration valid locally. No network requests made.");
-    println!("Startup plan without arguments (--listen skips registration and deletion):");
+    println!("Registration plan (no arguments or --register; --listen skips all catalog changes):");
     println!("/announce enabled: {}", announcers.enabled());
     match &config.command_registration {
         CommandRegistration::Server(_) => println!("Replace commands on one configured server"),
@@ -94,12 +96,21 @@ pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
         } => {
             println!("Replace global commands");
             if *prune_server_scoped_commands {
-                println!("WARNING: startup will delete server-scoped commands.");
+                println!("WARNING: registration will delete all server-scoped commands.");
             }
         }
     }
     if let Some(shard) = config.gateway_shard {
         println!("Gateway shard: {shard}");
+    }
+    println!(
+        "Per shard: {} workers, {} pending interactions",
+        config.runtime.workers(),
+        config.runtime.queue_capacity()
+    );
+    match config.runtime.cache_entries() {
+        Some(entries) => println!("Server cache: up to {entries} entries per shard"),
+        None => println!("Server cache: disabled"),
     }
     println!(
         "/showcase permission mask: {}",

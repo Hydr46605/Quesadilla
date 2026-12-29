@@ -1,7 +1,7 @@
 use std::process::{Command, Output};
 
 use quesadilla::app::commands;
-use wiremock::matchers::{header, method, path, query_param};
+use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn binary() -> Command {
@@ -117,6 +117,83 @@ fn check_describes_destructive_startup_without_connecting() {
 }
 
 #[test]
+fn check_reports_runtime_limits_and_rejects_invalid_settings_offline() {
+    let check = |options: &[(&str, &str)]| {
+        binary()
+            .arg("--check")
+            .env("MATADOR_TOKEN", "local-marker")
+            .envs(options.iter().copied())
+            .output()
+            .unwrap()
+    };
+    let defaults = check(&[]);
+    assert!(defaults.status.success());
+    assert!(output_text(&defaults).contains("8 workers, 64 pending"));
+    assert!(output_text(&defaults).contains("Server cache: disabled"));
+    let custom = check(&[
+        ("MATADOR_WORKERS", "64"),
+        ("MATADOR_QUEUE_CAPACITY", "1024"),
+        ("MATADOR_CACHE_ENTRIES", "100000"),
+    ]);
+    assert!(custom.status.success());
+    assert!(output_text(&custom).contains("64 workers, 1024 pending"));
+    assert!(output_text(&custom).contains("100000 entries"));
+    for (key, excess) in [
+        ("MATADOR_WORKERS", "65"),
+        ("MATADOR_QUEUE_CAPACITY", "1025"),
+        ("MATADOR_CACHE_ENTRIES", "100001"),
+    ] {
+        for raw in ["0", "+1", "", " 8", excess, "private-marker"] {
+            let output = check(&[(key, raw)]);
+            assert!(!output.status.success(), "{key} accepted {raw:?}");
+            assert!(output_text(&output).contains(key));
+            assert!(!output_text(&output).contains("marker"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway() {
+    let server = MockServer::start().await;
+    let preview = binary()
+        .arg("--commands")
+        .env("MATADOR_ANNOUNCERS", "10:20")
+        .output()
+        .unwrap();
+    let commands: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    Mock::given(method("GET"))
+        .and(path("/api/v1/bot"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id":"8"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v1/apps/8/commands"))
+        .and(query_param("server", "10"))
+        .and(body_json(commands))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let origin = server.uri();
+    let output = tokio::task::spawn_blocking(move || {
+        binary()
+            .arg("--register")
+            .env("MATADOR_TOKEN", "local-marker")
+            .env("MATADOR_COMMAND_SERVER_ID", "10")
+            .env("MATADOR_ANNOUNCERS", "10:20")
+            .env("MATADOR_URL", origin)
+            .output()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(output.status.success(), "{}", output_text(&output));
+    assert!(!output_text(&output).contains("marker"));
+    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+}
+
+#[test]
 fn probe_refuses_custom_origins_before_sending_credentials() {
     let output = binary()
         .arg("--probe")
@@ -156,6 +233,7 @@ async fn listen_connects_to_the_shard_without_registration_or_pruning() {
     .unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(output_text(&output).contains("403"));
+    assert!(output_text(&output).contains("interaction totals"));
     assert!(!output_text(&output).contains("marker"));
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
@@ -166,6 +244,7 @@ fn invalid_arguments_never_start_the_bot_or_echo_values() {
         vec!["marker"],
         vec!["--check", "marker"],
         vec!["--listen", "--check"],
+        vec!["--register", "--listen"],
     ] {
         let output = binary().args(args).output().unwrap();
         assert_eq!(output.status.code(), Some(2));

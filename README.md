@@ -6,7 +6,7 @@ Quesadilla is a [Matador](https://matador.chat) bot built with [Torero](https://
 
 **[Run the bot](#run-the-bot) · [Post a notice](#post-a-notice) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification)**
 
-Run the standalone executable with a bot token. You don't need a database, an inbound port or a personal account session. Building your own bot? Start with the [Torero API](https://docs.rs/torero/1.1.0/torero/) or [follow a ping](#follow-a-ping) through Quesadilla.
+Run the standalone executable with a bot token. You don't need a database, an inbound port or a personal account session. Building your own bot? Start with the [Torero API](https://docs.rs/torero/1.9.1/torero/) or [follow a ping](#follow-a-ping) through Quesadilla.
 
 ## Run the bot
 
@@ -17,7 +17,7 @@ Run the standalone executable with a bot token. You don't need a database, an in
 
 **Standalone:** Download the [latest release](https://github.com/Hydr46605/Quesadilla/releases/latest) for Windows x64, Linux x64 or macOS on Apple silicon. [Verify the checksum](#verification), extract the archive and open a terminal in the extracted directory. Each archive contains the executable, `.env.example` and `LICENSE`. Rust is not required.
 
-**Upgrading from 1.1.0:** Stop the bot, replace the executable and keep your `.env`. The command definitions haven't changed. If your settings are unchanged, restart with `--listen`. Torero comes built into the executable.
+**Upgrading from 1.2.0:** Keep your `.env`. The command definitions haven't changed. Restart with `--listen`. For future catalog changes, run `--register` once before restarting listeners. These two explicit flags will also work when the next major version switches to listening by default.
 
 **From source:** Use a recent stable Rust toolchain, clone this repository and run these commands from its root. Neither command needs a token.
 
@@ -32,12 +32,13 @@ cargo run --locked -- --commands
 2. If you have no `.env` yet, copy [`.env.example`](.env.example) to `.env` in the directory where you will run Quesadilla. Keep this file private.
 3. Set `MATADOR_TOKEN` in `.env` or the process environment. Set the development server ID before starting. The built-in commands use interactions and do not require access to everyone's message content.
 4. Check the registration plan with `--check`. To test authentication and gateway access without registering commands, run `--probe`. Use the same working directory throughout.
+5. For a new installation, register the catalog once. On subsequent starts, skip that step.
 
-| Build | Check locally | Start |
-| --- | --- | --- |
-| Windows archive | `.\quesadilla.exe --check` | `.\quesadilla.exe` |
-| Linux or macOS archive | `./quesadilla --check` | `./quesadilla` |
-| Source | `cargo run --locked -- --check` | `cargo run --locked` |
+| Build | Check locally | Register once | Listen |
+| --- | --- | --- | --- |
+| Windows archive | `.\quesadilla.exe --check` | `.\quesadilla.exe --register` | `.\quesadilla.exe --listen` |
+| Linux or macOS archive | `./quesadilla --check` | `./quesadilla --register` | `./quesadilla --listen` |
+| Source | `cargo run --locked -- --check` | `cargo run --locked -- --register` | `cargo run --locked -- --listen` |
 
 Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop with Ctrl+C. On Unix, SIGTERM also starts a graceful shutdown.
 
@@ -45,7 +46,8 @@ Wait for `gateway is ready`, then send `/ping` in Matador. Expect `Pong.` Stop w
 
 | Goal | Arguments | Changes on Matador |
 | --- | --- | --- |
-| First installation or changed definitions | No arguments | Replace the selected catalog once, optionally prune, then answer interactions. |
+| First installation or changed definitions | `--register` | Replace the selected catalog once, optionally prune, then exit. |
+| Legacy combined startup | No arguments | Replace the catalog, optionally prune, then listen. |
 | Restart or run another shard | `--listen` | Answer interactions, including authorized posts. Never replace or delete commands, even if cleanup is enabled. |
 | Check connectivity only | `--probe` | Verify identity and wait for `READY`. No registration or replies. |
 
@@ -68,7 +70,7 @@ For example, `cargo run --locked -- --listen` runs from source. Use one process 
 ## Post a notice
 
 1. Set `MATADOR_ANNOUNCERS=123:456` in `.env`, replacing `123` with your server ID and `456` with the publisher's person ID. For another server, append a comma and another pair. The bot accepts one publisher per server.
-2. Run `--check`, then start without arguments to register `/announce`. Other people may see it, but only the specified publisher can use it. When disabling the command, register again to remove it from the picker.
+2. Run `--check`, then `--register` and restart listeners to enable `/announce`. Other people may see it, but only the specified publisher can use it. When disabling the command, register again to remove it from the picker.
 3. In the destination channel, run `/announce`. Enter a title such as `Library hours` and a message such as `The library stays open until 8 pm on Thursday.` Use up to 80 characters for the title and 1,000 for the message. Leave out `@` to avoid notifications.
 4. Check the private preview. Choose **Post to this channel** or **Discard**. Each step expires after five minutes. Starting another draft in the same server replaces the previous one.
 
@@ -89,7 +91,7 @@ sequenceDiagram
     T->>M: POST one interaction answer
 ```
 
-[Quesadilla](src/app/bot.rs) passes the [command router](src/app/commands/mod.rs) to [Torero's `Bot`](https://docs.rs/torero/1.1.0/torero/runtime/struct.Bot.html). Eight workers share a queue of 64. The [ping handler](src/app/commands/ping.rs) returns a `Reply`. Torero sends it back to Matador.
+[Quesadilla](src/app/bot.rs) passes the [command router](src/app/commands/mod.rs) to [Torero's `Bot`](https://docs.rs/torero/1.9.1/torero/runtime/struct.Bot.html). By default, eight workers share a queue of 64. The [ping handler](src/app/commands/ping.rs) returns a `Reply`. Torero sends it back to Matador.
 
 Matador allows five seconds. Quesadilla budgets 4.5 seconds locally, including queue time, and reserves the final second for the answer. It cancels late handlers and never retries the first answer. [The runtime test](tests/runtime.rs) exercises this route with a local gateway and HTTP server.
 
@@ -110,9 +112,9 @@ fn main() -> Result<()> {
 }
 ```
 
-In [the existing router](src/app/commands/mod.rs), insert only the `router.chat(...)` call before `register_help(&mut router)?;` so `/help` includes the new command. Run `cargo run --locked -- --commands` to inspect the JSON, then start without arguments to deploy it.
+In [the existing router](src/app/commands/mod.rs), insert only the `router.chat(...)` call before `register_help(&mut router)?;` so `/help` includes the new command. Run `cargo run --locked -- --commands` to inspect the JSON, then `cargo run --locked -- --register` to deploy it. Restart listeners with the new build.
 
-For options, see [showcase](src/app/commands/showcase.rs) and [its routing tests](tests/interaction_router.rs). Read values through [Torero's `Context`](https://docs.rs/torero/1.1.0/torero/runtime/struct.Context.html). Buttons, menus and forms match an exact ID before the prefix preceding `:`. This is a routing convention, not a permission check.
+For options, see [showcase](src/app/commands/showcase.rs) and [its routing tests](tests/interaction_router.rs). Read values through [Torero's `Context`](https://docs.rs/torero/1.9.1/torero/runtime/struct.Context.html). Buttons, menus and forms match an exact ID before the prefix preceding `:`. This is a routing convention, not a permission check.
 
 ## Configuration
 
@@ -126,9 +128,12 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `MATADOR_SHOWCASE_NEEDS` | Decimal Matador permission mask for `/showcase`. Zero adds no requirement. Use Matador values, not bit assignments from another platform. |
 | `MATADOR_ANNOUNCERS` | Up to 128 comma-separated `server_id:person_id` pairs. No spaces or duplicate servers. Omit to disable `/announce`. |
 | `MATADOR_GATEWAY_SHARD` | Zero-based `index,count`, e.g. `0,4`. Run one process per shard. Direct messages go to shard zero. |
+| `MATADOR_WORKERS` | Concurrent interaction handlers per shard: 1 to 64, default 8. |
+| `MATADOR_QUEUE_CAPACITY` | Pending interactions per shard: 1 to 1024, default 64. Queue time counts against the deadline. |
+| `MATADOR_CACHE_ENTRIES` | Omit to disable. A value from 1 to 100000 enables the per-shard metadata cache. This is an entry count, not a byte limit. |
 | `MATADOR_DELETE_SERVER_SCOPED_COMMANDS` | Defaults to `false`. Setting `true` in global mode **deletes all server-scoped command rows** after registration. Turn it off after migration. |
 
-`needs` controls command visibility. It grants no bot permissions and does not authorize actions on buttons or forms. Never use the in-memory list of visible servers for authorization.
+`needs` controls command visibility. It grants no bot permissions and does not authorize actions on buttons or forms. Never use the server cache for authorization. See [runtime diagnostics](docs/architecture/README.md#runtime-diagnostics) for the data retained and how to interpret the counters.
 
 ## Verification
 
