@@ -19,7 +19,7 @@ Run the standalone executable with a bot token. Only [server greetings](#server-
 
 **Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
-**From source:** Use a recent stable Rust toolchain, clone this repository and run these commands from its root. Neither command needs a token.
+**From source:** This private build requires Torero 1.9.2 at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
 
 ```sh
 cargo build --locked

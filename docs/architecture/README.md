@@ -4,7 +4,7 @@ The [binary](../../src/main.rs) chooses a mode before constructing the bot. Offl
 
 ## Torero integration
 
-Quesadilla is a standalone application. Cargo resolves the pinned `torero` dependency from crates.io, not a sibling checkout. The executable uses the default runtime without WebRTC. Keep protocol code in [Torero](https://github.com/Hydr46605/Torero/tree/v1.9.1) and publisher policy here.
+Quesadilla is a standalone application. The private 2.1.1 build temporarily uses a sibling `../Torero` checkout of version 1.9.2 for the observed gateway command format. Switch to the pinned registry package before publishing. The executable uses the default runtime without WebRTC. Keep protocol code in [Torero](https://github.com/Hydr46605/Torero) and publisher policy here.
 
 1. The [router](../../src/app/commands/mod.rs) binds Torero commands to handlers. `--commands` and registration use the same catalog, appending the optional `/config` definition without opening storage. The listener binds that definition to the live panel. `/help` lists unrestricted commands and shows `/config` only to configured administrators on that server.
 2. `--register` runs [registration](../../src/app/command_registration.rs) and exits. Only explicit global cleanup can remove server-scoped rows. Both listener entry points (no arguments and `--listen`) skip this entire step, including the identity request.

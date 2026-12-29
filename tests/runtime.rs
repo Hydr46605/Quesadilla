@@ -357,12 +357,12 @@ async fn send_gateway_events(listener: &TcpListener) {
     let (stream, _) = listener.accept().await.unwrap();
     let mut socket = accept_async(stream).await.unwrap();
     for event in [
-        r#"{"t":"INTERACTION","d":{"id":"1","token":"fixture","kind":"chat","name":"ping"}}"#,
+        r#"{"t":"INTERACTION","d":{"id":"1","token":"fixture","kind":"command","name":"ping"}}"#,
         r#"{"t":"READY","d":{"servers":[{"id":"30"}]}}"#,
         r#"{"t":"INTERACTION","d":{"id":"bad"}}"#,
         r#"{"t":"INTERACTION","d":{"id":"3","token":"fixture","kind":"person","name":"ping"}}"#,
         r#"{"t":"INTERACTION","d":{"id":"4","token":"fixture","kind":"chat","name":"unknown"}}"#,
-        r#"{"t":"INTERACTION","d":{"id":"2","token":"fixture","kind":"chat","name":"ping"}}"#,
+        r#"{"t":"INTERACTION","d":{"id":"2","token":"fixture","kind":"command","name":"ping"}}"#,
     ] {
         socket.send(Message::text(event)).await.unwrap();
     }

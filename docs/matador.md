@@ -57,7 +57,7 @@ PUT /api/v1/apps/{app}/commands
 
 Without a query parameter this writes the global multi-server command list. For development, the `server` query parameter scopes registration to one server.
 
-An incoming command produces an `INTERACTION` event. The response endpoint is:
+An incoming command produces an `INTERACTION` event. On 2026-12-29 the live gateway delivered `/help` and `/config` with `kind: "command"`, not the registration kind `"chat"`. Torero 1.9.2 accepts both spellings for chat handlers. The response endpoint is:
 
 ```text
 POST /api/v1/interactions/{id}/{token}
@@ -168,7 +168,7 @@ Exceeding a limit returns HTTP 429 with code `slow_down`. Torero retries eligibl
 
 ## Library availability
 
-Quesadilla uses [Torero 1.9.1](https://docs.rs/torero/1.9.1/torero/), an independent Rust SDK. See its [coverage notes](https://github.com/Hydr46605/Torero/blob/v1.9.1/docs/architecture/overview.md) for the distinction between documented bot operations and community observations.
+Quesadilla uses Torero, an independent Rust SDK. The private 2.1.1 build uses the local 1.9.2 decoder fix. The [published API reference](https://docs.rs/torero/1.9.1/torero/) and [coverage notes](https://github.com/Hydr46605/Torero/blob/v1.9.1/docs/architecture/overview.md) describe the preceding version.
 
 An unofficial Python package named `matador-chat` exists, but it is new, has very little public history, is not affiliated with Matador, and includes selfbot functionality. It is useful as evidence that the HTTP API is reachable, but it is not a suitable dependency or implementation base for Quesadilla.
 

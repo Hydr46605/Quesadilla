@@ -29,11 +29,12 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
-## Local verification for 2.1.0
+## Verification for 2.1.0 and 2.1.1
 
 - `cargo test --locked` covers the [panel and store](../src/app/greetings/tests.rs), CLI redaction, registration without a database, and a [gateway restart with file-backed SQLite](../tests/runtime.rs).
 - For PostgreSQL, point `QUESADILLA_TEST_POSTGRES` at a disposable, dedicated test database. Run `cargo test --locked postgres_migrates_and_rejects_stale_edits -- --ignored`. This applies the migration and writes synthetic settings. Never use production storage.
-- A loopback run with the Windows binary used 19 interaction replies and five channel posts across a reconnect and process restart. It verified isolation, duplicate suppression, channel changes and pausing. No real membership events or production credentials were used.
+- A loopback run with the Windows binary used 19 interaction replies and five channel posts across a reconnect and process restart. It verified isolation, duplicate suppression, channel changes and pausing. No real membership events or production credentials were used for this simulation.
+- Live check on 2026-12-29: the gateway delivered slash commands with `kind: "command"`. Three attempts were unmatched on Torero 1.9.1. After the local 1.9.2 decoder fix, `/help` reached the handler, Matador accepted the reply, and the tester confirmed the command list appeared. This does not verify every component or membership event.
 - Before deployment, check the native form, channel permissions, picture keys, button layout and private visibility on a dedicated Matador installation. Confirm that a real join and leave each trigger only their configured message. Do this only with permission.
 
 ## Verification for 2.0.0

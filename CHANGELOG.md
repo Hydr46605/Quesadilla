@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2026-12-29
+
+### Fixed
+
+- Answer slash interactions delivered as `kind: "command"` instead of silently dropping them. The same commands still accept `kind: "chat"`. No re-registration is needed for this fix.
+- This private build uses local Torero 1.9.2. Restore the exact crates.io dependency before public distribution.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added
