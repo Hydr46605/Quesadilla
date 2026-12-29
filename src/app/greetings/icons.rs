@@ -9,6 +9,7 @@ use torero::{Client, Error};
 
 use super::Store;
 use crate::app::icon::Icon;
+use crate::app::language::tr;
 use crate::config::ServerSettings;
 
 #[derive(Debug, PartialEq)]
@@ -32,28 +33,28 @@ impl Outcome {
     pub fn message(&self) -> String {
         match self {
             Self::NoDirectory => {
-                "I can't check this server's emoji right now. Try Icons only in /setup after I reconnect."
+                tr("I can't check this server's emoji right now. Try Icons only in /setup after I reconnect.","Non riesco a leggere le emoji del server. Dopo la riconnessione riprova da /setup > Solo icone.")
             }
             Self::Denied => {
-                "Check your admin access and my permission to add emoji, then try Icons only in /setup."
+                tr("Check your admin access and my permission to add emoji, then try Icons only in /setup.","Controlla il tuo accesso e il mio permesso di aggiungere emoji. Riprova da /setup > Solo icone.")
             }
             Self::Rejected {name, status, added} => {
                 let advice = match status {
-                    403 => "Check my permission to add server emoji.",
-                    409 => "Check for a matching name in server emoji.",
-                    429 => "Give Matador a moment before trying again.",
-                    400 | 422 => "Check the emoji name, image limits and free slots.",
-                    _ => "Check my access to this server."
+                    403 => tr("Check my permission to add server emoji.","Verifica che possa aggiungere emoji al server."),
+                    409 => tr("Check for a matching name in server emoji.","Controlla se esiste già un'emoji con questo nome."),
+                    429 => tr("Give Matador a moment before trying again.","Aspetta un momento prima di riprovare."),
+                    400 | 422 => tr("Check the emoji name, image limits and free slots.","Controlla il nome, le dimensioni e gli spazi liberi per le emoji."),
+                    _ => tr("Check my access to this server.","Controlla il mio accesso al server.")
                 };
-                return format!("{added} added. Matador declined {name} (HTTP {status}). {advice}");
+                return format!("{} {added}. {} {name} (HTTP {status}). {advice}",tr("Added:","Aggiunte:"),tr("Matador declined","Matador ha rifiutato"));
             }
             Self::Unconfirmed => {
-                "I couldn't confirm an emoji. Check your server emoji before trying again. I won't repeat an uncertain request."
+                tr("I couldn't confirm an emoji. Check your server emoji before trying again. I won't repeat an uncertain request.","Matador non ha confermato la creazione. Controlla le emoji del server. Non ripeterò la richiesta incerta.")
             }
             Self::Interrupted => {
-                "I couldn't finish. Check your server emoji, then reopen /setup. Confirmed icons won't be added twice."
+                tr("I couldn't finish. Check your server emoji, then reopen /setup. Confirmed icons won't be added twice.","Installazione interrotta. Controlla le emoji e riapri /setup. Non duplicherò le icone confermate.")
             }
-            Self::Complete { .. } => "Icon setup complete.",
+            Self::Complete { .. } => tr("Icon setup complete.","Installazione completata."),
         }.to_owned()
     }
 }

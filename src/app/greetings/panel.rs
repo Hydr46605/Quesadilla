@@ -15,20 +15,33 @@ use torero::{Context, Reply, Result, Router};
 use self::setup::{Plan, Step};
 use super::{Greeting, Kind, OPEN, SETUP, Store, definition, icons};
 use crate::app::icon::Icons;
+use crate::app::language::{Language, tr};
 use crate::app::ui;
 use crate::config::ServerSettings;
 
 fn expired() -> Reply {
     ui::note(
-        "This panel is out of date",
-        "Reopen /setup or /config to see the latest settings.",
+        tr(
+            "This panel is out of date",
+            "Questa schermata non è più valida",
+        ),
+        tr(
+            "Open /setup or /config again. No new changes were saved.",
+            "Riapri /setup o /config. Non ho applicato altre modifiche.",
+        ),
     )
 }
 
 fn unavailable() -> Reply {
     ui::note(
-        "I couldn't check your settings",
-        "Reopen /setup or /config to check what was saved.",
+        tr(
+            "I couldn't check your settings",
+            "Non riesco a leggere le impostazioni",
+        ),
+        tr(
+            "Reopen /setup or /config to check what was saved.",
+            "Riapri /setup o /config per verificare cosa è stato salvato.",
+        ),
     )
 }
 const LIFETIME: Duration = Duration::from_secs(300);
@@ -51,6 +64,7 @@ struct Session {
 
 enum Screen {
     Home,
+    Language(setup::Origin, Language),
     Setup(Step),
     Preview(Greeting),
     Invalid(Greeting),
@@ -74,6 +88,8 @@ impl Panel {
         store: Store,
         settings: Arc<ServerSettings>,
     ) -> Result<icons::Installer> {
+        let languages = settings.languages.clone();
+        store.attach_languages(&languages);
         let (icons, installer) = icons::Installer::new(store.clone(), settings.clone());
         let panel = Arc::new(Self {
             settings,
@@ -81,14 +97,14 @@ impl Panel {
             icons,
             sessions: Mutex::default(),
         });
-        let handler = move |ctx: Context| {
+        let handler = languages.wrap(move |ctx: Context| {
             let panel = panel.clone();
             async move {
                 timeout(Duration::from_secs(2), panel.handle(&ctx))
                     .await
                     .unwrap_or_else(|_| Ok(unavailable()))
             }
-        };
+        });
         router.command(definition(), handler.clone())?;
         router.command(super::setup(), handler.clone())?;
         router.button(SETUP, handler.clone())?;
@@ -105,19 +121,25 @@ impl Panel {
             (&ids.server_id, &ids.person_id, &ids.channel_id)
         else {
             return Ok(ui::note(
-                "Server channel needed",
-                "Open /setup or /config in a server channel.",
+                tr("Server channel needed", "Serve un canale del server"),
+                tr(
+                    "Open /setup or /config in a server channel.",
+                    "Apri /setup o /config in un canale del server.",
+                ),
             ));
         };
         if !self.settings.admins.permits(ids) {
             return Ok(ui::note(
-                "Admin access needed",
-                "Ask a server admin to set up Quesadilla here.",
+                tr("Admin access needed", "Serve un amministratore"),
+                tr(
+                    "Ask a server admin to set up Quesadilla here.",
+                    "Chiedi a un amministratore del server di configurare Quesadilla.",
+                ),
             ));
         }
         let owner = (server.clone(), person.clone());
         if matches!(ctx.name(), Some("setup" | SETUP)) {
-            return self.choose(ctx, owner, channel, Vec::new()).await;
+            return self.choose(ctx, owner, channel, Plan::default()).await;
         }
         if ctx.kind() == Some(InteractionKind::Chat) {
             return self.home(ctx, owner, channel, false).await;
@@ -134,8 +156,7 @@ impl Panel {
         if menu != (action == "destination") {
             return Ok(expired());
         }
-        let Some((screen, mut plan)) = self.take(&owner, channel, nonce, button || menu).await
-        else {
+        let Some((screen, plan)) = self.take(&owner, channel, nonce, button || menu).await else {
             return Ok(expired());
         };
         let id = ctx.interaction_id();
@@ -145,16 +166,7 @@ impl Panel {
             }
             return self.advance(ctx, owner, channel, step, action).await;
         }
-        if let Some(wizard) = plan.as_mut() {
-            if button && matches!(action, "customize" | "done") {
-                let Screen::Preview(greeting) = screen else {
-                    return Ok(expired());
-                };
-                wizard.customizing = action == "customize";
-                let (next, reply) = self.preview(ctx, greeting, None, Some(wizard))?;
-                self.remember(owner, channel, id, next, plan).await;
-                return Ok(reply);
-            }
+        if plan.is_some() {
             if matches!(action, "save" | "here" | "pause" | "confirm") {
                 return Ok(expired());
             }
@@ -162,37 +174,58 @@ impl Panel {
                 return Ok(setup::cancel());
             }
             if button
-                && matches!(action, "forward" | "home")
-                && let Some(plan) = plan
+                && matches!(action, "keep" | "remove" | "home")
+                && let Some(mut plan) = plan
             {
                 let draft = match screen {
                     Screen::Preview(g) => g,
                     Screen::Invalid(g) if action == "home" => g,
                     _ => return Ok(expired()),
                 };
-                return self
-                    .move_step(ctx, owner, channel, plan, draft, action)
-                    .await;
+                if action != "home" {
+                    plan.update(draft, action == "keep");
+                }
+                return self.choose(ctx, owner, channel, plan).await;
             }
         }
         let preview = |g, error| self.preview(ctx, g, error, plan.as_ref());
         let (next, reply) = match (screen, action, button) {
+            (Screen::Home, "language", true) => {
+                return self
+                    .pick_language(ctx, owner, channel, setup::Origin::Settings)
+                    .await;
+            }
+            (Screen::Language(origin, previous), "en" | "it" | "back", true) => {
+                let language = match action {
+                    "it" => Language::Italian,
+                    "en" => Language::English,
+                    _ => Language::current(),
+                };
+                if action != "back" {
+                    match self.store.set_language(server, previous, language).await {
+                        Ok(true) => {}
+                        Ok(false) => return Ok(expired()),
+                        Err(_) => return Ok(unavailable()),
+                    }
+                }
+                return language
+                    .scope(async {
+                        match origin {
+                            setup::Origin::Setup => {
+                                self.choose(ctx, owner, channel, Plan::default()).await
+                            }
+                            setup::Origin::Settings => self.home(ctx, owner, channel, true).await,
+                        }
+                    })
+                    .await;
+            }
             (Screen::Home, "icons", true) => {
                 return self
                     .offer_icons(ctx, owner, channel, Step::Icons(setup::Origin::Settings))
                     .await;
             }
             (Screen::Home, "welcome" | "goodbye", true) => {
-                let kind = if action == "welcome" {
-                    Kind::Welcome
-                } else {
-                    Kind::Goodbye
-                };
-                let Ok(current) = self.store.read(server, kind).await else {
-                    return Ok(unavailable());
-                };
-                let greeting = current.unwrap_or_else(|| kind.preset(channel));
-                preview(greeting, None)?
+                return self.open_greeting(ctx, owner, channel, action, None).await;
             }
             (Screen::Preview(g), "channels", true) => channels::choose(&self.settings, ctx, g, 0)?,
             (Screen::Channels(g, page), "prev" | "next", true) => {
@@ -274,6 +307,62 @@ impl Panel {
         Ok(reply)
     }
 
+    async fn pick_language(
+        &self,
+        ctx: &Context,
+        owner: Owner,
+        channel: &MatadorId,
+        origin: setup::Origin,
+    ) -> Result<Reply> {
+        let id = ctx.interaction_id();
+        let reply = view::language(id)?;
+        self.remember(
+            owner,
+            channel,
+            id,
+            Screen::Language(origin, Language::current()),
+            None,
+        )
+        .await;
+        Ok(reply.update())
+    }
+
+    async fn open_greeting(
+        &self,
+        ctx: &Context,
+        owner: Owner,
+        channel: &MatadorId,
+        action: &str,
+        plan: Option<Plan>,
+    ) -> Result<Reply> {
+        let kind = if action == "welcome" {
+            Kind::Welcome
+        } else {
+            Kind::Goodbye
+        };
+        let greeting = match plan.as_ref().and_then(|p| p.draft(kind)) {
+            Some(draft) => draft.clone(),
+            None => match self.store.read(&owner.0, kind).await {
+                Ok(saved) => saved.unwrap_or_else(|| kind.preset(channel)),
+                Err(_) => return Ok(unavailable()),
+            },
+        };
+        let (screen, reply) = self.preview(ctx, greeting, None, plan.as_ref())?;
+        self.remember(owner, channel, ctx.interaction_id(), screen, plan)
+            .await;
+        Ok(reply)
+    }
+
+    async fn saved_greetings(
+        &self,
+        server: &ServerId,
+    ) -> crate::error::Result<(Option<Greeting>, Option<Greeting>)> {
+        tokio::try_join!(
+            self.store.read(server, Kind::Welcome),
+            self.store.read(server, Kind::Goodbye)
+        )
+    }
+
     async fn home(
         &self,
         ctx: &Context,
@@ -281,10 +370,7 @@ impl Panel {
         channel: &MatadorId,
         update: bool,
     ) -> Result<Reply> {
-        let Ok((welcome, goodbye)) = tokio::try_join!(
-            self.store.read(&owner.0, Kind::Welcome),
-            self.store.read(&owner.0, Kind::Goodbye)
-        ) else {
+        let Ok((welcome, goodbye)) = self.saved_greetings(&owner.0).await else {
             return Ok(unavailable());
         };
         let id = ctx.interaction_id();

@@ -4,6 +4,7 @@ use torero::{Command, Context, Reply, Result, Router, ServerCache};
 
 use super::help;
 use crate::app::icon::{Icon, Icons};
+use crate::app::language::{Languages, tr};
 use crate::app::ui;
 
 pub const NAME: &str = "ping";
@@ -18,13 +19,14 @@ pub(super) fn register(
     router: &mut Router,
     picture: Option<String>,
     directory: Option<ServerCache>,
+    languages: &Languages,
 ) -> Result<()> {
     let started = Instant::now();
-    let handler = move |ctx: Context| {
+    let handler = languages.wrap(move |ctx: Context| {
         let icons = Icons::lookup(directory.as_ref(), ctx.ids().server_id.as_ref());
         let result = status(started, picture.as_deref(), ctx.name(), &icons);
         std::future::ready(result)
-    };
+    });
     router.command(definition(), handler.clone())?;
     router.button(REFRESH, handler.clone())?;
     router.button(OPEN, handler)?;
@@ -44,11 +46,11 @@ fn status(
         _ => format!("{}h {}m", seconds / 3600, seconds / 60 % 60),
     };
     let status = if seconds == 0 {
-        "Just woke up.".to_owned()
+        tr("Just woke up.", "Mi sono appena svegliata.").to_owned()
     } else {
-        format!("Awake for {uptime}")
+        format!("{} {uptime}", tr("Awake for", "Online da"))
     };
-    let card = Card::new().title("Pong! Right on time.");
+    let card = Card::new().title(tr("Pong! Right on time.", "Pong! Eccomi qui."));
     let card = if icons.available(Icon::Ping) {
         card.text(icons.text(Icon::Ping, &status))
     } else {
@@ -58,12 +60,12 @@ fn status(
     if action == Some(OPEN) {
         return Ok(ui::private(card)
             .update()
-            .with_button(ui::button(OPEN, "Refresh"))
-            .with_button(ui::button(help::OPEN, "Back")));
+            .with_button(ui::button(OPEN, tr("Refresh", "Aggiorna")))
+            .with_button(ui::button(help::OPEN, tr("Back", "Indietro"))));
     }
     let reply = Reply::default()
         .with_card(card)
-        .with_button(ui::button(REFRESH, "Refresh"));
+        .with_button(ui::button(REFRESH, tr("Refresh", "Aggiorna")));
     Ok(if action == Some(REFRESH) {
         reply.update()
     } else {

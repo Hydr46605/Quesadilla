@@ -3,6 +3,7 @@ use torero::{Command, Context, Reply, Result, Router, ServerCache};
 
 use super::help;
 use crate::app::icon::{Icon, Icons};
+use crate::app::language::{Languages, tr};
 use crate::app::ui;
 
 pub const NAME: &str = "about";
@@ -12,8 +13,12 @@ pub fn definition() -> Command {
     Command::chat(NAME, "Learn about Quesadilla and check the version")
 }
 
-pub(super) fn register(router: &mut Router, directory: Option<ServerCache>) -> Result<()> {
-    let handler = move |ctx: Context| {
+pub(super) fn register(
+    router: &mut Router,
+    directory: Option<ServerCache>,
+    languages: &Languages,
+) -> Result<()> {
+    let handler = languages.wrap(move |ctx: Context| {
         let icons = Icons::lookup(directory.as_ref(), ctx.ids().server_id.as_ref());
         let reply = about(&icons);
         std::future::ready(Ok(if ctx.is_command() {
@@ -21,7 +26,7 @@ pub(super) fn register(router: &mut Router, directory: Option<ServerCache>) -> R
         } else {
             reply.update()
         }))
-    };
+    });
     router.command(definition(), handler.clone())?;
     router.button(OPEN, handler)?;
     Ok(())
@@ -33,19 +38,25 @@ pub fn response() -> Reply {
 
 fn about(icons: &Icons) -> Reply {
     let card = Card::new()
-        .title("Quesadilla for Matador")
+        .title(tr("Quesadilla for Matador", "Quesadilla per Matador"))
         .text(icons.text(
             Icon::Wink,
-            "I help server teams welcome new members, say goodbye and share news.",
+            tr(
+                "I greet new members, say goodbye and help publish announcements.",
+                "Do il benvenuto a chi arriva, saluto chi parte e aiuto a pubblicare gli annunci.",
+            ),
         ))
         .field(
-            "Who can see this?",
-            "Just you. Help and settings are private, too.",
+            tr("Visibility", "Visibilità"),
+            tr(
+                "Only you see this reply, /help and settings.",
+                "Solo tu vedi questa risposta, la guida e le impostazioni.",
+            ),
         )
-        .footer(concat!(
-            "Version ",
-            env!("CARGO_PKG_VERSION"),
-            "  /  Built with Torero"
+        .footer(format!(
+            "{} {}  /  Torero",
+            tr("Version", "Versione"),
+            env!("CARGO_PKG_VERSION")
         ));
-    ui::private(card).with_button(ui::button(help::OPEN, "Help"))
+    ui::private(card).with_button(ui::button(help::OPEN, tr("Help", "Guida")))
 }

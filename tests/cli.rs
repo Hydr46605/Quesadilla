@@ -98,6 +98,9 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         ("welcome", "WELCOME"),
         ("goodbye", "GOODBYE"),
         ("icons", "ICONS"),
+        ("setup", "SETUP"),
+        ("tea", "TEA"),
+        ("home", "HOME"),
     ] {
         let ext = if scene == "icons" { "png" } else { "gif" };
         let image = std::fs::read(format!("assets/brand/{scene}.{ext}")).unwrap();
@@ -130,7 +133,10 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
     }
     assert!(upload().status.success());
     assert!(upload().status.success());
-    assert_eq!(server.received_requests().await.unwrap().len(), 6);
+    assert_eq!(
+        server.received_requests().await.unwrap().len(),
+        names.len() + 1
+    );
     for (file, expected) in names {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), expected);
         std::fs::remove_file(file).unwrap();

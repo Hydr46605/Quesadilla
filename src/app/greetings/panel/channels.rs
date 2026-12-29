@@ -4,6 +4,7 @@ use torero::{Context, Reply, Result};
 
 use super::{Greeting, Screen, ServerSettings, view::control};
 use crate::app::icon::{Icon, Icons};
+use crate::app::language::tr;
 use crate::app::ui;
 
 const PAGE_SIZE: usize = 25;
@@ -31,8 +32,11 @@ impl Page {
 
 pub(super) fn missing() -> Reply {
     ui::note(
-        "Channel unavailable",
-        "Nothing changed. Reopen /config and choose a channel I can still see.",
+        tr("Channel unavailable", "Canale non disponibile"),
+        tr(
+            "Nothing changed. Open /setup or /config and pick another channel.",
+            "Non ho salvato modifiche. Riapri /setup o /config e scegli un altro canale.",
+        ),
     )
 }
 
@@ -63,9 +67,6 @@ pub(super) fn label(
     here: &MatadorId,
     dest: &MatadorId,
 ) -> String {
-    if here == dest {
-        return "this channel".into();
-    }
     settings
         .admins
         .directory
@@ -75,7 +76,14 @@ pub(super) fn label(
                 .get(dest)
                 .map(|name| format!("#{}", safe_name(name)))
         })
-        .unwrap_or_else(|| "another channel (not listed)".into())
+        .unwrap_or_else(|| {
+            if here == dest {
+                tr("this channel", "questo canale")
+            } else {
+                tr("another channel (not listed)", "un canale non in elenco")
+            }
+            .to_owned()
+        })
 }
 
 pub(super) fn choose(
@@ -104,7 +112,7 @@ pub(super) fn choose(
     let mut offered = Vec::new();
     for (i, &(id, name)) in rows.iter().enumerate().take(end).skip(start) {
         let mut title = if id == here {
-            "This channel".to_owned()
+            label(settings, server, here, here)
         } else {
             format!("#{}", safe_name(name))
         };
@@ -121,27 +129,46 @@ pub(super) fn choose(
     };
     let nonce = ctx.interaction_id();
     let text = if rows.len() == 1 {
-        "I can't see other text channels right now. You can also open /config in the destination channel."
+        tr(
+            "I can only see this channel. You can open /config in another text channel.",
+            "Vedo solo questo canale. Puoi aprire /config in un altro canale di testo.",
+        )
     } else {
-        "Choose where I'll post. You'll see a preview before anything changes."
+        tr(
+            "Pick a channel to preview the greeting there. I won't send a message now.",
+            "Scegli il canale di destinazione. L'anteprima rimane privata.",
+        )
     };
     let icons = Icons::lookup(Some(&settings.admins.directory), Some(server));
     let mut reply = ui::note(
-        &format!("{} channel", greeting.kind.label()),
+        &format!("{}: {}", tr("Channel", "Canale"), greeting.kind.label()),
         &icons.text(Icon::Channel, text),
     )
     .update()
     .with_menu(Menu::new(
         control("destination", nonce)?,
-        Some(format!("Choose a channel ({}/{pages})", index + 1)),
+        Some(format!(
+            "{} ({}/{pages})",
+            tr("Choose a channel", "Scegli un canale"),
+            index + 1
+        )),
         choices,
     )?);
     if index > 0 {
-        reply = reply.with_button(Button::action(control("prev", nonce)?, "Previous")?);
+        reply = reply.with_button(Button::action(
+            control("prev", nonce)?,
+            tr("Previous", "Precedente"),
+        )?);
     }
     if page.more {
-        reply = reply.with_button(Button::action(control("next", nonce)?, "Next")?);
+        reply = reply.with_button(Button::action(
+            control("next", nonce)?,
+            tr("Next", "Successiva"),
+        )?);
     }
-    reply = reply.with_button(Button::action(control("back", nonce)?, "Back")?);
+    reply = reply.with_button(Button::action(
+        control("back", nonce)?,
+        tr("Back", "Indietro"),
+    )?);
     Ok((Screen::Channels(greeting, page), reply))
 }

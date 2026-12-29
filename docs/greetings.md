@@ -3,16 +3,31 @@
 ## Guided setup
 
 Open `/setup` or **Start setup** in `/help` as an assigned administrator.
-Choose **Welcome**, **Goodbye** or **Both**. Select **Channel** to choose
-the destination and **Customize** for text, image and style. **Done editing**
-returns to the preview. After the last greeting, **Include icons** and
+The first screen distinguishes live, paused and unconfigured greetings.
+Choose **Welcome** or **Goodbye**, set the channel, text, image and style
+on the preview and select **Keep draft**. **Back** leaves the editor without
+keeping the latest edits. Open a draft to change or remove it from the plan;
+removing it leaves the saved greeting alone. To configure both, keep the
+other greeting too. **Next: icons** opens the optional break. **Include icons** and
 **Maybe later** both lead to a private review. If the whole pack is visible,
 you go straight to review. The first card lists your choices, followed by
 the greetings in the same order. Saving turns on only the selected greetings
 in one transaction, even if one was previously paused. If another admin
 changes either selected greeting before you save, neither edit is applied.
 **Cancel** exits before saving. Starting a new panel replaces your previous
-draft on this server. Each step expires after five minutes.
+draft on this server. Each step expires after five minutes. **Edit greetings**
+keeps the icon decision; **Change icons** revisits only that decision.
+
+## Server language
+
+Choose **Language** on the initial `/setup` screen or in `/config`.
+Selecting **Italiano** or **English** changes bot replies and new templates
+for the entire server immediately. **Cancel** discards greeting drafts,
+not this language setting. Use **Lingua** to switch back. English is the
+default for unconfigured servers, direct messages and unavailable language
+lookups. Slash command names and catalog descriptions stay global. Saved
+messages, draft content, channel names and user-entered text are not translated.
+Back up the database before starting 2.6.0: migration 0004 adds `server_language`.
 
 ## Server icons
 

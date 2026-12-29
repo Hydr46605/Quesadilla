@@ -3,6 +3,7 @@ use torero::ids::{MatadorId, ServerId};
 use torero::messages::MessagePayload;
 use torero::{Reply, Result};
 
+use crate::app::language::tr;
 use crate::app::ui;
 use crate::config::{ServerSettings, artwork};
 
@@ -22,20 +23,26 @@ impl Kind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Welcome => "Welcome",
-            Self::Goodbye => "Goodbye",
+            Self::Welcome => tr("Welcome", "Benvenuto"),
+            Self::Goodbye => tr("Goodbye", "Saluto finale"),
         }
     }
 
     pub fn preset(self, channel: &MatadorId) -> Greeting {
         let (title, body) = match self {
             Self::Welcome => (
-                "You're in!",
-                "Pick a channel and say hello. We're glad you're here.",
+                tr("You're in!", "Eccoti qui!"),
+                tr(
+                    "Pick a channel and say hello. We're glad you're here.",
+                    "Scegli un canale e presentati. Che bello averti qui!",
+                ),
             ),
             Self::Goodbye => (
-                "See you around.",
-                "Thanks for spending time with us. The door is always open.",
+                tr("See you around.", "A presto!"),
+                tr(
+                    "Thanks for spending time with us. The door is always open.",
+                    "Grazie per il tempo passato insieme. La porta resta aperta.",
+                ),
             ),
         };
         Greeting {
@@ -94,7 +101,7 @@ impl Greeting {
             "none" => (None, Theme::Mono),
             "default" => (None, Theme::Signature),
             value => (
-                Some(artwork::media_key(value).ok_or(ui::INVALID_IMAGE)?),
+                Some(artwork::media_key(value).ok_or_else(ui::invalid_image)?),
                 Theme::Signature,
             ),
         };
@@ -115,10 +122,14 @@ impl Greeting {
 
     pub fn style_label(&self, settings: &ServerSettings) -> &'static str {
         match self.theme {
-            Theme::Signature if self.custom_picture.is_some() => "Custom image",
-            Theme::Signature if self.picture(settings).is_some() => "Illustrated card",
-            Theme::Signature | Theme::Mono => "Card",
-            Theme::Plain => "Plain text",
+            Theme::Signature if self.custom_picture.is_some() => {
+                tr("Custom image", "Immagine personalizzata")
+            }
+            Theme::Signature if self.picture(settings).is_some() => {
+                tr("Illustrated card", "Card illustrata")
+            }
+            Theme::Signature | Theme::Mono => tr("Card without image", "Card senza immagine"),
+            Theme::Plain => tr("Plain text", "Testo semplice"),
         }
     }
 
@@ -133,23 +144,35 @@ impl Greeting {
         let title = title.trim();
         let body = body.trim().replace("\r\n", "\n");
         if !(1..=80).contains(&title.chars().count()) || title.chars().any(char::is_control) {
-            return Err("Use a one-line title of 1 to 80 characters.");
+            return Err(tr(
+                "Use a one-line title of 1 to 80 characters.",
+                "Il titolo deve stare su una riga, da 1 a 80 caratteri.",
+            ));
         }
         if !(1..=800).contains(&body.chars().count())
             || body.chars().any(|c| c.is_control() && c != '\n')
         {
-            return Err("Use a message of 1 to 800 characters.");
+            return Err(tr(
+                "Use a message of 1 to 800 characters.",
+                "Scrivi un messaggio da 1 a 800 caratteri.",
+            ));
         }
         for text in [title, body.as_str()] {
             if text.contains('@') {
-                return Err("Leave out @ and mentions. Greetings should not ping anyone.");
+                return Err(tr(
+                    "Leave out @ and mentions. Greetings should not ping anyone.",
+                    "Rimuovi @ e menzioni per evitare notifiche.",
+                ));
             }
             if text
                 .replace("{user_id}", "")
                 .replace("{server_id}", "")
                 .contains(['{', '}'])
             {
-                return Err("Only {user_id} and {server_id} are supported. Both insert numbers.");
+                return Err(tr(
+                    "Only {user_id} and {server_id} are supported. Both insert numbers.",
+                    "Puoi usare solo {user_id} e {server_id}. Entrambi inseriscono numeri.",
+                ));
             }
         }
         self.title = title.into();

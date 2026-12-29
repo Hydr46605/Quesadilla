@@ -1,14 +1,29 @@
 use torero::Reply;
 use torero::components::{Button, Card, ComponentId, Form, FormField};
 
-pub(super) const INVALID_IMAGE: &str =
-    "Use a Matador media key or a matador.chat/api/v1/media link.";
+use super::language::tr;
+
+pub(super) fn invalid_image() -> &'static str {
+    tr(
+        "Use a Matador media key or a matador.chat/api/v1/media link.",
+        "Usa una chiave media Matador o un link matador.chat/api/v1/media.",
+    )
+}
 
 pub(super) fn image_form(id: ComponentId, greeting: bool) -> Reply {
     let (title, label) = if greeting {
-        ("Greeting image", "Media link, key, 'default' or 'none'")
+        (
+            tr("Greeting image", "Immagine del saluto"),
+            tr(
+                "Media link, key, 'default' or 'none'",
+                "Link, chiave, 'default' o 'none'",
+            ),
+        )
     } else {
-        ("Announcement image", "Matador media link or key")
+        (
+            tr("Announcement image", "Immagine dell'annuncio"),
+            tr("Matador media link or key", "Link o chiave media Matador"),
+        )
     };
     let field = FormField::new(component("picture"), label, false).expect("static image label");
     Reply::default().with_form(Form::new(id, title, vec![field]).expect("image field"))

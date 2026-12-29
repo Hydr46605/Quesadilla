@@ -5,6 +5,7 @@ use sqlx::any::AnyPoolOptions;
 use torero::ids::{MatadorId, ServerId};
 
 use super::{Greeting, Kind, Theme};
+use crate::app::language::{Language, Languages};
 use crate::config::artwork;
 use crate::error::{QuesadillaError, Result};
 
@@ -12,6 +13,30 @@ use crate::error::{QuesadillaError, Result};
 pub(super) struct Store(AnyPool);
 
 impl Store {
+    pub fn attach_languages(&self, languages: &Languages) {
+        languages.attach(self.0.clone());
+    }
+
+    pub async fn set_language(
+        &self,
+        server: &ServerId,
+        from: Language,
+        to: Language,
+    ) -> Result<bool> {
+        let result = sqlx::query(
+            "INSERT INTO server_language (server_id, language) VALUES ($1, $2)
+             ON CONFLICT (server_id) DO UPDATE SET language = excluded.language
+             WHERE server_language.language = $3",
+        )
+        .bind(server.as_str())
+        .bind(to.code())
+        .bind(from.code())
+        .execute(&self.0)
+        .await
+        .map_err(|_| QuesadillaError::ServerSettings)?;
+        Ok(result.rows_affected() == 1)
+    }
+
     pub async fn icon_state(&self, server: &ServerId, name: &str) -> Result<Option<String>> {
         sqlx::query_scalar("SELECT state FROM server_icons WHERE server_id = $1 AND name = $2")
             .bind(server.as_str())

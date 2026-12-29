@@ -29,6 +29,10 @@ fn build(
 ) -> Result<Router> {
     let mut router = Router::new();
     let announcers = Arc::new(announcers);
+    let languages = config
+        .and_then(|c| c.servers.as_ref())
+        .map(|s| s.languages.clone())
+        .unwrap_or_default();
     let directory = config
         .and_then(|c| c.servers.as_ref())
         .map(|s| s.admins.directory.clone());
@@ -36,13 +40,14 @@ fn build(
         &mut router,
         config.and_then(|c| c.ping_picture.clone()),
         directory.clone(),
+        &languages,
     )?;
-    about::register(&mut router, directory)?;
+    about::register(&mut router, directory, &languages)?;
     if showcase_needs.bits() != 0 {
         register_showcase(&mut router, showcase_needs)?;
     }
-    announce::register(&mut router, announcers.clone())?;
-    help::register(&mut router, config, announcers)?;
+    announce::register(&mut router, announcers.clone(), &languages)?;
+    help::register(&mut router, config, announcers, &languages)?;
     Ok(router)
 }
 

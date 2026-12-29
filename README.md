@@ -71,7 +71,7 @@ The private build omits the `/showcase` developer demo by default. An existing r
 
 ## Card images
 
-Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [four looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin and saves their media keys in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
+Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [seven looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin, skipping keys already in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
 
 The installer skips existing keys. To update one scene or use its still PNG, run `quesadilla --upload-image FILE` and set the corresponding picture variable for the listener. This keeps the previous key available if you want to switch back.
 
@@ -81,7 +81,7 @@ To use your own picture, run `quesadilla --upload-image "workshop.png"` and past
 
 Set `MATADOR_CONFIG_ADMINS=123:456` with your server and person IDs. Use `--commands` and `--check` to inspect the setup offline. Register once when adding or removing `/config` or `/setup`, then start a listener with the same settings. Installation does not enable greetings or create emoji.
 
-For a guided start, open `/setup` or choose **Start setup** in `/help`. Pick one or both greetings and check the channel on each preview. Choose **Include icons** or **Maybe later** at the [optional icon break](docs/greetings.md#server-icons). Review the cards together before saving. To make a quick change later:
+For a guided start, open `/setup` or choose **Start setup** in `/help`. **Language** switches the server between English and Italian immediately, without rewriting saved messages. Preview a greeting, choose a channel and select **Keep draft**. Add another greeting or continue to the [optional icon break](docs/greetings.md#server-icons). Review the cards together before saving. To make a quick change later:
 
 1. Open `/config` in a server channel. Choose **Welcome** or **Goodbye**, then **Channel** to select a destination in that server.
 2. **Edit text** replaces the title and message. **Image** accepts a media key, `default` or `none`. **Next style** cycles through the available card and plain text formats.
@@ -155,6 +155,7 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `QUESADILLA_DATABASE_URL` | Defaults to `sqlite://quesadilla.sqlite3?mode=rwc` when administrators are configured. Use a dedicated PostgreSQL database across machines. |
 | `MATADOR_WELCOME_PICTURE`, `MATADOR_GOODBYE_PICTURE` | Optional Matador media keys for the two Signature cards. No file uploads at startup. |
 | `MATADOR_ICONS_PICTURE` | Optional media key for the preview in `/setup`, not an emoji identifier. |
+| `MATADOR_SETUP_PICTURE`, `MATADOR_TEA_PICTURE`, `MATADOR_HOME_PICTURE` | Optional media keys for the greeting plan, icon break and completion. |
 | `MATADOR_GATEWAY_SHARD` | Zero-based `index,count`, e.g. `0,4`. Run one process per shard. Direct messages go to shard zero. |
 | `MATADOR_WORKERS` | Concurrent interaction handlers per shard: 1 to 64, default 8. |
 | `MATADOR_QUEUE_CAPACITY` | Pending interactions per shard: 1 to 1024, default 64. Queue time counts against the deadline. |

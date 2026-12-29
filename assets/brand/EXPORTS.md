@@ -23,10 +23,14 @@ design asset, not a fifth upload.
 | [Endless corridor](ping.gif) | 3.2 s, flight through the corridor | [PNG](ping.png) | `MATADOR_PING_PICTURE` |
 | [Flooded arcade](welcome.gif) | 4 s, a hop and a smaller bounce | [PNG](welcome.png) | `MATADOR_WELCOME_PICTURE` |
 | [Moonlit crossing](goodbye.gif) | 7 s, a slow drift and a wink | [PNG](goodbye.png) | `MATADOR_GOODBYE_PICTURE` |
+| [Crossroads](setup.gif) | 5.6 s, looking between sun and moon | [PNG](setup.png) | `MATADOR_SETUP_PICTURE` |
+| [Tea break](tea.gif) | 5.04 s, a smile in a teacup | [PNG](tea.png) | `MATADOR_TEA_PICTURE` |
+| [Home](home.gif) | 6.72 s, a wink by the water | [PNG](home.png) | `MATADOR_HOME_PICTURE` |
 
 Each PNG matches the first frame of its GIF. For a still card, upload
 the PNG with `--upload-image` and use the returned key for that scene.
-The bot embeds the four GIFs and does not render frames at runtime.
+Run `python assets/brand/setup_scenes.py` to regenerate the last three scenes.
+The bot embeds all seven GIFs and does not render frames at runtime.
 
 Run `python assets/brand/icons.py` after exporting the sprite sheet. It
 produces ten 128 x 128 transparent server emoji and the 960 x 336

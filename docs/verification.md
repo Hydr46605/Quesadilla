@@ -29,6 +29,19 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
+## Private 2.6.0
+
+The Windows build handled 95 answers and five synthetic posts across two
+starts with a loopback gateway. Italian setup saved two destinations without
+installing emoji. Switching back to English kept the saved content. The second
+pass exercised delayed icon installation, snapshot refresh and skipping the
+offer for a complete pack. The selected language survived a process restart.
+The dedicated PostgreSQL check covered migration and stale language writes.
+
+The Matador web client rendered 25 fixture replies at 390 and 1350 px,
+including both languages, installed and absent icons, and three-card review.
+These checks do not establish live upload permissions or native app behavior.
+
 ## Private 2.5.0
 
 Run `cargo test --locked --test runtime` to check icon rendering across

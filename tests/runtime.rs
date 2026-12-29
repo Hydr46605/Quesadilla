@@ -394,7 +394,7 @@ async fn owner_channel_picker_rechecks_permission_offered_choices_and_channel_re
         socket.send(Message::text(ready.to_string())).await.unwrap();
         let denied = json!({"cards":[{"title":"Admin access needed"}],"private":true});
         let expired = json!({"cards":[{"title":"This panel is out of date"}]});
-        let menu = json!({"menus":[{"choices":[{"label":"This channel","value":"30"},{"label":"#welcome","value":"31"}]}]});
+        let menu = json!({"menus":[{"choices":[{"label":"#staff","value":"30"},{"label":"#welcome","value":"31"}]}]});
         let home = json!({"cards":[{"title":"Server greetings"}]});
         let preview = json!({"cards":[{"title":"You're in!"}]});
         exchange(

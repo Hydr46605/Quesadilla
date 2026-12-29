@@ -9,6 +9,7 @@ use torero::events::InteractionKind;
 use torero::ids::{MatadorId, ServerId};
 use torero::{Command, Context, Reply, Router};
 
+use crate::app::language::{Languages, tr};
 use crate::app::ui;
 use crate::app::ui::component;
 use crate::config::artwork;
@@ -68,7 +69,11 @@ fn invalid_assignment() -> QuesadillaError {
     }
 }
 
-pub(super) fn register(router: &mut Router, announcers: Arc<Announcers>) -> torero::Result<()> {
+pub(super) fn register(
+    router: &mut Router,
+    announcers: Arc<Announcers>,
+    languages: &Languages,
+) -> torero::Result<()> {
     if !announcers.enabled() {
         return Ok(());
     }
@@ -76,10 +81,10 @@ pub(super) fn register(router: &mut Router, announcers: Arc<Announcers>) -> tore
         announcers,
         pending: Mutex::new(HashMap::new()),
     });
-    let handler = move |context: Context| {
+    let handler = languages.wrap(move |context: Context| {
         let publisher = Arc::clone(&publisher);
         async move { Ok(publisher.handle(&context).await) }
-    };
+    });
     let command = Command::chat("announce", "Draft and preview a notice for this channel");
     router.command(command, handler.clone())?;
     router.button(OPEN, handler.clone())?;
@@ -113,8 +118,11 @@ impl Publisher {
     async fn handle(&self, ctx: &Context) -> Reply {
         let Some((server, channel)) = self.announcers.authorized_scope(ctx) else {
             return ui::note(
-                "Publisher access needed",
-                "Ask this server's publisher to post the notice.",
+                tr("Publisher access needed", "Serve il permesso di pubblicare"),
+                tr(
+                    "Ask this server's publisher to post the notice.",
+                    "Chiedi a chi gestisce gli annunci del server di pubblicare il messaggio.",
+                ),
             );
         };
         let mut pending = self.pending.lock().await;
@@ -131,7 +139,7 @@ impl Publisher {
             .get_mut(server)
             .filter(|draft| draft.matches(ctx, channel))
         else {
-            return ui::note("Draft unavailable", UNAVAILABLE);
+            return unavailable();
         };
         // Consume before sending: a second click cannot produce another public response.
         match draft.advance(ctx) {
@@ -142,6 +150,16 @@ impl Publisher {
             }
         }
     }
+}
+
+fn unavailable() -> Reply {
+    ui::note(
+        tr("Draft unavailable", "Bozza non disponibile"),
+        tr(
+            UNAVAILABLE,
+            "Non c'è una bozza attiva qui. Riapri /announce.",
+        ),
+    )
 }
 
 enum Outcome {
@@ -190,30 +208,45 @@ impl Pending {
             (Step::Preview(card), Some(InteractionKind::Form), Some(PICTURE)) => {
                 self.image_form = None;
                 let Some(key) = ctx.text_option("picture").and_then(artwork::media_key) else {
-                    return Outcome::Keep(ui::note("Check the image", ui::INVALID_IMAGE));
+                    return Outcome::Keep(ui::note(
+                        tr("Check the image", "Controlla l'immagine"),
+                        ui::invalid_image(),
+                    ));
                 };
                 let Ok(card) = card.clone().picture(&key) else {
-                    return Outcome::Keep(ui::note("Check the image", ui::INVALID_IMAGE));
+                    return Outcome::Keep(ui::note(
+                        tr("Check the image", "Controlla l'immagine"),
+                        ui::invalid_image(),
+                    ));
                 };
                 self.show_preview(ctx, card)
             }
             (Step::Editing, Some(InteractionKind::Form), Some(FORM)) => self.submit(ctx),
             (Step::Preview(card), Some(InteractionKind::Button), Some(POST)) => Outcome::Remove(
-                Reply::public_message("Announcement")
+                Reply::public_message(tr("Announcement", "Annuncio"))
                     .without_previews()
                     .with_card(card.clone()),
             ),
-            (Step::Preview(_), Some(InteractionKind::Button), Some(CANCEL)) => {
-                Outcome::Remove(ui::note("Draft discarded", "Nothing was posted.").update())
-            }
-            _ => Outcome::Keep(ui::note("Draft unavailable", UNAVAILABLE)),
+            (Step::Preview(_), Some(InteractionKind::Button), Some(CANCEL)) => Outcome::Remove(
+                ui::note(
+                    tr("Draft discarded", "Bozza eliminata"),
+                    tr("Nothing was posted.", "Non ho pubblicato nulla."),
+                )
+                .update(),
+            ),
+            _ => Outcome::Keep(unavailable()),
         }
     }
 
     fn submit(&mut self, ctx: &Context) -> Outcome {
         let card = match notice(ctx) {
             Ok(card) => card,
-            Err(reason) => return Outcome::Remove(ui::note("Check your draft", reason)),
+            Err(reason) => {
+                return Outcome::Remove(ui::note(
+                    tr("Check your draft", "Controlla la bozza"),
+                    reason,
+                ));
+            }
         };
         self.show_preview(ctx, card)
     }
@@ -235,29 +268,52 @@ fn notice(ctx: &Context) -> std::result::Result<Card, &'static str> {
         .replace("\r\n", "\n");
     let text = body.as_str();
     if !(1..=80).contains(&title.chars().count()) || title.chars().any(char::is_control) {
-        return Err("Use a one-line title of 1 to 80 characters. Start again with /announce.");
+        return Err(tr(
+            "Use a one-line title of 1 to 80 characters. Start again with /announce.",
+            "Riapri /announce e usa un titolo su una riga, da 1 a 80 caratteri.",
+        ));
     }
     if !(1..=1000).contains(&text.chars().count())
         || text.chars().any(|c| c.is_control() && c != '\n')
     {
-        return Err("Use a message of 1 to 1000 characters. Start again with /announce.");
+        return Err(tr(
+            "Use a message of 1 to 1000 characters. Start again with /announce.",
+            "Riapri /announce e scrivi da 1 a 1000 caratteri.",
+        ));
     }
     if title.contains('@') || text.contains('@') {
-        return Err("Announcements cannot contain @ or mentions. Start again with /announce.");
+        return Err(tr(
+            "Announcements cannot contain @ or mentions. Start again with /announce.",
+            "Riapri /announce e rimuovi @ e menzioni.",
+        ));
     }
     Ok(Card::new().title(title).text(text))
 }
 
 fn editor(id: &MatadorId) -> Reply {
     let fields = vec![
-        FormField::new(component("title"), "Title (up to 80 characters)", false)
-            .expect("static title field"),
-        FormField::new(component("body"), "Message (up to 1000, no mentions)", true)
-            .expect("static body field"),
+        FormField::new(
+            component("title"),
+            tr(
+                "Title (up to 80 characters)",
+                "Titolo (massimo 80 caratteri)",
+            ),
+            false,
+        )
+        .expect("static title field"),
+        FormField::new(
+            component("body"),
+            tr(
+                "Message (up to 1000, no mentions)",
+                "Testo (massimo 1000, senza menzioni)",
+            ),
+            true,
+        )
+        .expect("static body field"),
     ];
     let form = Form::new(
         component(&format!("{FORM}:{id}")),
-        "Draft an announcement",
+        tr("Draft an announcement", "Scrivi un annuncio"),
         fields,
     )
     .expect("two named announcement fields");
@@ -265,12 +321,18 @@ fn editor(id: &MatadorId) -> Reply {
 }
 
 fn preview(id: &MatadorId, card: Card) -> Reply {
-    let post = ui::primary(&format!("{POST}:{id}"), "Post here");
-    let cancel = ui::button(&format!("{CANCEL}:{id}"), "Discard");
-    Reply::private_message("Private preview. Post here within 5 minutes or discard the draft.")
-        .without_previews()
-        .with_card(card)
-        .with_button(post)
-        .with_button(cancel)
-        .with_button(ui::button(&format!("{IMAGE}:{id}"), "Image"))
+    let post = ui::primary(&format!("{POST}:{id}"), tr("Post here", "Pubblica qui"));
+    let cancel = ui::button(&format!("{CANCEL}:{id}"), tr("Discard", "Scarta"));
+    Reply::private_message(tr(
+        "Private preview. Post here within 5 minutes or discard the draft.",
+        "Anteprima privata. Pubblica in questo canale entro 5 minuti o scarta la bozza.",
+    ))
+    .without_previews()
+    .with_card(card)
+    .with_button(post)
+    .with_button(cancel)
+    .with_button(ui::button(
+        &format!("{IMAGE}:{id}"),
+        tr("Image", "Immagine"),
+    ))
 }

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-29
+
+### Added
+
+- Choose English or Italian for the server from `/setup` or `/config`. The fourth migration stores this separately from messages. Existing greetings and announcement text are never translated.
+- Three new monochrome animations mark setup, the icon break and successful completion. `--upload-art` reuses existing media receipts.
+
+### Changed
+
+- `/setup` shows the current channels, paused greetings and private drafts together. Keep one or two drafts, edit their text, channel, image and style directly, then save once. Removing a draft never disables a saved greeting.
+- Review lets you revisit just the icon choice or the greetings. Returning from the editor keeps the previous icon choice. Full packs skip the offer.
+
 ## [2.5.0] - 2026-12-29
 
 ### Changed

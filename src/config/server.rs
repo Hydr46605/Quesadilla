@@ -8,6 +8,7 @@ use torero::events::InteractionContextIds;
 use torero::ids::{MatadorId, ServerId};
 
 use super::EnvironmentValues;
+use crate::app::language::Languages;
 use crate::error::{QuesadillaError, Result};
 
 pub(super) const ADMINS: &str = "MATADOR_CONFIG_ADMINS";
@@ -15,6 +16,9 @@ pub(super) const DATABASE: &str = "QUESADILLA_DATABASE_URL";
 pub(super) const WELCOME: &str = "MATADOR_WELCOME_PICTURE";
 pub(super) const GOODBYE: &str = "MATADOR_GOODBYE_PICTURE";
 pub(super) const ICONS: &str = "MATADOR_ICONS_PICTURE";
+pub(super) const SETUP: &str = "MATADOR_SETUP_PICTURE";
+pub(super) const TEA: &str = "MATADOR_TEA_PICTURE";
+pub(super) const HOME: &str = "MATADOR_HOME_PICTURE";
 
 #[derive(Clone)]
 pub(crate) struct Admins {
@@ -43,11 +47,15 @@ impl Admins {
 }
 
 pub struct ServerSettings {
+    pub(crate) languages: Languages,
     pub(crate) admins: Admins,
     pub(crate) database: String,
     pub(crate) welcome: Option<String>,
     pub(crate) goodbye: Option<String>,
     pub(crate) icons: Option<String>,
+    pub(crate) setup: Option<String>,
+    pub(crate) tea: Option<String>,
+    pub(crate) home: Option<String>,
 }
 
 impl fmt::Debug for ServerSettings {
@@ -68,6 +76,9 @@ impl ServerSettings {
                 || input.welcome_picture.is_some()
                 || input.goodbye_picture.is_some()
                 || input.icons_picture.is_some()
+                || input.setup_picture.is_some()
+                || input.tea_picture.is_some()
+                || input.home_picture.is_some()
             {
                 return Err(invalid(
                     ADMINS,
@@ -98,6 +109,7 @@ impl ServerSettings {
             ));
         }
         Ok(Some(Self {
+            languages: Languages::default(),
             admins: Admins {
                 explicit: Arc::new(admins),
                 directory: ServerCache::with_limit(cache_limit.unwrap_or(100_000)),
@@ -106,6 +118,9 @@ impl ServerSettings {
             welcome: picture(WELCOME, input.welcome_picture)?,
             goodbye: picture(GOODBYE, input.goodbye_picture)?,
             icons: picture(ICONS, input.icons_picture)?,
+            setup: picture(SETUP, input.setup_picture)?,
+            tea: picture(TEA, input.tea_picture)?,
+            home: picture(HOME, input.home_picture)?,
         }))
     }
 
