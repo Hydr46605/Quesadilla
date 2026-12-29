@@ -14,7 +14,8 @@ use crate::config::ServerSettings;
 pub(super) struct Scope {
     pub server: ServerId,
     pub person: MatadorId,
-    channel: MatadorId,
+    pub channel: MatadorId,
+    pub admin: bool,
 }
 
 impl Scope {
@@ -28,6 +29,7 @@ impl Scope {
             server,
             person: ids.person_id.clone()?,
             channel: ids.channel_id.clone()?,
+            admin: settings.admins.permits(ids),
         })
     }
 }

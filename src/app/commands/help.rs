@@ -120,7 +120,10 @@ fn home(
             )
             .field(
                 "/mod",
-                tr("Warnings and AutoMod.", "Avvisi e filtri automatici."),
+                tr(
+                    "Warnings, member actions and AutoMod.",
+                    "Avvisi, provvedimenti e filtri automatici.",
+                ),
             );
     }
     if publish {
@@ -167,6 +170,14 @@ fn home(
             ),
         );
         utility = utility
+            .field(
+                "/member",
+                tr("Your server profile.", "Il tuo profilo nel server."),
+            )
+            .field(
+                "/permissions",
+                tr("Your current permissions.", "I tuoi permessi attuali."),
+            )
             .field(
                 "/channel",
                 tr("Check your permissions.", "Controlla i tuoi permessi."),

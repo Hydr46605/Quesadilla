@@ -323,6 +323,27 @@ fn overview() -> Reply {
         "Usa /warn per registrare un avviso e /warnings member per controllare lo storico. Da qui puoi anche gestire i filtri di Matador.",
     );
     ui::note(tr("Moderation", "Moderazione"), text)
+        .with_card(
+            Card::new()
+                .title(tr("Server owner", "Proprietario del server"))
+                .field("/kick", tr("Remove a member.", "Espelli un membro."))
+                .field(
+                    "/ban",
+                    tr("Block rejoining.", "Impedisci a un membro di rientrare."),
+                )
+                .field(
+                    "/unban",
+                    tr("Lift a ban by ID.", "Revoca un ban tramite ID."),
+                )
+                .footer(tr(
+                    "Review the person and reason before confirming.",
+                    "Verifica destinatario e motivo prima di confermare.",
+                )),
+        )
+        .with_button(ui::button(
+            "enforce:log:0",
+            tr("Action log", "Registro provvedimenti"),
+        ))
         .with_button(ui::button(
             "moderate:new",
             tr("New warning", "Nuovo avviso"),

@@ -29,6 +29,7 @@ pub fn catalog(router: &Router, enabled: bool) -> Vec<Command> {
         commands.push(definition());
         commands.push(super::utility::server_command());
         commands.extend(super::moderation::commands());
+        commands.extend(super::enforcement::commands());
         commands.push(super::automod::command());
         commands.push(super::tickets::command());
     }
@@ -59,8 +60,9 @@ pub(super) async fn install(
     let settings = Arc::new(settings);
     let installer = Panel::register(router, store.clone(), settings.clone())?;
     super::moderation::register(router, settings.clone(), store.pool())?;
+    super::enforcement::register(router, settings.clone(), store.pool(), client.clone())?;
     super::automod::register(router, settings.clone(), client.clone())?;
-    super::tickets::register(router, settings.clone(), store.pool())?;
+    super::tickets::register(router, settings.clone(), store.pool(), client.clone())?;
     super::utility::register(
         router,
         Some(settings.clone()),

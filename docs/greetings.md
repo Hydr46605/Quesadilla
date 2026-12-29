@@ -43,36 +43,74 @@ the channel before trying again. There is no undo.
 
 ## Support and moderation
 
-Back up the database before upgrading. Migrations 0006 and 0007 are additive.
+Back up the database before upgrading. Migration 0008 replaces the index
+that allowed only one open ticket with a per-category limit. It assigns
+existing requests to slot zero and retains their transcripts. Migration
+0009 adds the moderation action log. Do not mix old and new listeners.
 `MATADOR_CONFIG_ADMINS` grants staff access, including the ability to read
 all tickets and warning records for each configured server. In explicit
 mode a server missing from that list cannot accept tickets. In owner mode
 the same owner and current administrator checks as `/setup` apply to staff.
 
-Use `/ticket` to start a conversation. The subject is limited to 64 characters
-and messages to 800. Forms and confirmation prompts expire after five minutes.
-One open ticket per requester and server is enforced in the database. Staff
-use **Staff queue** to read and claim tickets. Only the requester and assigned
-staff member can reply. Staff may return a ticket to the queue to hand it over.
-Closing requires confirmation. Reopening clears the assignment and keeps
-the transcript. A paused desk still accepts replies to current tickets.
-Choose **Ticket** in `/setup` or `/config` to manage intake.
+### Publish a support panel
 
-Quesadilla returns private interaction replies only. It does not create
-public channels or send unsolicited DMs. Check `/ticket` or **Refresh** for
-updates. Staff can see how many requests need attention. The database keeps
-subjects, IDs, timestamps, messages and action history, including closed
-tickets. There is no automated purge. Protect database files and backups,
-set a retention policy and do not ask users to send credentials.
+1. Run `/setup` or `/config` in the destination channel and select **Ticket**.
+   Edit the public title, introduction and image. An image may be a Matador
+   key, a media link, `none` or `default`. These edits save immediately.
+2. Open **Categories** to edit Support, Report or Appeal, hide a topic or
+   add one. Up to six slots are available. Each has a label, explanation
+   and question. Changing a slot does not rename historical tickets.
+3. Choose buttons or a single menu. **Preview panel** shows the channel.
+   Only **Publish here** posts publicly. It requires a current administrator
+   flag or both send and manage messages permissions in a known text channel.
+   Posting creates a new message. Earlier posts keep their text; selecting
+   an outdated topic returns the current panel privately.
+4. Use **Operators** to grant a known member access by ID after review.
+   Up to twelve extra operators can read all categories, internal notes and
+   archived requests. This does not grant access to `/config` or `/mod`.
+   Revoking a delegation returns its open assignments to the queue.
+
+### Work with requests
+
+Use the panel or `/ticket` to start a private conversation. Subjects are
+limited to 64 characters and messages to 800. Forms and confirmations
+expire after five minutes. Each requester can have one open ticket per
+category per server. Selecting the same category opens the existing case.
+Pausing intake blocks new tickets and reopening but not ongoing replies.
+
+In **Staff queue**, filter by category, assignment, urgency or who owes
+a reply. Claim before responding. Only the requester and assigned operator
+can reply. Use **Staff tools** for priority and internal notes. Notes are
+stored separately and are never included in the requester transcript.
+Closing requires confirmation. The requester can rate a closed ticket.
+Reopening clears the assignment and rating but keeps the conversation.
+
+Check `/ticket` or **Refresh** for updates. **Notifications** opts into
+generic DMs without names, subjects or ticket text. Staff alerts go to
+opted-in explicit admins and delegated operators, not inferred owners.
+Alerts are best effort, limited to one attempt per recipient per server
+per minute. There is no catch-up after restart. The database retains
+ticket content, notes, ratings and identifiers, including closed tickets.
+Protect the database and backups. There is no automated purge.
+
+### Moderation and filters
 
 `/warn` records a warning after review, not a kick or ban. The member must
 be visible in this server and cannot be the moderator or the known owner.
 Use `/warnings` to read your own history, including revoked warnings. Staff
 can select a member to review and revoke warnings. There is no DM delivery.
 
-`/automod` needs both staff access and a current `MANAGE_SERVER` or
-`ADMINISTRATOR` mask. Only `links` and `invites` reported as booleans are
-editable. The bot re-reads the native policy, refuses a changed target,
+`/kick` and `/ban` require a known member; `/unban` accepts a person ID.
+Only a configured administrator who is also the observed owner may confirm,
+with the appropriate current Matador permission. The review lasts 30 seconds.
+The log under `/mod` records the private reason and whether the API
+confirmed the action. Verify uncertain results in Matador before retrying.
+
+`/automod` needs both configuration access and a current `MANAGE_SERVER` or
+`ADMINISTRATOR` mask. Editable fields include boolean `links` and `invites`,
+plain string arrays for `words` (add or remove one phrase at a time) and
+unsigned `mentions` (set to 1 through 100). Unsupported shapes and exemptions
+are left alone. The bot re-reads the native policy, refuses a changed target,
 merges the reviewed field into the latest policy and reads back the result.
 The API replaces the whole policy without a conditional write. Avoid edits
 from another client while confirming. Matador enforces the rules; Quesadilla

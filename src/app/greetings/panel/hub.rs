@@ -53,8 +53,8 @@ impl Panel {
             .field(
                 "Ticket",
                 tr(
-                    "Manage private requests and new intake.",
-                    "Gestisci le richieste private e decidi se accettarne di nuove.",
+                    "Create a public panel, customize topics and choose operators.",
+                    "Crea il pannello pubblico, personalizza le categorie e scegli gli operatori.",
                 ),
             );
         if publish {

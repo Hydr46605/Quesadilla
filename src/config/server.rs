@@ -23,6 +23,7 @@ pub(super) const HOME: &str = "MATADOR_HOME_PICTURE";
 pub(super) const CHANNEL: &str = "MATADOR_CHANNEL_PICTURE";
 pub(super) const SETTINGS: &str = "MATADOR_SETTINGS_PICTURE";
 pub(super) const TOOLS: &str = "MATADOR_TOOLS_PICTURE";
+pub(super) const TICKET: &str = "MATADOR_TICKET_PICTURE";
 
 #[derive(Clone)]
 pub(crate) struct Admins {
@@ -31,6 +32,16 @@ pub(crate) struct Admins {
 }
 
 impl Admins {
+    pub(crate) fn assignees<'a>(
+        &'a self,
+        server: &'a ServerId,
+    ) -> impl Iterator<Item = String> + 'a {
+        self.explicit
+            .iter()
+            .filter(move |(id, _)| id == server)
+            .map(|(_, person)| person.to_string())
+    }
+
     pub(crate) fn serves(&self, server: &ServerId) -> bool {
         self.explicit.is_empty() || self.explicit.iter().any(|(s, _)| s == server)
     }
@@ -67,6 +78,7 @@ pub struct ServerSettings {
     pub(crate) channel_art: Option<String>,
     pub(crate) settings_art: Option<String>,
     pub(crate) tools_art: Option<String>,
+    pub(crate) ticket_art: Option<String>,
     pub(crate) publishers: Announcers,
 }
 
@@ -94,6 +106,7 @@ impl ServerSettings {
                 || input.channel_picture.is_some()
                 || input.settings_picture.is_some()
                 || input.tools_picture.is_some()
+                || input.ticket_picture.is_some()
             {
                 return Err(invalid(
                     ADMINS,
@@ -139,6 +152,7 @@ impl ServerSettings {
             channel_art: picture(CHANNEL, input.channel_picture)?,
             settings_art: picture(SETTINGS, input.settings_picture)?,
             tools_art: picture(TOOLS, input.tools_picture)?,
+            ticket_art: picture(TICKET, input.ticket_picture)?,
             publishers: Announcers::default(),
         }))
     }

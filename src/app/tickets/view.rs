@@ -1,7 +1,7 @@
 use torero::components::{Card, Form, FormField};
 use torero::{Context, Reply};
 
-use super::{Action, Desk, Scope, Ticket};
+use super::{Action, Desk, Scope, Ticket, Topic, triage};
 use crate::app::language::tr;
 use crate::app::session::{age, denied, display};
 use crate::app::ui;
@@ -9,9 +9,9 @@ use crate::app::ui;
 const QUEUE: &str = "desk:list:queue:open:0";
 const MINE: &str = "desk:list:mine:open:0";
 
-pub(super) fn form(ctx: &Context, new: bool) -> Reply {
+pub(super) fn form(ctx: &Context, topic: Option<&Topic>) -> Reply {
     let mut fields = Vec::new();
-    if new {
+    if topic.is_some() {
         fields.push(
             FormField::new(
                 ui::component("subject"),
@@ -24,19 +24,17 @@ pub(super) fn form(ctx: &Context, new: bool) -> Reply {
     fields.push(
         FormField::new(
             ui::component("body"),
-            tr(
+            topic.map(|t| t.question.as_str()).unwrap_or(tr(
                 "Message (1–800), no passwords",
                 "Messaggio (1–800), niente password",
-            ),
+            )),
             true,
         )
         .expect("message"),
     );
-    let title = if new {
-        tr("New ticket", "Nuovo ticket")
-    } else {
-        tr("Reply", "Rispondi")
-    };
+    let title = topic
+        .map(|t| t.label.as_str())
+        .unwrap_or(tr("Reply", "Rispondi"));
     Reply::default().with_form(
         Form::new(
             ui::component(&format!("desk:submit:{}", ctx.interaction_id())),
@@ -81,9 +79,20 @@ pub(super) fn invalid() -> Reply {
 
 pub(super) fn conflict() -> Reply {
     ui::note(tr("Ticket not opened","Ticket non aperto"),tr(
-        "Only one open ticket per person is allowed. Check your tickets and whether staff are accepting requests.",
-        "Puoi avere un solo ticket aperto. Controlla le richieste in corso e se lo staff ne accetta di nuove."))
+        "Check your open ticket for this topic or reopen the latest panel. You can have one open request per category.",
+        "Controlla le richieste in corso o riapri il pannello aggiornato. Puoi avere un ticket aperto per categoria."))
         .with_button(ui::button("desk",tr("My tickets","I miei ticket")))
+}
+
+pub(super) fn paused() -> Reply {
+    ui::note(
+        intake(false),
+        tr(
+            "You can still reply to open requests.",
+            "Puoi ancora rispondere ai ticket aperti.",
+        ),
+    )
+    .with_button(ui::button("desk", tr("My tickets", "I miei ticket")))
 }
 
 pub(super) fn refresh(id: &str) -> Reply {
@@ -124,15 +133,52 @@ impl Desk {
     pub(super) async fn settings_view(&self, scope: &Scope) -> sqlx::Result<Reply> {
         let (enabled, rev) = self.tickets.policy(scope).await?;
         let description = tr(
-            "Only the requester and configured staff can read a ticket here. Pausing stops new tickets and reopening. Existing conversations stay available.",
-            "Solo chi apre il ticket e lo staff autorizzato possono leggerlo qui. La pausa blocca le nuove richieste e le riaperture. Potete continuare a rispondere ai ticket aperti.",
+            "Only the requester and staff can read a ticket. Pausing blocks new and reopened tickets, not replies.",
+            "Ogni ticket è privato tra chi lo apre e lo staff. La pausa blocca nuove richieste e riaperture, ma non le risposte.",
         );
         let action = if enabled {
             tr("Pause requests", "Sospendi richieste")
         } else {
             tr("Resume requests", "Riprendi richieste")
         };
-        Ok(ui::note(intake(enabled), description)
+        let template = self.tickets.template(scope).await?;
+        let categories = template
+            .topics()
+            .into_iter()
+            .filter(|t| t.active)
+            .map(|t| t.label)
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let header = Card::new().title(intake(enabled)).text(description);
+        let panel=Card::new().title(tr("Public panel","Pannello pubblico"))
+            .field(tr("Categories","Categorie"),categories)
+            .field(tr("Layout","Formato"),if template.compact{tr("Menu","Menu")}else{tr("Buttons","Pulsanti")})
+            .field(tr("Additional operators","Operatori aggiunti"),template.agents.len().to_string())
+            .footer(tr("Open settings in the destination channel. Changes do not edit old posts.","Apri le impostazioni nel canale di destinazione. I pannelli già pubblicati non cambiano."));
+        Ok(ui::private(header)
+            .with_card(panel)
+            .with_button(ui::primary(
+                "desk:edit:preview",
+                tr("Preview panel", "Anteprima pannello"),
+            ))
+            .with_button(ui::button(
+                "desk:edit:copy",
+                tr("Title and text", "Titolo e testo"),
+            ))
+            .with_button(ui::button("desk:edit:picture", tr("Artwork", "Immagine")))
+            .with_button(ui::button(
+                &format!("desk:edit:layout:{}", template.revision),
+                if template.compact {
+                    tr("Use buttons", "Usa pulsanti")
+                } else {
+                    tr("Use menu", "Usa menu")
+                },
+            ))
+            .with_button(ui::button(
+                "desk:edit:categories",
+                tr("Categories", "Categorie"),
+            ))
+            .with_button(ui::button("desk:edit:team", tr("Operators", "Operatori")))
             .with_button(ui::button(QUEUE, tr("Staff queue", "Coda dello staff")))
             .with_button(ui::button(&format!("desk:intake:{rev}"), action))
             .with_button(ui::button("open-setup", tr("Setup", "Configurazione"))))
@@ -142,15 +188,16 @@ impl Desk {
         &self,
         scope: &Scope,
         staff: bool,
-        queue: bool,
+        mode: &str,
         closed: bool,
         page: u32,
     ) -> sqlx::Result<Reply> {
-        if queue && !staff {
+        let queue = mode != "mine";
+        if (queue && !staff) || !triage::valid_filter(mode) {
             return Ok(denied());
         }
         let (enabled, _) = self.tickets.policy(scope).await?;
-        let rows = self.tickets.list(scope, queue, closed, page).await?;
+        let rows = self.tickets.list(scope, mode, closed, page).await?;
         let title = match (queue, closed) {
             (true, true) => tr("Staff archive", "Archivio dello staff"),
             (true, false) => tr("Staff queue", "Coda dello staff"),
@@ -164,8 +211,8 @@ impl Desk {
             )
         } else {
             tr(
-                "Only you and authorized staff can read these messages here. Use /ticket to check replies. No DMs.",
-                "Solo tu e lo staff autorizzato potete leggere questi messaggi qui. Torna su /ticket per le risposte. Non invio messaggi diretti.",
+                "Only you and staff see your conversation. Open one ticket per topic.",
+                "Solo tu e lo staff potete leggere la conversazione. Puoi aprire un ticket per argomento.",
             )
         };
         let mut card = Card::new().title(title).text(text).footer(intake(enabled));
@@ -179,19 +226,27 @@ impl Desk {
             card = card.field("Ticket", tr("No requests here.", "Nessuna richiesta qui."));
         }
         let mut reply = ui::private(card);
-        if rows.is_empty() && !closed && !queue && enabled {
-            reply = reply.with_button(ui::primary("desk:new", tr("New ticket", "Nuovo ticket")));
+        if !closed && !queue && enabled {
+            reply = reply.with_button(ui::primary("desk:topics", tr("New ticket", "Nuovo ticket")));
+        }
+        if !closed && queue {
+            let template = self.tickets.template(scope).await?;
+            reply = reply.with_menu(triage::filters(mode, &template));
         }
         for (index, ticket) in rows.iter().take(5).enumerate() {
-            let num = index + 1;
+            let num = ticket
+                .number
+                .map(|n| format!("#{n}"))
+                .unwrap_or_else(|| format!("{}.", index + 1));
             let mut item = Card::new()
-                .title(format!("{num}. {}", display(&ticket.subject)))
+                .title(format!("{num} {}", display(&ticket.subject)))
                 .text(format!(
                     "{} · {}",
                     status(ticket, scope),
                     age(ticket.updated)
                 ));
             if queue {
+                item = item.field(ticket.topic(), ticket.priority_label());
                 item = item.footer(format!(
                     "ID {} · Staff: {}",
                     ticket.requester,
@@ -200,13 +255,14 @@ impl Desk {
                         .as_deref()
                         .unwrap_or(tr("Unassigned", "Da assegnare"))
                 ));
+            } else {
+                item = item.footer(ticket.topic());
             }
             reply = reply.with_card(item).with_button(ui::button(
                 &format!("desk:view:{}:0", ticket.id),
                 &format!("{} {num}", tr("Read", "Leggi")),
             ));
         }
-        let mode = if queue { "queue" } else { "mine" };
         let which = if closed { "closed" } else { "open" };
         let list = |p: u32| format!("desk:list:{mode}:{which}:{p}");
         if page > 0 {
@@ -235,6 +291,9 @@ impl Desk {
                 ui::button(QUEUE, tr("Staff queue", "Coda dello staff"))
             });
         }
+        if !queue && !closed {
+            reply = reply.with_button(ui::button("desk:alerts", tr("Notifications", "Notifiche")));
+        }
         Ok(reply)
     }
 
@@ -253,11 +312,18 @@ impl Desk {
             return Ok(refresh(id));
         }
         let mut header = Card::new()
-            .title(display(&ticket.subject))
+            .title(format!(
+                "{} · {}",
+                ticket.reference(),
+                display(&ticket.subject)
+            ))
             .text(status(&ticket, scope))
-            .footer(format!("Ticket {id}"));
+            .footer(ticket.topic());
         if staff {
             header = header.field("ID", ticket.requester.clone());
+            if !ticket.requester(scope) {
+                header = header.field(tr("Priority", "Priorità"), ticket.priority_label());
+            }
         }
         if let Some(person) = &ticket.assigned {
             header = header.field("Staff", person);
@@ -287,6 +353,17 @@ impl Desk {
             reply = reply.with_card(card);
         }
         if page == 0 {
+            if staff && !ticket.requester(scope) {
+                reply = reply.with_button(ui::button(
+                    &format!("desk:work:tools:{id}"),
+                    tr("Staff tools", "Strumenti staff"),
+                ));
+            } else if ticket.closed && ticket.requester(scope) {
+                reply = reply.with_button(ui::button(
+                    &format!("desk:work:feedback:{id}"),
+                    tr("Rate support", "Valuta l'assistenza"),
+                ));
+            }
             for (action, label) in [
                 (Action::Claim, tr("Claim", "Prendi in carico")),
                 (Action::Message(""), tr("Reply", "Rispondi")),

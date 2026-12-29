@@ -19,7 +19,7 @@ Run the standalone executable with a bot token. Only [server settings](#server-g
 
 **Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
-**From source:** This private build requires Torero 1.9.4 (local commit `985f611`) at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
+**From source:** This private build requires Torero 1.9.5 (local commit `2b4175c`) at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
 
 ```sh
 cargo build --locked
@@ -65,30 +65,34 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | `/id` | Privately display your ID and the available channel and server IDs. |
 | `/server` | Show configured admins the visible channel, role and emoji counts. |
 | `/channel` | Check the current channel and the message permissions Matador supplied. |
+| `/member` | Show your server profile. Configured admins can select another member. |
+| `/permissions` | Inspect the permission flags Matador sent with this interaction. |
 | `/roll` | Roll a die privately. Default: six sides. Range: 2 to 1000. |
 | `/choose` | Pick from 2 to 10 comma-separated alternatives. |
 | `/clear` | Review and delete up to 10 recent messages. No setup. See [permissions and limits](docs/greetings.md#utility). |
-| `/mod` | Open the staff panel for warnings and automatic filters. |
+| `/mod` | Open the staff panel for warnings, filters and the action log. |
+| `/kick`, `/ban`, `/unban` | Review a removal, ban or ban reversal with a private reason. Configured server owner only. |
 | `/warn` | Review a private warning for a known member before issuing it. |
 | `/warnings` | Read your own record. Staff can select a member and revoke warnings. |
 | `/automod` | Review native filters and change supported settings after confirmation. |
-| `/ticket` | Open a private support conversation or check the staff queue. |
+| `/ticket` | Choose a category, read private replies, opt into reminders or manage the staff queue. |
 | `/ping` | Shows uptime in a public card. Refresh updates that message in place. |
 | `/about` | Opens a private version card with a shortcut to Help. |
 | `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
 | `/config` | Edit messages, icons, language, moderation and ticket intake. |
 
-`/id`, `/channel`, `/roll`, `/choose` and `/clear` do not require storage.
+`/id`, `/channel`, `/member`, `/permissions`, `/roll`, `/choose` and `/clear` do not require storage.
 The server settings group enables the ticket desk, warning records, AutoMod
 and `/server`. **Configuration admins can read all tickets and warnings
-for their server.** Review those grants and back up the database before an
+for their server.** Ticket operators can see the full desk but do not gain
+configuration or moderation access. Review those grants and back up the database before an
 upgrade. See [support, privacy and moderation](docs/greetings.md#support-and-moderation).
 
 The private build omits the `/showcase` developer demo by default. An existing registration does not change automatically. Check `--commands` before updating it, or the client may still offer a retired command. Never register just to restart the bot.
 
 ## Card images
 
-Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [ten looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin, skipping keys already in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
+Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [eleven looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin, skipping keys already in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
 
 The installer skips existing keys. To update one scene or use its still PNG, run `quesadilla --upload-image FILE` and set the corresponding picture variable for the listener. This keeps the previous key available if you want to switch back.
 

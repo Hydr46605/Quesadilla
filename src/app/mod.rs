@@ -3,6 +3,7 @@ pub mod bot;
 pub mod command_registration;
 pub mod commands;
 mod diagnostics;
+mod enforcement;
 pub mod greetings;
 mod icon;
 pub(crate) mod language;

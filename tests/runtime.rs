@@ -373,6 +373,102 @@ async fn greeting_survives_restart_without_replaying_ready_or_duplicate_joins() 
 }
 
 #[tokio::test]
+async fn panel_publication_and_owner_actions_require_fresh_scope_and_one_confirmation() {
+    let http = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "moderation-{}-{}.sqlite3",
+        std::process::id(),
+        listener.local_addr().unwrap().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let url = format!("sqlite://{file}?mode=rwc");
+    Mock::given(method("DELETE"))
+        .and(path("/api/v1/servers/10/members/42"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&http)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v1/servers/10/bans/42"))
+        .respond_with(ResponseTemplate::new(403))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let run = async {
+        let mut socket = accept_async(listener.accept().await.unwrap().0)
+            .await
+            .unwrap();
+        let ready = json!({"t":"READY","d":{"me":{"id":"77"},"servers":[
+            {"id":"10","owner_id":"20","members":[{"user":{"id":"42","username":"Luca"}}],
+             "channels":[{"id":"30","kind":"text","name":"support"},{"id":"31","kind":"text","name":"general"}]}]}});
+        socket.send(Message::text(ready.to_string())).await.unwrap();
+        for (id, name, title) in [
+            ("1", "desk:edit:preview", "How can we help?"),
+            ("2", "desk:edit:confirm:1", "Refresh required"),
+            ("3", "desk:edit:confirm:1", "How can we help?"),
+            ("4", "desk:edit:confirm:1", "Refresh required"),
+            ("5", "kick", "Cannot verify access"),
+            ("6", "kick", "Kick"),
+            ("7", "enforce:apply:6", "Access unavailable"),
+            ("8", "kick", "Kick"),
+            ("9", "enforce:apply:8", "Refresh required"),
+            ("10", "enforce:apply:8", "Confirmed by Matador"),
+            ("11", "enforce:apply:8", "Refresh required"),
+            ("12", "ban", "Ban"),
+            ("13", "enforce:apply:12", "Unable to confirm"),
+            ("14", "enforce:log:0", "Action log"),
+        ] {
+            let mut event = announcement(
+                id,
+                if name.contains(':') {
+                    "button"
+                } else {
+                    "command"
+                },
+                name,
+            );
+            event["permissions"] = json!(if id == "7" { "0" } else { "1" });
+            if id == "5" {
+                event["person"] = json!({"id":"21"});
+            }
+            if matches!(id, "2" | "9") {
+                event["channel"] = json!({"id":"31"});
+            }
+            if matches!(name, "kick" | "ban") {
+                event["options"] = json!({"member":"42","reason":"local case"});
+            }
+            let mut expected = json!({"cards":[{"title":title}]});
+            if id != "3" {
+                expected["private"] = json!(true);
+            }
+            exchange(&http, &mut socket, (event, expected)).await;
+        }
+        Ok(())
+    };
+    timeout(
+        Duration::from_secs(12),
+        run_with_settings(&http, &listener, None, run, Some(("10:20,10:21", &url))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let requests = http.received_requests().await.unwrap();
+    let published = requests
+        .iter()
+        .find(|r| r.url.path() == "/api/v1/interactions/3/fixture")
+        .unwrap()
+        .body_json::<Value>()
+        .unwrap();
+    assert!(published.get("private").is_none() && published.get("update").is_none());
+    assert_eq!(published["cards"].as_array().unwrap().len(), 2);
+    assert_eq!(published["buttons"][1]["id"], "desk:open:10:0:1");
+    assert!(!published.to_string().contains("Publish here"));
+    assert_eq!(requests.len(), 16);
+    remove_fixture(&file).await;
+}
+
+#[tokio::test]
 async fn owner_channel_picker_rechecks_permission_offered_choices_and_channel_removal() {
     let server = MockServer::start().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

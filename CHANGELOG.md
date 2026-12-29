@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.0] - 2026-12-29
+
+### Added
+
+- Public ticket panels with custom copy, artwork, buttons or menu, up to
+  six intake questions by category and a private preview before posting.
+- Server-scoped operators, queue filters, priority, staff notes, case
+  numbers, optional DM reminders and ratings after closure.
+- Owner-reviewed `/kick`, `/ban` and `/unban` with a private action log.
+  Torero 1.9.5 checks the gateway bot identity and avoids moderation retries.
+- Native AutoMod word and mention edits, `/member` and `/permissions`.
+
+### Migration
+
+Back up storage before running migrations 0008 and 0009. The open-ticket
+limit now applies per category. Existing requests use the first category.
+Do not run old listeners against the upgraded schema. Inspect `--commands`
+before registering the five additions. `--upload-art` can install the
+optional ticket illustration; starting the listener does not publish panels.
+
 ## [2.8.0] - 2026-12-29
 
 ### Changed

@@ -103,6 +103,7 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         ("channel", "CHANNEL"),
         ("settings", "SETTINGS"),
         ("tools", "TOOLS"),
+        ("ticket", "TICKET"),
     ] {
         let ext = if scene == "icons" { "png" } else { "gif" };
         let image = std::fs::read(format!("assets/brand/{scene}.{ext}")).unwrap();

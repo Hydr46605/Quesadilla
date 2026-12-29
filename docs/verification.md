@@ -29,6 +29,29 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
+## Private 2.9.0
+
+The release binary answered 186 synthetic interactions and seven sends in
+two starts on each of SQLite and PostgreSQL. The local gateway covered
+category buttons and menu selection, operator grant, claim and revocation,
+return to the queue, internal notes, ratings, filter readback and both
+confirmed and unconfirmed moderation outcomes. The DM fixture checked
+opt-in and a generic payload. The committed runtime test checks that
+changing channel, losing permission or replaying a confirmation cannot
+publish another panel or submit another removal.
+
+An isolated SQLite upgrade from migration 0007 to 0009 preserved all
+eight application tables' existing columns, including a synthetic legacy
+ticket and transcript. Integrity and foreign key checks passed. The
+Matador web client rendered 63 fixture replies at 390 and 1350 pixels.
+The renderer waits for image decoding before checking overflow.
+
+These are local results. Before deployment, test private delivery with
+two accounts in a sandbox. Confirm the public panel stays unchanged after
+a category click, the member's submission is private, the other account
+cannot read the case, and direct reminders work only after opting in.
+Do not use a real sanction or filter change to test connectivity.
+
 ## Private 2.8.0
 
 The offline listener test used a loopback WebSocket and HTTP fixtures for

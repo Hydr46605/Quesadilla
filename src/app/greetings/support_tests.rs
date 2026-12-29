@@ -2,14 +2,156 @@ use super::*;
 use crate::app::{automod, moderation, tickets, utility};
 
 fn ticket_router(store: &Store) -> Router {
+    ticket_router_at(store, "http://127.0.0.1:1")
+}
+
+fn ticket_router_at(store: &Store, origin: &str) -> Router {
+    let app = config(Some(origin));
     let mut router = Router::new();
     tickets::register(
         &mut router,
         Arc::new(config(None).servers.unwrap()),
         store.pool(),
+        Client::with_origin(app.base_url, app.token).unwrap(),
     )
     .unwrap();
     router
+}
+
+#[tokio::test]
+async fn ticket_panels_keep_categories_separate_and_staff_notes_private() {
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let r = ticket_router(&store);
+    let panel = route(&r, event(1, "desk:topics", "42")).await;
+    assert_eq!(panel["buttons"][1]["label"], "Report");
+    assert!(panel.get("update").is_none());
+    let preview = route(&r, event(2, "desk:edit:preview", "20")).await;
+    assert!(!preview.to_string().contains("Publish here"));
+    let form = route(&r, event(3, "desk:open:10:0:1", "42")).await;
+    assert_eq!(
+        form["form"]["fields"][1]["label"],
+        "What happened, where and when?"
+    );
+    route(&r, event(4, "desk:edit:write:1", "20")).await;
+    let mut edit = event(5, "desk:submit:4", "20");
+    edit["options"] = json!({"label":"Safety","hint":"Private report","question":"What happened?"});
+    let saved = route(&r, edit).await;
+    assert!(saved.to_string().contains("Safety"));
+    assert_eq!(
+        route(&r, create(6, 3, "42")).await["cards"][0]["title"],
+        "Ticket not opened"
+    );
+    let stale = route(&r, event(7, "desk:open:10:0:1", "42")).await;
+    assert_eq!(stale["buttons"][1]["label"], "Safety");
+    assert!(
+        route(&r, event(8, "desk:open:11:1:1", "42"))
+            .await
+            .get("form")
+            .is_none()
+    );
+    for i in [0, 1] {
+        route(&r, event(10 + i, &format!("desk:open:10:1:{i}"), "42")).await;
+        let answer = route(&r, create(12 + i, 10 + i, "42")).await;
+        assert!(
+            answer["cards"][0]["title"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("#{}", i + 1))
+        );
+    }
+    let priority = route(&r, event(14, "desk:work:priority:11:1:2", "20")).await;
+    assert!(priority.to_string().contains("Urgent"));
+    let queue = route(&r, event(15, "desk:list:urgent:open:0", "20")).await;
+    assert_eq!(queue["cards"].as_array().unwrap().len(), 2);
+    assert!(queue.to_string().contains("Safety"));
+    route(&r, event(16, "desk:work:note:11:2", "20")).await;
+    let mut note = event(17, "desk:submit:16", "20");
+    note["options"] = json!({"note":"secret-staff-only"});
+    assert!(
+        route(&r, note)
+            .await
+            .to_string()
+            .contains("secret-staff-only")
+    );
+    for name in [
+        "desk:view:11:0",
+        "desk:work:notes:11:0",
+        "desk:work:tools:11",
+        "desk:list:urgent:open:0",
+        "desk:edit:team",
+    ] {
+        let answer = route(&r, event(18, name, "42")).await;
+        assert!(!answer.to_string().contains("secret-staff-only"));
+        if name != "desk:view:11:0" {
+            assert_eq!(answer["cards"][0]["title"], "Access unavailable");
+        }
+    }
+    route(&r, event(19, "desk:close:11:2", "42")).await;
+    route(&r, event(20, "desk:confirm:19", "42")).await;
+    let rating = route(&r, event(21, "desk:work:rate:11:3:5", "42")).await;
+    assert!(rating.to_string().contains("5/5"));
+    let other = route(&r, event(22, "desk:work:rate:11:3:1", "43")).await;
+    assert!(!other.to_string().contains("5/5"));
+}
+
+#[tokio::test]
+async fn compact_panel_rejects_hidden_topics_and_ambiguous_submissions() {
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let router = ticket_router(&store);
+    route(&router, event(1, "desk:edit:layout:0", "20")).await;
+    route(&router, event(2, "desk:edit:toggle:1:1", "20")).await;
+    let panel = route(&router, event(3, "desk:topics", "42")).await;
+    let menu = &panel["menus"][0];
+    assert_eq!(menu["choices"].as_array().unwrap().len(), 2);
+    assert_eq!(menu["choices"][1]["label"], "Appeal");
+    let mut choice = event(4, menu["id"].as_str().unwrap(), "42");
+    choice["kind"] = json!("menu");
+    for values in [json!([]), json!(["1"]), json!(["0", "2"]), json!(["8"])] {
+        choice["values"] = values;
+        assert!(route(&router, choice.clone()).await.get("form").is_none());
+    }
+    choice["values"] = json!(["2"]);
+    assert_eq!(route(&router, choice).await["form"]["title"], "Appeal");
+}
+
+#[tokio::test]
+async fn alerts_require_consent_and_never_copy_private_ticket_fields() {
+    let http = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/dms"))
+        .and(body_json(json!({"users":["20"]})))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id":"80"})))
+        .expect(1)
+        .mount(&http)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/channels/80/messages"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let router = ticket_router_at(&store, &http.uri());
+    route(&router, event(1, "desk:alerts:0", "20")).await;
+    route(&router, event(2, "desk:new", "42")).await;
+    route(&router, create(3, 2, "42")).await;
+    route(&router, event(4, "desk:new", "43")).await;
+    route(&router, create(5, 4, "43")).await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while http.received_requests().await.unwrap().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    for request in http.received_requests().await.unwrap() {
+        let body = String::from_utf8(request.body).unwrap();
+        assert!(
+            !body.contains("private-marker")
+                && !body.contains("Private problem")
+                && !body.contains("42")
+        );
+    }
 }
 
 fn event(id: u32, name: &str, person: &str) -> Value {

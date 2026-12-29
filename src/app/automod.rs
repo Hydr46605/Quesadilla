@@ -6,7 +6,8 @@ use tokio::sync::Mutex;
 use tokio::time::timeout;
 use torero::client::FilterSettings;
 use torero::commands::PermissionMask;
-use torero::components::Card;
+use torero::components::{Card, Form, FormField};
+use torero::events::InteractionKind;
 use torero::{Client, Command, Context, Reply, Result, Router};
 
 use super::language::tr;
@@ -26,6 +27,8 @@ pub(super) fn command() -> Command {
 enum Rule {
     Links,
     Invites,
+    Words,
+    Mentions,
 }
 
 impl Rule {
@@ -33,12 +36,16 @@ impl Rule {
         match self {
             Self::Links => "links",
             Self::Invites => "invites",
+            Self::Words => "words",
+            Self::Mentions => "mentions",
         }
     }
     fn label(self) -> &'static str {
         match self {
             Self::Links => tr("Link filter", "Filtro link"),
             Self::Invites => tr("Invite filter", "Filtro inviti"),
+            Self::Words => tr("Word filter", "Filtro parole"),
+            Self::Mentions => tr("Mention limit", "Limite menzioni"),
         }
     }
     fn read(self, policy: &FilterSettings) -> Option<bool> {
@@ -57,8 +64,17 @@ fn state(enabled: bool) -> &'static str {
 struct Filters {
     client: Client,
     settings: Arc<ServerSettings>,
-    pending: Pending<(Rule, bool)>,
+    pending: Pending<Change>,
     writing: Mutex<()>,
+}
+
+enum Change {
+    Form(&'static str),
+    Review {
+        rule: Rule,
+        before: Value,
+        after: Value,
+    },
 }
 
 pub(super) fn register(
@@ -80,14 +96,20 @@ pub(super) fn register(
                 Ok(Ok(reply)) => reply,
                 _ => session::uncertain(),
             };
-            Ok(if ctx.is_command() {
-                reply
-            } else {
-                reply.update()
-            })
+            Ok(
+                if ctx.is_command()
+                    || ctx.kind() == Some(InteractionKind::Form)
+                    || !reply.is_private()
+                {
+                    reply
+                } else {
+                    reply.update()
+                },
+            )
         }
     });
     router.command(command(), handler.clone())?;
+    router.form("filters", handler.clone())?;
     router.button("filters", handler)?;
     Ok(())
 }
@@ -113,8 +135,45 @@ impl Filters {
         }
         let server = self.client.server(&scope.server);
         let arg = ctx.component_argument().unwrap_or_default();
+        if ctx.kind() == Some(InteractionKind::Form) {
+            let Some(id) = arg.strip_prefix("input:") else {
+                return Ok(session::stale());
+            };
+            let Some(Change::Form(action)) = self.pending.take(&scope, id).await else {
+                return Ok(session::stale());
+            };
+            let policy = server.filter_settings().await?;
+            return Ok(self.review_input(ctx, &scope, &policy, action).await);
+        }
+        if let Some(action) = ["add", "remove", "limit"].into_iter().find(|a| *a == arg) {
+            if !self.pending.offer(&scope, ctx, Change::Form(action)).await {
+                return Ok(session::stale());
+            }
+            let (title, label) = match action {
+                "limit" => (
+                    tr("Mention limit", "Limite menzioni"),
+                    tr("Number from 1 to 100", "Numero da 1 a 100"),
+                ),
+                "add" => (
+                    tr("Block a word", "Blocca una parola"),
+                    tr("Word or phrase (1–60)", "Parola o frase (1–60)"),
+                ),
+                _ => (
+                    tr("Remove a word", "Rimuovi una parola"),
+                    tr("Exact word or phrase", "Parola o frase esatta"),
+                ),
+            };
+            let field = FormField::new(ui::component("value"), label, false)?;
+            let id = ui::component(&format!("filters:input:{}", ctx.interaction_id()));
+            return Ok(Reply::default().with_form(Form::new(id, title, vec![field])?));
+        }
         if let Some((action, id)) = arg.split_once(':') {
-            let Some((rule, was)) = self.pending.take(&scope, id).await else {
+            let Some(Change::Review {
+                rule,
+                before,
+                after,
+            }) = self.pending.take(&scope, id).await
+            else {
                 return Ok(session::stale());
             };
             if action == "cancel" {
@@ -127,15 +186,15 @@ impl Filters {
             let Ok(_guard) = self.writing.try_lock() else {
                 return Ok(session::stale());
             };
-            // Matador accepts a full replacement, so merge only the reviewed bit into a fresh policy.
+            // Matador accepts a full replacement. Merge only the reviewed field.
             let mut current = server.filter_settings().await?;
-            if rule.read(&current) != Some(was) {
+            if current.get(rule.key()) != Some(&before) {
                 return Ok(session::stale());
             }
-            current.replace(rule.key(), Value::Bool(!was))?;
+            current.replace(rule.key(), after.clone())?;
             server.replace_filters(&current).await?;
             let updated = server.filter_settings().await?;
-            if rule.read(&updated) != Some(!was) {
+            if updated.get(rule.key()) != Some(&after) {
                 return Ok(session::uncertain());
             }
             return Ok(overview(&updated, Some(rule)));
@@ -162,7 +221,12 @@ impl Filters {
         let Some(was) = rule.read(&policy) else {
             return Ok(session::stale());
         };
-        if !self.pending.offer(&scope, ctx, (rule, was)).await {
+        let proposed = Change::Review {
+            rule,
+            before: Value::Bool(was),
+            after: Value::Bool(!was),
+        };
+        if !self.pending.offer(&scope, ctx, proposed).await {
             return Ok(session::stale());
         }
         let id = ctx.interaction_id();
@@ -172,6 +236,107 @@ impl Filters {
             .with_button(ui::button(&format!("filters:apply:{id}"),if was{tr("Disable","Disattiva")}else{tr("Enable","Attiva")}))
             .with_button(ui::button(&format!("filters:cancel:{id}"),tr("Cancel","Annulla"))))
     }
+
+    async fn review_input(
+        &self,
+        ctx: &Context,
+        scope: &Scope,
+        policy: &FilterSettings,
+        action: &str,
+    ) -> Reply {
+        let invalid = || {
+            ui::note("AutoMod",tr(
+            "Check the value. The filter may already match or use an unsupported format.",
+            "Controlla il valore. Il filtro potrebbe essere già aggiornato o avere un formato non supportato."
+        )).with_button(ui::button("filters",tr("Back","Indietro")))
+        };
+        let Some(value) = session::input(ctx, "value", 60).filter(|v| !v.contains('\n')) else {
+            return invalid();
+        };
+        let (rule, before, after, summary) = if action == "limit" {
+            let Some(current) = policy.get("mentions").filter(|v| v.is_u64()) else {
+                return invalid();
+            };
+            let Ok(limit @ 1..=100) = value.parse::<u64>() else {
+                return invalid();
+            };
+            if current.as_u64() == Some(limit) {
+                return invalid();
+            }
+            (
+                Rule::Mentions,
+                current.clone(),
+                Value::from(limit),
+                format!("{current} → {limit}"),
+            )
+        } else {
+            let Some(words) = editable_words(policy) else {
+                return invalid();
+            };
+            let mut next = words.clone();
+            let label = if action == "add" {
+                if words.len() >= 256
+                    || words.iter().any(|w| {
+                        w.as_str()
+                            .is_some_and(|s| s.to_lowercase() == value.to_lowercase())
+                    })
+                {
+                    return invalid();
+                }
+                next.push(Value::from(value));
+                tr("Block", "Blocca")
+            } else {
+                let Some(pos) = words.iter().position(|v| v.as_str() == Some(value)) else {
+                    return invalid();
+                };
+                next.remove(pos);
+                tr("Remove", "Rimuovi")
+            };
+            (
+                Rule::Words,
+                Value::Array(words.clone()),
+                Value::Array(next),
+                format!("{label}: {}", session::display(value)),
+            )
+        };
+        if !self
+            .pending
+            .offer(
+                scope,
+                ctx,
+                Change::Review {
+                    rule,
+                    before,
+                    after,
+                },
+            )
+            .await
+        {
+            return session::stale();
+        }
+        let id = ctx.interaction_id();
+        ui::private(Card::new().title(rule.label()).text(summary).footer(tr(
+            "Applies to the entire server.",
+            "La modifica vale per tutto il server.",
+        )))
+        .with_button(ui::primary(
+            &format!("filters:apply:{id}"),
+            tr("Apply", "Applica"),
+        ))
+        .with_button(ui::button(
+            &format!("filters:cancel:{id}"),
+            tr("Cancel", "Annulla"),
+        ))
+    }
+}
+
+fn editable_words(policy: &FilterSettings) -> Option<&Vec<Value>> {
+    policy.get("words")?.as_array().filter(|words| {
+        words.len() <= 256
+            && words
+                .iter()
+                .all(|w| w.as_str().is_some_and(|s| s.len() <= 240))
+    })
 }
 
 fn overview(policy: &FilterSettings, saved: Option<Rule>) -> Reply {
@@ -191,9 +356,21 @@ fn overview(policy: &FilterSettings, saved: Option<Rule>) -> Reply {
     }
     if let Some(words) = policy.get("words").and_then(Value::as_array) {
         card = card.field(tr("Word rules", "Parole filtrate"), words.len().to_string());
+        if editable_words(policy).is_some() {
+            if words.len() < 256 {
+                buttons.push(ui::button("filters:add", tr("Block word", "Blocca parola")));
+            }
+            if !words.is_empty() {
+                buttons.push(ui::button(
+                    "filters:remove",
+                    tr("Remove word", "Rimuovi parola"),
+                ));
+            }
+        }
     }
     if let Some(limit) = policy.get("mentions").and_then(Value::as_u64) {
         card = card.field(tr("Mentions", "Menzioni"), limit.to_string());
+        buttons.push(ui::button("filters:limit", Rule::Mentions.label()));
     }
     let mut reply = ui::private(card);
     for button in buttons {

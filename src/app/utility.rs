@@ -23,8 +23,19 @@ pub(super) fn server_command() -> Command {
     )
 }
 
-pub(super) fn definitions() -> [Command; 5] {
+pub(super) fn definitions() -> [Command; 7] {
     [
+        Command::chat(
+            "permissions",
+            "Check your current Matador permission flags privately",
+        ),
+        Command::chat(
+            "member",
+            "Show your server profile, or inspect a member as a configured admin",
+        )
+        .with_option(
+            CommandOption::new("member", CommandOptionKind::Person).about("Server member"),
+        ),
         Command::chat(
             "id",
             "Show your ID and the current channel and server IDs privately",
@@ -64,7 +75,7 @@ pub(super) fn register(
         .as_ref()
         .map(|s| s.languages.clone())
         .unwrap_or_default();
-    let [ids, channel, roll, choose, clear] = definitions();
+    let [permissions, member, ids, channel, roll, choose, clear] = definitions();
     let cleanup = Arc::new(clear::Cleanup::new(directory.clone(), client));
     let handler = languages.wrap(move |ctx: Context| {
         let cleanup = cleanup.clone();
@@ -92,6 +103,8 @@ pub(super) fn register(
                     reply.with_button(ui::button(HELP, tr("← Help", "← Guida")))
                 }
                 Some("id" | IDS) => identifiers(&ctx),
+                Some("permissions" | "utility-permissions") => permission_report(&ctx),
+                Some("member" | "utility-member") => profile(&directory, &ctx, admin),
                 Some("channel" | "utility-channel") => channel_info(&directory, &ctx),
                 Some("choose") => pick(ctx.text_option("options").unwrap_or_default()),
                 Some("roll") => die(&ctx),
@@ -111,14 +124,20 @@ pub(super) fn register(
             })
         }
     });
-    for cmd in [ids, channel, roll, choose] {
+    for cmd in [permissions, member, ids, channel, roll, choose] {
         router.command(cmd, info.clone())?;
     }
     if configured {
         router.command(server_command(), info.clone())?;
         router.button(SERVER, info.clone())?;
     }
-    for action in [OPEN, IDS, "utility-channel"] {
+    for action in [
+        OPEN,
+        IDS,
+        "utility-channel",
+        "utility-member",
+        "utility-permissions",
+    ] {
         router.button(action, info.clone())?;
     }
     Ok(())
@@ -146,12 +165,112 @@ fn overview(picture: Option<&str>, admin: bool) -> Result<Reply> {
         );
     }
     let mut reply = ui::private(ui::illustrated(card, picture)?)
+        .with_button(ui::button(
+            "utility-member",
+            tr("My profile", "Il mio profilo"),
+        ))
+        .with_button(ui::button(
+            "utility-permissions",
+            tr("Permissions", "Permessi"),
+        ))
         .with_button(ui::button("utility-channel", tr("Channel", "Canale")))
         .with_button(ui::button(IDS, tr("Show IDs", "Mostra ID")));
     if admin {
         reply = reply.with_button(ui::button(SERVER, tr("Server details", "Dati del server")));
     }
     Ok(reply)
+}
+
+fn profile(directory: &ServerCache, ctx: &Context, admin: bool) -> Reply {
+    let ids = ctx.ids();
+    let (Some(server), Some(actor), Some(_)) = (&ids.server_id, &ids.person_id, &ids.channel_id)
+    else {
+        return super::session::denied();
+    };
+    let member = if ctx.event().options.is_empty() {
+        actor.clone()
+    } else if let Ok(Some(id)) = ctx.matador_id_option("member") {
+        id
+    } else {
+        return super::session::denied();
+    };
+    if !admin && member != *actor {
+        return super::session::denied();
+    }
+    let Some(snapshot) = directory.server(server) else {
+        return super::session::denied();
+    };
+    let name = snapshot.username(&member).map(super::session::display);
+    if member != *actor && name.is_none() && snapshot.member_roles(&member).is_none() {
+        return super::session::denied();
+    }
+    let mut card = Card::new()
+        .title(name.as_deref().unwrap_or(tr("Member", "Membro")))
+        .field("ID", member.as_str());
+    if let Some(roles) = snapshot.member_roles(&member) {
+        card = card.field(
+            tr("Listed roles", "Ruoli visibili"),
+            roles.len().to_string(),
+        );
+    }
+    if let Some(server) = snapshot.name() {
+        card = card.field("Server", super::session::display(server));
+    }
+    ui::private(card).with_button(ui::button(OPEN, tr("Utility", "Strumenti")))
+}
+
+fn permission_report(ctx: &Context) -> Reply {
+    let Some(mask) = ctx.ids().permissions else {
+        return ui::note(
+            tr("Permissions unavailable", "Permessi non disponibili"),
+            tr(
+                "Matador did not send permissions for this interaction.",
+                "Matador non ha inviato i permessi per questa interazione.",
+            ),
+        );
+    };
+    let mut card=Card::new().title(tr("Your permissions","I tuoi permessi")).text(tr(
+        "Flags reported for this interaction. Roles and channel rules can also affect access.",
+        "Permessi comunicati per questa azione. Ruoli e regole del canale possono influire sull'accesso."
+    ));
+    for (bit, label) in [
+        (
+            PermissionMask::ADMINISTRATOR,
+            tr("Administrator", "Amministratore"),
+        ),
+        (
+            PermissionMask::MANAGE_SERVER,
+            tr("Manage server", "Gestione server"),
+        ),
+        (
+            PermissionMask::MANAGE_ROLES,
+            tr("Manage roles", "Gestione ruoli"),
+        ),
+        (
+            PermissionMask::MANAGE_CHANNELS,
+            tr("Manage channels", "Gestione canali"),
+        ),
+        (
+            PermissionMask::MANAGE_MESSAGES,
+            tr("Manage messages", "Gestione messaggi"),
+        ),
+        (
+            PermissionMask::READ_HISTORY,
+            tr("Read history", "Cronologia"),
+        ),
+        (PermissionMask::KICK_MEMBERS, tr("Kick", "Espulsioni")),
+        (PermissionMask::BAN_MEMBERS, tr("Ban", "Ban")),
+    ] {
+        card = card.field(
+            label,
+            if mask.contains(bit) {
+                tr("Yes", "Sì")
+            } else {
+                tr("Not set", "Non indicato")
+            },
+        );
+    }
+    ui::private(card).with_button(ui::button(OPEN, tr("Utility", "Strumenti")))
 }
 
 fn identifiers(ctx: &Context) -> Reply {

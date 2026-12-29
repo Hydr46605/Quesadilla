@@ -1,4 +1,8 @@
+mod alerts;
+mod editor;
 mod store;
+mod template;
+mod triage;
 mod view;
 
 use std::sync::Arc;
@@ -10,6 +14,7 @@ use torero::events::InteractionKind;
 use torero::{Command, Context, Reply, Result, Router};
 
 use self::store::{Ticket, Tickets};
+use self::template::{Template, Topic};
 use super::session::{self, Pending, Scope};
 use crate::config::ServerSettings;
 
@@ -24,12 +29,21 @@ struct Desk {
     settings: Arc<ServerSettings>,
     tickets: Tickets,
     pending: Pending<Prompt>,
+    alerts: alerts::Alerts,
 }
 
 enum Prompt {
-    New,
+    New(Intake),
+    Edit(i64, editor::Edit),
+    Note(String, i64),
     Reply(String, i64),
     Close(String, i64),
+}
+
+struct Intake {
+    slot: usize,
+    version: i64,
+    topic: Topic,
 }
 
 #[derive(Clone, Copy)]
@@ -66,7 +80,9 @@ impl Ticket {
         }
         match action {
             Action::Claim => staff && !owner && self.assigned.is_none(),
-            Action::Release => staff && !owner && self.assigned.is_some(),
+            Action::Release => {
+                staff && !owner && self.assigned.is_some() && (assigned || scope.admin)
+            }
             Action::Close => owner || staff && assigned,
             Action::Message(_) => owner || staff && assigned,
             Action::Reopen => false,
@@ -78,9 +94,11 @@ pub(super) fn register(
     router: &mut Router,
     settings: Arc<ServerSettings>,
     pool: AnyPool,
+    client: torero::Client,
 ) -> Result<()> {
     let lang = settings.languages.clone();
     let service = Arc::new(Desk {
+        alerts: alerts::Alerts::start(pool.clone(), settings.clone(), client),
         settings,
         tickets: Tickets(pool),
         pending: Pending::new(),
@@ -91,23 +109,25 @@ pub(super) fn register(
             let Some(scope) = Scope::current(&ctx, &service.settings) else {
                 return Ok(session::denied());
             };
-            let staff = service.settings.admins.permits(ctx.ids());
-            let reply =
-                match timeout(Duration::from_secs(3), service.handle(&ctx, &scope, staff)).await {
-                    Ok(Ok(reply)) => reply,
-                    _ => session::uncertain(),
-                };
+            let reply = match timeout(Duration::from_secs(3), service.handle(&ctx, &scope)).await {
+                Ok(Ok(reply)) => reply,
+                _ => session::uncertain(),
+            };
             Ok(reply)
         }
     });
     router.command(command(), handler.clone())?;
     router.button("desk", handler.clone())?;
+    router.menu("desk", handler.clone())?;
     router.form("desk", handler)?;
     Ok(())
 }
 
 impl Desk {
-    async fn handle(&self, ctx: &Context, scope: &Scope, staff: bool) -> sqlx::Result<Reply> {
+    async fn handle(&self, ctx: &Context, scope: &Scope) -> sqlx::Result<Reply> {
+        let admin = scope.admin;
+        let template = self.tickets.template(scope).await?;
+        let staff = admin || template.agent(scope);
         let args = ctx
             .component_argument()
             .unwrap_or_default()
@@ -119,19 +139,32 @@ impl Desk {
             };
             return self.submit(ctx, scope, staff, id, true).await;
         }
-        match args.as_slice() {
-            [""] => self.list(scope, staff, false, false, 0).await,
-            ["list", mode, status, page] => {
-                let (queue, closed, page) = match (*mode, *status, page.parse::<u32>()) {
-                    ("mine" | "queue", "open" | "closed", Ok(n)) => {
-                        (*mode == "queue", *status == "closed", n)
-                    }
-                    _ => return Ok(session::stale()),
-                };
-                self.list(scope, staff, queue, closed, page).await
+        let args = if ctx.kind() == Some(InteractionKind::Menu) {
+            let [value] = ctx.values() else {
+                return Ok(session::stale());
+            };
+            match args.as_slice() {
+                ["filter"] if staff => return self.list(scope, staff, value, false, 0).await,
+                ["open", server, rev] => vec!["open", *server, *rev, value.as_str()],
+                _ => return Ok(session::denied()),
             }
-            ["settings"] if staff => self.settings_view(scope).await,
-            ["intake", rev] if staff => {
+        } else {
+            args
+        };
+        match args.as_slice() {
+            [""] => self.list(scope, staff, "mine", false, 0).await,
+            ["list", mode, status, page] => {
+                let Ok(page) = page.parse::<u32>() else {
+                    return Ok(session::stale());
+                };
+                self.list(scope, staff, mode, *status == "closed", page)
+                    .await
+            }
+            ["settings"] if admin => self.settings_view(scope).await,
+            ["alerts", args @ ..] => self.alerts_view(scope, args).await,
+            ["edit", args @ ..] if admin => self.editor(ctx, scope, template, args).await,
+            ["edit", ..] => Ok(session::denied()),
+            ["intake", rev] if admin => {
                 let Ok(rev) = rev.parse::<i64>() else {
                     return Ok(session::stale());
                 };
@@ -140,17 +173,18 @@ impl Desk {
                 }
                 self.settings_view(scope).await
             }
-            ["new"] => {
-                if !self.tickets.policy(scope).await?.0
-                    || !self.tickets.list(scope, false, false, 0).await?.is_empty()
-                {
-                    return Ok(view::conflict());
-                }
-                if !self.pending.offer(scope, ctx, Prompt::New).await {
+            ["new"] => self.open(ctx, scope, &template, 0).await,
+            ["topics"] => Ok(self.panel(scope, &template).private()),
+            ["open", server, rev, i] if *server == scope.server.as_str() => {
+                let Ok(i) = i.parse::<usize>() else {
                     return Ok(session::stale());
+                };
+                if rev.parse::<i64>().ok() != Some(template.panel_version) {
+                    return Ok(self.panel(scope, &template).private());
                 }
-                Ok(view::form(ctx, true))
+                self.open(ctx, scope, &template, i).await
             }
+            ["work", args @ ..] => self.triage(ctx, scope, staff, args).await,
             ["confirm", nonce] => self.submit(ctx, scope, staff, nonce, false).await,
             ["cancel", nonce] => {
                 let Some(Prompt::Close(id, _)) = self.pending.take(scope, nonce).await else {
@@ -193,11 +227,47 @@ impl Desk {
                 Ok(if matches!(action, Action::Close) {
                     view::confirm(ctx, &ticket.subject)
                 } else {
-                    view::form(ctx, false)
+                    view::form(ctx, None)
                 })
             }
             _ => Ok(session::denied()),
         }
+    }
+
+    async fn open(
+        &self,
+        ctx: &Context,
+        scope: &Scope,
+        template: &Template,
+        slot: usize,
+    ) -> sqlx::Result<Reply> {
+        let Some(topic) = template.topic(slot) else {
+            return Ok(session::stale());
+        };
+        if !self.tickets.policy(scope).await?.0 {
+            return Ok(view::paused());
+        }
+        if let Some(open) = self
+            .tickets
+            .list(scope, "mine", false, 0)
+            .await?
+            .iter()
+            .find(|t| t.category == slot as i64)
+        {
+            return self
+                .read(scope, scope.admin || template.agent(scope), &open.id, 0)
+                .await;
+        }
+        let form = view::form(ctx, Some(&topic));
+        let intake = Intake {
+            slot,
+            version: template.revision,
+            topic,
+        };
+        if !self.pending.offer(scope, ctx, Prompt::New(intake)).await {
+            return Ok(session::stale());
+        }
+        Ok(form)
     }
 
     async fn submit(
@@ -213,16 +283,27 @@ impl Desk {
         };
         let body = session::input(ctx, "body", 800);
         let (id, revision, action) = match prompt {
-            Prompt::New if form => {
+            Prompt::Edit(version, action) if form => {
+                return self.save_edit(ctx, scope, version, action).await;
+            }
+            Prompt::Note(id, rev) if form && staff => {
+                return self.save_note(ctx, scope, &id, rev).await;
+            }
+            Prompt::New(intake) if form => {
                 let (Some(subject), Some(body)) = (
                     session::input(ctx, "subject", 64).filter(|s| !s.contains('\n')),
                     body,
                 ) else {
                     return Ok(view::invalid());
                 };
-                if !self.tickets.create(scope, nonce, subject, body).await? {
+                if !self
+                    .tickets
+                    .create(scope, nonce, subject, body, &intake)
+                    .await?
+                {
                     return Ok(view::conflict());
                 }
+                self.alerts.notify(scope, None);
                 return self.read(scope, staff, nonce, 0).await;
             }
             Prompt::Reply(id, rev) if form => {
@@ -259,6 +340,9 @@ impl Desk {
             } else {
                 view::refresh(&ticket.id)
             });
+        }
+        if matches!(action, Action::Message(_) | Action::Close | Action::Reopen) {
+            self.alerts.notify(scope, Some(ticket));
         }
         self.read(scope, staff, &ticket.id, 0).await
     }
