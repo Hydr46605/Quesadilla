@@ -29,6 +29,26 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
+## Private 2.10.0
+
+The Windows release answered 213 interactions and sent seven fixture
+messages over two process starts on each of SQLite and PostgreSQL.
+The isolated upgrade from 0009 to 0010 preserved all 13 application
+tables, including a synthetic conversation. The desktop and narrow
+gallery covers 79 fixture responses, including the restore preview.
+
+`tests/scenarios/onboarding.rs` checks owner permissions, invalid and
+changed roles, duplicate arrivals, bots, personal additions and removals,
+and a selective restore with missing channels and roles. The Discord
+fixture tests parsing, restricted parents, duplicate names, unsafe links
+and separation from Matador credentials. A separate test checks that a
+changed FAQ answer cannot be sent from a stale ticket preview.
+
+No live template fetch, resource creation, role assignment or restore
+was performed. Before enabling in a sandbox, inspect gateway bot flags,
+channel visibility and role permissions. Test a zero-permission role and
+one public channel there before considering a larger import.
+
 ## Private 2.9.0
 
 The release binary answered 186 synthetic interactions and seven sends in

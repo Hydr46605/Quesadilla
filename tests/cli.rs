@@ -4,6 +4,60 @@ use quesadilla::app::commands;
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+#[tokio::test]
+async fn operator_backup_is_private_consistent_and_never_overwrites_a_directory() {
+    use sqlx::ConnectOptions;
+    use sqlx::sqlite::SqliteConnectOptions;
+    let root = std::env::temp_dir().join(format!("quesadilla-copy-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let source = root.join("source.sqlite3");
+    let mut db = SqliteConnectOptions::new()
+        .filename(&source)
+        .create_if_missing(true)
+        .connect()
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations").run(&mut db).await.unwrap();
+    sqlx::query("INSERT INTO server_language VALUES ('10','it')")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let mut copy = binary();
+    copy.current_dir(&root)
+        .env("MATADOR_CONFIG_ADMINS", "10:20")
+        .env(
+            "QUESADILLA_DATABASE_URL",
+            "sqlite://source.sqlite3?mode=rwc",
+        )
+        .args(["--backup-sqlite", "snapshot"]);
+    assert!(copy.output().unwrap().status.success());
+    sqlx::query("UPDATE server_language SET language='en'")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert!(!copy.output().unwrap().status.success());
+    let path = root.join("snapshot/quesadilla.sqlite3");
+    let mut stored = SqliteConnectOptions::new()
+        .filename(&path)
+        .read_only(true)
+        .connect()
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT language FROM server_language")
+            .fetch_one(&mut stored)
+            .await
+            .unwrap(),
+        "it"
+    );
+    sqlx::Connection::close(stored).await.unwrap();
+    sqlx::Connection::close(db).await.unwrap();
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(source).unwrap();
+    std::fs::remove_dir(root.join("snapshot")).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
 fn binary() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_quesadilla"));
     command.env_remove("QUESADILLA_DATABASE_URL");

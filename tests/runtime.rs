@@ -19,6 +19,8 @@ use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 mod contract_fixtures;
+#[path = "scenarios/onboarding.rs"]
+mod onboarding;
 use contract_fixtures::contract_client;
 
 const TIMEOUT: Duration = Duration::from_secs(5);

@@ -1,6 +1,6 @@
 [package]
 name = "quesadilla"
-version = "2.9.0"
+version = "2.10.0"
 license = "MIT"
 description = "A Matador bot for server greetings and private announcement previews, built with Torero"
 edition = "2024"
@@ -20,13 +20,14 @@ unimplemented = "deny"
 dotenvy = "=0.15.7"
 futures-util = "=0.3.34"
 rand = "=0.10.5"
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "any", "sqlite-bundled", "postgres", "migrate", "macros"] }
 thiserror = "=2.0.21"
 tokio = { version = "=1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 # Private build until the gateway fix is published on crates.io.
-torero = { version = "=1.9.5", path = "../Torero", features = ["interaction-permissions"] }
+torero = { version = "=1.10.0", path = "../Torero", features = ["interaction-permissions"] }
 tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
 

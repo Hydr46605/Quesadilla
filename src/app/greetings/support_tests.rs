@@ -174,6 +174,81 @@ fn create(id: u32, nonce: u32, person: &str) -> Value {
 }
 
 #[tokio::test]
+async fn faq_replies_require_assignment_and_current_publication() {
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let r = ticket_router(&store);
+    let denied = route(&r, event(1, "desk:faq:new", "42")).await;
+    assert!(denied.get("form").is_none());
+    route(&r, event(2, "desk:faq:new", "20")).await;
+    let mut draft = event(3, "desk:submit:2", "20");
+    draft["options"] = json!({"title":"Book club","answer":"Thursday at eight"});
+    let preview = route(&r, draft).await;
+    assert!(preview.to_string().contains("Thursday"));
+    assert!(
+        route(&r, event(4, "faq", "42"))
+            .await
+            .get("menus")
+            .is_none()
+    );
+    route(&r, event(5, "desk:confirm:3", "20")).await;
+    let mut search = event(6, "faq", "42");
+    search["options"] = json!({"search":"THURSDAY"});
+    assert_eq!(
+        route(&r, search.clone()).await["menus"][0]["choices"][0]["label"],
+        "Book club"
+    );
+    search["server_id"] = json!("11");
+    assert!(!route(&r, search).await.to_string().contains("Book club"));
+    route(&r, event(7, "desk:new", "42")).await;
+    route(&r, create(8, 7, "42")).await;
+    route(&r, event(9, "desk:claim:7:1", "20")).await;
+    let mut choose = event(10, "desk:answers:7:2", "21");
+    choose["kind"] = json!("menu");
+    choose["values"] = json!(["1"]);
+    assert_eq!(
+        route(&r, choose.clone()).await["cards"][0]["title"],
+        "Access unavailable"
+    );
+    choose["person_id"] = json!("20");
+    choose["id"] = json!("11");
+    assert!(
+        route(&r, choose.clone())
+            .await
+            .to_string()
+            .contains("Send answer")
+    );
+    route(&r, event(12, "desk:faq:edit:1:1", "21")).await;
+    let mut change = event(13, "desk:submit:12", "21");
+    change["options"] = json!({"title":"Book club","answer":"Friday at six"});
+    route(&r, change).await;
+    route(&r, event(14, "desk:confirm:13", "21")).await;
+    route(&r, event(15, "desk:confirm:11", "20")).await;
+    assert!(
+        !route(&r, event(16, "desk:view:7:0", "42"))
+            .await
+            .to_string()
+            .contains("Thursday")
+    );
+    choose["id"] = json!("17");
+    assert!(route(&r, choose).await.to_string().contains("Friday"));
+    route(&r, event(18, "desk:confirm:17", "20")).await;
+    route(&r, event(19, "desk:faq:hide:1:2", "21")).await;
+    route(&r, event(20, "desk:confirm:19", "21")).await;
+    assert!(
+        route(&r, event(21, "faq", "42"))
+            .await
+            .get("menus")
+            .is_none()
+    );
+    assert!(
+        route(&r, event(22, "desk:view:7:0", "42"))
+            .await
+            .to_string()
+            .contains("Friday")
+    );
+}
+
+#[tokio::test]
 async fn tickets_survive_router_replacement_and_reject_cross_scope_actions() {
     let store = Store::open("sqlite::memory:").await.unwrap();
     ticket_lifecycle(&store, &store).await;

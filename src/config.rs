@@ -1,4 +1,5 @@
 pub mod artwork;
+mod backup;
 mod runtime;
 mod server;
 
@@ -16,6 +17,7 @@ use crate::app::command_registration::CommandRegistration;
 use crate::app::commands::Announcers;
 use crate::error::{QuesadillaError, Result};
 
+pub use backup::backup_sqlite;
 pub use runtime::RuntimeSettings;
 pub use server::ServerSettings;
 

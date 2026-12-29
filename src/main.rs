@@ -30,6 +30,10 @@ async fn main() -> ExitCode {
 
 async fn execute(action: Action) -> Result<()> {
     match action {
+        Action::Backup(dir) => {
+            quesadilla::config::backup_sqlite(&dir).await?;
+            println!("Verified quesadilla.sqlite3 in the new directory. Keep this copy private.");
+        }
         Action::Upload(path) => {
             let config = AppConfig::load()?;
             let client = torero::Client::with_origin(config.base_url, config.token)?;

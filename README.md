@@ -19,7 +19,7 @@ Run the standalone executable with a bot token. Only [server settings](#server-g
 
 **Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
-**From source:** This private build requires Torero 1.9.5 (local commit `2b4175c`) at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
+**From source:** This private build requires Torero 1.10.0 (local commit `eb3c5e5`) at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
 
 ```sh
 cargo build --locked
@@ -61,7 +61,11 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | Command | What happens |
 | --- | --- |
 | `/help` | Opens a private guide. Assigned admins get Start setup and Server settings. Publishers get Draft notice. |
-| `/setup` | Choose automatic messages, moderation, tickets, icons or language. Authorized publishers can also start an announcement. |
+| `/setup` | Configure greetings, roles, moderation, tickets, FAQ, layouts, icons or language. Authorized publishers can also start an announcement. |
+| `/roles` | Review and join or leave an optional role on your own account. |
+| `/faq` | Read published answers or search by keyword. Assigned ticket operators can reuse an answer after review. |
+| `/template` | Preview a public `discord.new` template. The configured owner can create missing resources in batches. |
+| `/backup` | Save a server layout or review missing items from one of the five latest snapshots. |
 | `/id` | Privately display your ID and the available channel and server IDs. |
 | `/server` | Show configured admins the visible channel, role and emoji counts. |
 | `/channel` | Check the current channel and the message permissions Matador supplied. |
@@ -82,11 +86,17 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | `/config` | Edit messages, icons, language, moderation and ticket intake. |
 
 `/id`, `/channel`, `/member`, `/permissions`, `/roll`, `/choose` and `/clear` do not require storage.
-The server settings group enables the ticket desk, warning records, AutoMod
+The server settings group enables roles, FAQ, layouts, the ticket desk, warning records, AutoMod
 and `/server`. **Configuration admins can read all tickets and warnings
 for their server.** Ticket operators can see the full desk but do not gain
 configuration or moderation access. Review those grants and back up the database before an
 upgrade. See [support, privacy and moderation](docs/greetings.md#support-and-moderation).
+
+**Two different backups:** `/backup` is a structural snapshot inside the
+database, not disaster recovery. `quesadilla --backup-sqlite DIR` makes a
+verified offline copy of the configured SQLite database, including private
+ticket content. See [onboarding and backups](docs/greetings.md#server-layouts)
+for the import limits, storage requirements and recovery procedure.
 
 The private build omits the `/showcase` developer demo by default. An existing registration does not change automatically. Check `--commands` before updating it, or the client may still offer a retired command. Never register just to restart the bot.
 

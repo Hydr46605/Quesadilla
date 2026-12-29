@@ -5,6 +5,10 @@ pub type Result<T> = std::result::Result<T, QuesadillaError>;
 #[derive(Debug, Error)]
 pub enum QuesadillaError {
     #[error(
+        "backup not verified; check the configured SQLite source, free space and new destination directory"
+    )]
+    Backup,
+    #[error(
         "could not read the image or save its media key; check the file, size and working directory"
     )]
     Artwork,

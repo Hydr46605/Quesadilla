@@ -32,6 +32,9 @@ pub fn catalog(router: &Router, enabled: bool) -> Vec<Command> {
         commands.extend(super::enforcement::commands());
         commands.push(super::automod::command());
         commands.push(super::tickets::command());
+        commands.push(super::tickets::faq_command());
+        commands.push(super::roles::command());
+        commands.extend(super::layouts::commands());
     }
     commands.extend(super::utility::definitions());
     commands
@@ -63,6 +66,8 @@ pub(super) async fn install(
     super::enforcement::register(router, settings.clone(), store.pool(), client.clone())?;
     super::automod::register(router, settings.clone(), client.clone())?;
     super::tickets::register(router, settings.clone(), store.pool(), client.clone())?;
+    super::roles::register(router, settings.clone(), store.pool(), client.clone())?;
+    super::layouts::register(router, settings.clone(), store.pool(), client.clone())?;
     super::utility::register(
         router,
         Some(settings.clone()),

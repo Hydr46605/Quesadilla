@@ -212,6 +212,13 @@ impl Tickets {
                 return Ok(false);
             }
         }
+        if let Action::Answer(article) = action {
+            let current=sqlx::query("UPDATE server_faq SET revision=revision WHERE server_id=$1 AND article=$2 AND revision=$3 AND published=1")
+                .bind(scope.server.as_str()).bind(&article.id).bind(article.revision).execute(&mut *tx).await?;
+            if current.rows_affected() != 1 {
+                return Ok(false);
+            }
+        }
         let now = session::now();
         let actor = scope.person.as_str();
         let assigned = match action {
@@ -221,6 +228,7 @@ impl Tickets {
         };
         let waiting = match action {
             Action::Message(_) => ticket.requester == actor,
+            Action::Answer(_) => false,
             Action::Reopen | Action::Release => true,
             _ => ticket.waiting,
         };
@@ -251,10 +259,10 @@ pub(super) async fn append(
     action: Action<'_>,
     now: i64,
 ) -> Result<()> {
-    let body = if let Action::Message(text) = action {
-        text
-    } else {
-        ""
+    let body = match action {
+        Action::Message(text) => text,
+        Action::Answer(article) => &article.answer,
+        _ => "",
     };
     sqlx::query(
         "INSERT INTO ticket_entries(server_id,ticket_id,revision,actor,event,body,created_at)

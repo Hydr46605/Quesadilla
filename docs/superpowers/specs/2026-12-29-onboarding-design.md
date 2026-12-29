@@ -29,3 +29,12 @@ Validate each integration with synthetic gateway and HTTP fixtures,
 including repeat joins, stale selections, missing masks, changed roles,
 revocation, cross-server isolation and refused writes. Check both SQL
 backends, restart and private packaging. Do not alter live settings.
+
+Server layouts are additive, not a mirror. Fetch a public Discord template
+by code from the fixed official API without Matador credentials. Preview
+each batch with the owner. Never copy overwrites, assignments or history.
+Skip overridden channels and children of a restricted or unknown category.
+Create roles with zero flags and channels at the root, retaining the
+category name as a placement hint instead of replacing the entire channel
+tree. Reuse the same flow for restoring a saved Matador layout. Keep five
+snapshots per server and fence uncertain creations against automatic retry.

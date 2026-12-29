@@ -18,6 +18,81 @@ draft on this server. Each step expires after five minutes. From review,
 edit either greeting without repeating the other or the icon choice.
 **Change selection** lets you exclude a greeting without disabling it.
 
+## Roles and frequently asked questions
+
+Open **Roles** in `/setup` as the configured owner with Manage roles or
+Administrator in a known text channel. Use a dedicated role, not the
+server default, a bot role or a staff role. Check access to private
+channels in Matador before enabling any rule. The bot can inspect only
+the channels it sees. Matador must also allow the bot to manage the role.
+
+- **On join** adds up to three roles for future human arrivals. The
+  only allowed flags are viewing channels, messaging, history, reactions,
+  application commands, connecting and speaking. Greetings can stay off.
+- **Optional roles** offers up to ten zero-permission roles through
+  `/roles`. Members confirm additions and removals for themselves.
+- Rules require a positive role position and no overrides in visible
+  channels. Missing permissions, omitted overwrite lists or changes to
+  the approved role name, owner or permissions block assignment. The
+  current member must have a known role list and an explicit non-bot flag.
+  Missing events are not replayed. Removing a rule does not revoke roles.
+- **Activity** shows the last eight attempts. The database keeps up to
+  50 results per server, including the member ID, role name and time.
+  Check uncertain results in Matador before taking further action.
+
+Configured admins can publish, replace and withdraw up to 20 questions
+with `/faq`. All members can search questions and answers with the
+`search` option. Withdrawing an answer unlists it; its slot may be
+reused. In a claimed ticket, choose **Saved answers**, check the exact
+text and confirm. An edit or reassignment invalidates that preview.
+Past ticket messages are independent of subsequent FAQ changes.
+
+## Server layouts
+
+Both commands require the configured owner with current Administrator
+permission. Open `/template` and enter a code or `https://discord.new/CODE`
+link, not an invite. Quesadilla sends only the code to Discord's public
+template API, never a Matador token. It does not follow redirects.
+
+`/backup` saves the latest five confirmed layouts in this server's bot
+database. Saving a sixth replaces the oldest. Select one to compare it
+with current visible roles and channels. Snapshots store names, types
+and category hints, not permissions, assignments, topics, chat history,
+tickets, user accounts or bot configuration.
+
+Both flows preview at most five creations per confirmation. Omit items
+individually, skip a group or cancel. Existing names are matched without
+case distinctions, separately for channels and roles. Unsupported types,
+duplicates, missing overwrite data and channels with overrides or
+restricted parents are excluded. Discord age-restricted channels are
+skipped. Check all names before approving: **new channels are top-level
+and can be public**. Assign categories manually. New roles have zero
+permission bits. Nothing reorders or deletes existing server resources.
+
+Creation stops on an API failure. Prior successes stay in place. A
+receipt prevents automatic re-creation on stale gateway data or an
+unknown outcome. Inspect Matador first: an unresolved receipt can
+continue to suppress that name. Do not treat this as an exact clone.
+
+### Full operator backup
+
+Use the same working directory, `MATADOR_CONFIG_ADMINS` and
+`QUESADILLA_DATABASE_URL` as the listener. With SQLite, run
+`quesadilla --backup-sqlite private-copy-01` in a private location.
+The target directory must not exist. No token or gateway is needed.
+The command uses a read-only source, `VACUUM INTO`, then integrity,
+foreign key and migration version checks. A failed run can leave an
+unverified copy. Keep verified copies off the bot host and restrict
+access: they contain every server's private tickets and moderation data.
+Keep configuration and artwork keys separately. For PostgreSQL use
+the database operator's `pg_dump` and restore procedures.
+
+To recover, stop listeners, retain the current database separately and
+test a working copy of the backup in an isolated environment. Point
+the listener at the restored file in a fresh directory, not at a live
+database's WAL or sidecar files. Check the server and admin configuration
+before reconnecting. Older copies may re-enable earlier role rules.
+
 ## Utility
 
 `/id`, `/channel`, `/roll`, `/choose` and `/clear` work without a database

@@ -1,5 +1,6 @@
 mod alerts;
 mod editor;
+mod faq;
 mod store;
 mod template;
 mod triage;
@@ -17,6 +18,7 @@ use self::store::{Ticket, Tickets};
 use self::template::{Template, Topic};
 use super::session::{self, Pending, Scope};
 use crate::config::ServerSettings;
+pub(super) use faq::faq_command;
 
 pub(super) fn command() -> Command {
     Command::chat(
@@ -33,6 +35,8 @@ struct Desk {
 }
 
 enum Prompt {
+    Article(faq::Edit),
+    Answer(String, i64, faq::Article),
     New(Intake),
     Edit(i64, editor::Edit),
     Note(String, i64),
@@ -48,6 +52,7 @@ struct Intake {
 
 #[derive(Clone, Copy)]
 enum Action<'a> {
+    Answer(&'a faq::Article),
     Message(&'a str),
     Claim,
     Release,
@@ -58,7 +63,7 @@ enum Action<'a> {
 impl Action<'_> {
     fn key(self) -> &'static str {
         match self {
-            Self::Message(_) => "message",
+            Self::Message(_) | Self::Answer(_) => "message",
             Self::Claim => "claim",
             Self::Release => "release",
             Self::Close => "close",
@@ -85,6 +90,7 @@ impl Ticket {
             }
             Action::Close => owner || staff && assigned,
             Action::Message(_) => owner || staff && assigned,
+            Action::Answer(_) => !owner && staff && assigned,
             Action::Reopen => false,
         }
     }
@@ -117,6 +123,7 @@ pub(super) fn register(
         }
     });
     router.command(command(), handler.clone())?;
+    router.command(faq_command(), handler.clone())?;
     router.button("desk", handler.clone())?;
     router.menu("desk", handler.clone())?;
     router.form("desk", handler)?;
@@ -128,6 +135,9 @@ impl Desk {
         let admin = scope.admin;
         let template = self.tickets.template(scope).await?;
         let staff = admin || template.agent(scope);
+        if ctx.is_command() && ctx.name() == Some("faq") {
+            return self.articles(scope, ctx.text_option("search"), None).await;
+        }
         let args = ctx
             .component_argument()
             .unwrap_or_default()
@@ -145,6 +155,10 @@ impl Desk {
             };
             match args.as_slice() {
                 ["filter"] if staff => return self.list(scope, staff, value, false, 0).await,
+                ["faq"] => return self.article(scope, value).await,
+                ["answers", id, rev] if staff => {
+                    return self.answer(ctx, scope, id, rev, value).await;
+                }
                 ["open", server, rev] => vec!["open", *server, *rev, value.as_str()],
                 _ => return Ok(session::denied()),
             }
@@ -161,6 +175,9 @@ impl Desk {
                     .await
             }
             ["settings"] if admin => self.settings_view(scope).await,
+            ["faq"] => self.articles(scope, None, None).await,
+            ["faq", rest @ ..] if admin => self.manage_article(ctx, scope, rest).await,
+            ["answers", id, rev] if staff => self.articles(scope, None, Some((id, rev))).await,
             ["alerts", args @ ..] => self.alerts_view(scope, args).await,
             ["edit", args @ ..] if admin => self.editor(ctx, scope, template, args).await,
             ["edit", ..] => Ok(session::denied()),
@@ -186,12 +203,13 @@ impl Desk {
             }
             ["work", args @ ..] => self.triage(ctx, scope, staff, args).await,
             ["confirm", nonce] => self.submit(ctx, scope, staff, nonce, false).await,
-            ["cancel", nonce] => {
-                let Some(Prompt::Close(id, _)) = self.pending.take(scope, nonce).await else {
-                    return Ok(session::stale());
-                };
-                self.read(scope, staff, &id, 0).await
-            }
+            ["cancel", nonce] => match self.pending.take(scope, nonce).await {
+                Some(Prompt::Close(id, _) | Prompt::Answer(id, _, _)) => {
+                    self.read(scope, staff, &id, 0).await
+                }
+                Some(Prompt::Article(_)) => self.articles(scope, None, None).await,
+                _ => Ok(session::stale()),
+            },
             ["view", id, page] => {
                 let Ok(page) = page.parse::<u32>() else {
                     return Ok(session::stale());
@@ -283,6 +301,12 @@ impl Desk {
         };
         let body = session::input(ctx, "body", 800);
         let (id, revision, action) = match prompt {
+            Prompt::Article(edit) if scope.admin => {
+                return self.submit_article(ctx, scope, edit, form).await;
+            }
+            Prompt::Answer(id, rev, ref article) if staff && !form => {
+                (id, rev, Action::Answer(article))
+            }
             Prompt::Edit(version, action) if form => {
                 return self.save_edit(ctx, scope, version, action).await;
             }
@@ -341,7 +365,10 @@ impl Desk {
                 view::refresh(&ticket.id)
             });
         }
-        if matches!(action, Action::Message(_) | Action::Close | Action::Reopen) {
+        if matches!(
+            action,
+            Action::Message(_) | Action::Answer(_) | Action::Close | Action::Reopen
+        ) {
             self.alerts.notify(scope, Some(ticket));
         }
         self.read(scope, staff, &ticket.id, 0).await

@@ -41,6 +41,13 @@ impl Panel {
                 ),
             )
             .field(
+                tr("Roles", "Ruoli"),
+                tr(
+                    "Assign roles on join or let members choose.",
+                    "Assegna ruoli all'ingresso o lascia scegliere ai membri.",
+                ),
+            )
+            .field(
                 tr("Moderation", "Moderazione"),
                 icons.text(
                     Icon::Settings,
@@ -89,8 +96,14 @@ impl Panel {
             control("greetings", id)?,
             tr("Auto messages", "Messaggi automatici"),
         )?)
+        .with_button(ui::button("roles:settings", tr("Roles", "Ruoli")))
         .with_button(ui::button("moderate", tr("Moderation", "Moderazione")))
-        .with_button(ui::button("desk:settings", "Ticket"));
+        .with_button(ui::button("desk:settings", "Ticket"))
+        .with_button(ui::button("desk:faq", "FAQ"))
+        .with_button(ui::button(
+            "layout",
+            tr("Templates & backups", "Modelli e backup"),
+        ));
         if publish {
             reply = reply.with_button(ui::button(ANNOUNCE, tr("Draft notice", "Scrivi annuncio")));
         }

@@ -26,10 +26,12 @@ Online check (official Matador only):
 Offline options (choose one):
   --check         Validate configuration and show the registration plan
   --commands      Print the command definitions as JSON without a token
+  --backup-sqlite DIR  Save a verified database copy in a new private directory
   -V, --version   Print the installed version
   -h, --help      Show this help";
 
 pub enum Action {
+    Backup(PathBuf),
     Upload(Option<PathBuf>),
     Run(Startup),
     Help,
@@ -44,6 +46,10 @@ impl Action {
         let Some(argument) = args.next() else {
             return Some(Self::Run(Startup::ListenOnly));
         };
+        if argument == "--backup-sqlite" {
+            let dir = args.next()?;
+            return (args.next().is_none() && !dir.is_empty()).then(|| Self::Backup(dir.into()));
+        }
         if argument == "--upload-image" {
             let file = args.next()?;
             return (args.next().is_none() && !file.is_empty())

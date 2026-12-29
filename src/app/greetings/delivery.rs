@@ -79,7 +79,25 @@ impl Delivery {
             if !recent.accept(&job) {
                 continue;
             }
-            match timeout(Duration::from_secs(12), self.send(&client, &job)).await {
+            let onboard = async {
+                if job.kind == Kind::Welcome {
+                    crate::app::roles::joined(
+                        &self.store.pool(),
+                        &self.settings,
+                        &client,
+                        &job.member,
+                    )
+                    .await;
+                }
+            };
+            let (result, roles) = tokio::join!(
+                timeout(Duration::from_secs(12), self.send(&client, &job)),
+                timeout(Duration::from_secs(12), onboard)
+            );
+            if roles.is_err() {
+                tracing::warn!("role delivery timed out; not retrying");
+            }
+            match result {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => tracing::warn!(
                     kind = job.kind.key(),

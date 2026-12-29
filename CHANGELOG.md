@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.0] - 2026-12-29
+
+### Added
+
+- Owner-reviewed join roles and optional `/roles` memberships, with a
+  private activity log and no automatic backfill.
+- `/template` previews a public Discord server template. `/backup` saves
+  five Matador layouts per server. Both create only reviewed, missing
+  channels and zero-permission roles. No permissions or history are copied.
+  Category placement remains manual.
+- `/faq` searches server answers. Assigned operators can preview and
+  send a published answer directly from a ticket.
+- `--backup-sqlite DIR` copies and checks a configured SQLite database
+  without starting the bot. The copy contains private data.
+
+### Upgrade
+
+Back up the database before migration 0010. Review the four additions
+with `--commands` before registration. No rule, import or backup runs
+automatically on startup. This private build uses Torero 1.10.0.
+
 ## [2.9.0] - 2026-12-29
 
 ### Added

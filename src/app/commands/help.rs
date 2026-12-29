@@ -109,6 +109,13 @@ fn home(
         );
         tools = tools
             .field(
+                "/template · /backup",
+                tr(
+                    "Import a Discord template or save this server's layout.",
+                    "Importa un modello Discord o salva la struttura del server.",
+                ),
+            )
+            .field(
                 "/config",
                 icons.text(
                     Icon::Settings,
@@ -144,7 +151,15 @@ fn home(
     if support {
         reply = reply.with_card(
             Card::new()
-                .title(tr("Support", "Assistenza"))
+                .title(tr("Community", "Community"))
+                .field("/roles", tr("Choose your roles.", "Scegli i tuoi ruoli."))
+                .field(
+                    "/faq",
+                    tr(
+                        "Search this server's answers.",
+                        "Cerca nelle risposte del server.",
+                    ),
+                )
                 .field(
                     "/ticket",
                     tr(
@@ -226,7 +241,10 @@ fn home(
         ));
     }
     if support {
-        reply = reply.with_button(ui::button("desk", "Ticket"));
+        reply = reply
+            .with_button(ui::button("desk:faq", "FAQ"))
+            .with_button(ui::button("desk", "Ticket"))
+            .with_button(ui::button("roles", tr("My roles", "I miei ruoli")));
     }
     if tools_enabled {
         reply = reply.with_button(ui::button(

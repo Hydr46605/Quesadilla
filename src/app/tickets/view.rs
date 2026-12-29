@@ -354,6 +354,12 @@ impl Desk {
         }
         if page == 0 {
             if staff && !ticket.requester(scope) {
+                if ticket.allows(scope, staff, Action::Message("")) {
+                    reply = reply.with_button(ui::button(
+                        &format!("desk:answers:{id}:{}", ticket.revision),
+                        tr("Saved answers", "Risposte salvate"),
+                    ));
+                }
                 reply = reply.with_button(ui::button(
                     &format!("desk:work:tools:{id}"),
                     tr("Staff tools", "Strumenti staff"),
