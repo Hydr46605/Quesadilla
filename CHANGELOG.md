@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- New art installs use animated GIFs for `/help`, `/ping`, Welcome and Goodbye. Each scene has its own pace and a matching still PNG. Existing media keys are not replaced.
 - The private build uses the sibling Torero checkout with channel names and the `interaction-permissions` feature. Enabling `/config` also enables a bounded server directory.
 - The second database migration adds an optional picture key. Existing greetings keep their style, destination and activation state.
 

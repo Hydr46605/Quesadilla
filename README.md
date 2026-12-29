@@ -70,7 +70,9 @@ The private build omits the `/showcase` developer demo by default. An existing r
 
 ## Card images
 
-Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends the [four bundled PNGs](assets/brand/EXPORTS.md) to the configured Matador origin and saves their media keys in `.quesadilla-art/`. Restart the listener in the same directory. Explicit picture settings take precedence. Keep a separate working directory for each bot and origin.
+Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [four looping GIFs](assets/brand/EXPORTS.md) for `/help`, `/ping`, Welcome and Goodbye to the configured Matador origin and saves their media keys in `.quesadilla-art/`. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
+
+The installer skips existing keys. To update one scene or use its still PNG, run `quesadilla --upload-image FILE` and set the corresponding picture variable for the listener. This keeps the previous key available if you want to switch back.
 
 To use your own picture, run `quesadilla --upload-image "workshop.png"` and paste the returned key into **Image** on a greeting or announcement preview. The form also accepts Matador media links, not general web URLs or local paths. The native form has no file picker. Uploads store media remotely even if you discard the draft later. Neither command updates the profile, posts a message or registers commands.
 

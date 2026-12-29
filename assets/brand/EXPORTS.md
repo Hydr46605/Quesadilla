@@ -7,18 +7,26 @@ Keep the original SVGs and GIFs intact. Regenerate the PNGs from the vectors:
 
 Use the transparent animation and white mark only over dark backgrounds.
 
-Run `python assets/brand/scenes.py` with Pillow and CairoSVG to reproduce
-the four 1200 x 312 grayscale PNGs. The script extracts the cursor from
-`mark-white.svg` and renders a 400 x 104 pixel scene at triple scale.
-These tools are for exporting art only. Neither Python nor a renderer is
-needed by the bot.
+Run `python assets/brand/scenes.py` with Python 3.10+, Pillow and CairoSVG
+to reproduce the 1200 x 312 monochrome scenes. The script extracts the
+cursor from `mark-white.svg`, adds two eyes and renders the architecture
+on a 600 x 156 grid. The lighting uses a coarser 300 x 78 dither grid.
+These tools are not needed by the bot.
 
-| Scene | Matador picture key setting |
-| --- | --- |
-| [Route map](help.png) | `MATADOR_HELP_PICTURE` |
-| [Signal](ping.png) | `MATADOR_PING_PICTURE` |
-| [Doorway](welcome.png) | `MATADOR_WELCOME_PICTURE` |
-| [Moonrise](goodbye.png) | `MATADOR_GOODBYE_PICTURE` |
+The transparent [sprite sheet](expressions.png) contains four 80 x 80 cells,
+left to right: curious, in flight, smiling and winking. The sheet is a
+design asset, not a fifth upload.
+
+| Scene | Loop | Still | Matador picture key setting |
+| --- | --- | --- | --- |
+| [Suspended stairs](help.gif) | 5 s, eyes follow the light up the steps | [PNG](help.png) | `MATADOR_HELP_PICTURE` |
+| [Endless corridor](ping.gif) | 3.2 s, flight through the corridor | [PNG](ping.png) | `MATADOR_PING_PICTURE` |
+| [Flooded arcade](welcome.gif) | 4 s, a hop and a smaller bounce | [PNG](welcome.png) | `MATADOR_WELCOME_PICTURE` |
+| [Moonlit crossing](goodbye.gif) | 7 s, a slow drift and a wink | [PNG](goodbye.png) | `MATADOR_GOODBYE_PICTURE` |
+
+Each PNG matches the first frame of its GIF. For a still card, upload
+the PNG with `--upload-image` and use the returned key for that scene.
+The bot embeds only the four GIFs and does not render frames at runtime.
 
 Keep all text in the native card. Supply existing keys, not paths or URLs.
 See [greetings](../../docs/greetings.md) for the fallback behavior.

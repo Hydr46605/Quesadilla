@@ -31,7 +31,7 @@ Record the version, OS, duration and pass/fail per step. Use labels A and B inst
 
 ## Private 2.3.0
 
-The local Windows binary sent four bundled images and one custom image to a
+The local Windows binary sent four bundled GIFs and one custom PNG to a
 loopback media endpoint. Repeating installation skipped the saved keys.
 The gateway run covered 36 interaction replies, five synthetic channel posts,
 two process starts and a reconnect. A separate SQLite upgrade from 2.2.0
@@ -40,9 +40,9 @@ retained a saved greeting's text, destination, activation and revision.
 Regression tests cover an interrupted install, custom image removal, old
 announcement previews, a different server's channel, lost administrator
 access and channel deletion between selection and confirmation. These are
-synthetic contracts, not evidence of live owner permissions. With approval,
-verify one real media installation and check `/help`, `/ping` and both
-greeting previews before enabling any public greeting. Test owner mode
+synthetic contracts, not evidence of live owner permissions. The tester
+confirmed `/ping` playback in Matador. Verify the three other loops in
+`/help` and both private greeting previews before enabling a greeting. Test owner mode
 separately from the explicit administrator allowlist.
 
 ## Private 2.2.0

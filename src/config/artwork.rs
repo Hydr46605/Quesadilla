@@ -10,15 +10,15 @@ use crate::error::{QuesadillaError::Artwork, Result};
 
 const DIRECTORY: &str = ".quesadilla-art";
 const SCENES: [(&str, &[u8]); 4] = [
-    (HELP_PICTURE, include_bytes!("../../assets/brand/help.png")),
-    (PING_PICTURE, include_bytes!("../../assets/brand/ping.png")),
+    (HELP_PICTURE, include_bytes!("../../assets/brand/help.gif")),
+    (PING_PICTURE, include_bytes!("../../assets/brand/ping.gif")),
     (
         server::WELCOME,
-        include_bytes!("../../assets/brand/welcome.png"),
+        include_bytes!("../../assets/brand/welcome.gif"),
     ),
     (
         server::GOODBYE,
-        include_bytes!("../../assets/brand/goodbye.png"),
+        include_bytes!("../../assets/brand/goodbye.gif"),
     ),
 ];
 

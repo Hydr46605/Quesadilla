@@ -98,7 +98,7 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         ("welcome", "WELCOME"),
         ("goodbye", "GOODBYE"),
     ] {
-        let image = std::fs::read(format!("assets/brand/{scene}.png")).unwrap();
+        let image = std::fs::read(format!("assets/brand/{scene}.gif")).unwrap();
         let name = format!("u-{scene}");
         let key_file = dir
             .join(".quesadilla-art")
@@ -117,7 +117,7 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         }
         Mock::given(method("POST"))
             .and(path("/api/v1/media"))
-            .and(header("content-type", "image/png"))
+            .and(header("content-type", "image/gif"))
             .and(wiremock::matchers::body_bytes(image))
             .respond_with(ResponseTemplate::new(201).set_body_json(&name))
             .expect(1)
