@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.0] - 2026-12-29
+
+### Changed
+
+- `/clear` requires current channel permissions, not a feature switch or
+  a configuration administrator. The 2.7 switch is ignored, including
+  previously disabled rows. The bot checks the selected window with the
+  history cursor, skips pins and never backfills from older messages.
+  Torero 1.9.4 does not repeat a DELETE after HTTP 429.
+- `/id`, `/clear`, `/channel`, `/roll` and `/choose` run without a database.
+  Listeners retain a bounded server directory for channel verification.
+- `/setup` and `/config` link to moderation and ticket settings. Find
+  immediate utilities in `/help` instead.
+
+### Added
+
+- `/ticket`: private conversations, staff queue, claim and release, replies,
+  intake controls, close confirmation, archive and reopening.
+- `/mod`, `/warn` and `/warnings`: private warnings with a review step,
+  member history and revocation. No automatic punishment.
+- `/automod`: inspect Matador filters and confirm supported link and
+  invitation filter changes without reading the server's message stream.
+
+Back up the database before migrations 0006 and 0007. Review the list of
+configuration admins: these people have staff access to ticket transcripts
+and warnings. Register the new command catalog explicitly.
+
 ## [2.7.0] - 2026-12-29
 
 ### Added

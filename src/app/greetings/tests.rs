@@ -11,6 +11,9 @@ use super::*;
 use crate::app::language::Language;
 use crate::config::{AppConfig, EnvironmentValues};
 
+#[path = "support_tests.rs"]
+mod support;
+
 fn config(origin: Option<&str>) -> AppConfig {
     AppConfig::parse(EnvironmentValues {
         token: Some("fixture"),
@@ -149,7 +152,9 @@ async fn language_is_admin_only_server_scoped_and_keeps_saved_greeting_text() {
     );
     let italian = route(&router, click(5, &languages, "Italiano")).await;
     assert_eq!(italian["cards"][0]["title"], "Configura Quesadilla");
-    assert!(italian.to_string().contains("Strumenti"));
+    assert!(italian.to_string().contains("Moderazione"));
+    assert!(italian.to_string().contains("Ticket"));
+    assert!(!italian.to_string().contains("/clear"));
     assert!(
         route(&router, click(6, &languages, "English"))
             .await
@@ -655,11 +660,7 @@ async fn postgres_migrates_and_rejects_stale_edits() {
     concurrent_writes(&store, &server).await;
     icon_claims(&store, &server).await;
     let reopened = Store::open(&url).await.unwrap();
-    let policy = store.clear_policy(&server).await.unwrap();
-    assert!(!policy.enabled);
-    assert!(store.toggle_clear(&server, policy).await.unwrap());
-    assert!(!reopened.toggle_clear(&server, policy).await.unwrap());
-    assert!(reopened.clear_policy(&server).await.unwrap().enabled);
+    support::ticket_lifecycle(&store, &reopened).await;
     assert!(
         store
             .set_language(&server, Language::English, Language::Italian)

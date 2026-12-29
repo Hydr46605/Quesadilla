@@ -1,19 +1,16 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::Mutex;
-use tokio::time::{Instant, timeout, timeout_at};
+use tokio::time::{Instant, timeout_at};
 use torero::commands::PermissionMask;
 use torero::components::Card;
 use torero::ids::{MatadorId, ServerId};
 use torero::messages::MessagePage;
-use torero::{Client, Context, Reply, Result};
+use torero::{Client, Context, Reply, Result, ServerCache};
 
-use crate::app::greetings::{ClearPolicy, Store};
 use crate::app::language::tr;
 use crate::app::ui;
-use crate::config::ServerSettings;
 
 const MAX_PENDING: usize = 128;
 const EXPIRY: Duration = Duration::from_secs(30);
@@ -23,13 +20,11 @@ struct Selection {
     person: MatadorId,
     nonce: MatadorId,
     expires: Instant,
-    policy: ClearPolicy,
     targets: Vec<MatadorId>,
 }
 
 pub(super) struct Cleanup {
-    settings: Arc<ServerSettings>,
-    store: Store,
+    directory: ServerCache,
     client: Client,
     pending: Mutex<HashMap<(ServerId, MatadorId), Selection>>,
     writing: Mutex<()>,
@@ -50,10 +45,9 @@ fn stale() -> Reply {
 }
 
 impl Cleanup {
-    pub(super) fn new(settings: Arc<ServerSettings>, store: Store, client: Client) -> Self {
+    pub(super) fn new(directory: ServerCache, client: Client) -> Self {
         Self {
-            settings,
-            store,
+            directory,
             client,
             pending: Mutex::default(),
             writing: Mutex::new(()),
@@ -74,39 +68,35 @@ impl Cleanup {
             p.contains(PermissionMask::ADMINISTRATOR)
                 || p.contains(PermissionMask::MANAGE_MESSAGES | PermissionMask::READ_HISTORY)
         });
-        if !permitted
-            || !self.settings.admins.permits(ids)
-            || !self
-                .settings
-                .admins
-                .directory
-                .server(server)
-                .is_some_and(|s| s.text_channels().contains_key(channel))
+        if !permitted {
+            return Ok(refusal(if ids.permissions.is_none() {
+                tr(
+                    "Matador didn't send your permissions for this action.",
+                    "Matador non ha comunicato i tuoi permessi per questa azione.",
+                )
+            } else {
+                tr(
+                    "You need Manage messages and Read history in this channel.",
+                    "In questo canale devi poter gestire i messaggi e leggere la cronologia.",
+                )
+            }));
+        }
+        if !self
+            .directory
+            .server(server)
+            .is_some_and(|s| s.text_channels().contains_key(channel))
         {
             return Ok(refusal(tr(
-                "I couldn't verify admin access and message permissions in this channel.",
-                "Non posso verificare che tu abbia accesso alla gestione dei messaggi in questo canale.",
+                "I can't verify this server's text channel. Try again after reconnecting.",
+                "Non riesco a verificare il canale di testo. Riprova dopo la riconnessione.",
             )));
         }
         let deadline = Instant::now() + BUDGET;
-        let Ok(Ok(policy)) =
-            timeout(Duration::from_millis(400), self.store.clear_policy(server)).await
-        else {
-            return Ok(refusal(tr(
-                "I couldn't verify the server settings.",
-                "Non riesco a verificare le impostazioni del server.",
-            )));
-        };
-        if !policy.enabled {
-            return Ok(refusal(tr(
-                "Enable /clear in /setup > Utility first.",
-                "Prima abilita /clear da /setup → Strumenti.",
-            )));
-        }
         let key = (server.clone(), channel.clone());
         if ctx.is_command() {
             let Some(n) = ctx
                 .number_option("count")
+                .or_else(|| ctx.text_option("count")?.parse::<u8>().ok().map(f64::from))
                 .filter(|n| (1.0..=10.0).contains(n) && n.fract() == 0.0)
             else {
                 return Ok(refusal(tr(
@@ -114,11 +104,12 @@ impl Cleanup {
                     "Inserisci un numero intero da 1 a 10.",
                 )));
             };
-            let Ok(Ok(targets)) = timeout_at(deadline, self.recent(channel, n as usize)).await
+            let Ok(Ok((targets, window))) =
+                timeout_at(deadline, self.recent(channel, n as usize)).await
             else {
                 return Ok(refusal(tr(
-                    "I couldn't check recent messages and pins.",
-                    "Non riesco a controllare la cronologia e i messaggi fissati.",
+                    "I couldn't verify the latest messages and pins. Check my channel access and retry.",
+                    "Non ho potuto verificare gli ultimi messaggi e quelli fissati. Controlla il mio accesso al canale e riprova.",
                 )));
             };
             if targets.is_empty() {
@@ -136,11 +127,22 @@ impl Cleanup {
                 )));
             }
             let nonce = ctx.interaction_id();
+            let channel_name = self
+                .directory
+                .server(server)
+                .and_then(|s| s.text_channels().get(channel).cloned())
+                .map(|name| format!("#{}", name.replace('@', "＠")))
+                .unwrap_or_else(|| channel.to_string());
             let card=Card::new()
                 .title(format!("{}: {}",tr("Messages to delete","Messaggi da eliminare"),targets.len()))
-                .text(tr("Only the listed IDs in this channel will be deleted. Pins are excluded. This cannot be undone. Confirm within 30 seconds.",
-                    "Eliminerò solo i messaggi di questo canale con gli ID indicati. Escludo quelli fissati. Non potrai recuperarli. Conferma entro 30 secondi."))
+                .text(tr(
+                    "Only the listed messages will be deleted. Confirm within 30 seconds. This cannot be undone.",
+                    "Eliminerò solo i messaggi elencati. Conferma entro 30 secondi. Non potrai recuperarli."
+                ))
+                .field(tr("Channel","Canale"),channel_name)
                 .field(tr("Channel ID","ID canale"),channel.as_str())
+                .field(tr("Checked","Controllati"),window.to_string())
+                .field(tr("Pins skipped","Fissati esclusi"),(window-targets.len()).to_string())
                 .field("ID",targets.iter().map(MatadorId::as_str).collect::<Vec<_>>().join("\n"));
             pending.insert(
                 key,
@@ -148,7 +150,6 @@ impl Cleanup {
                     person: person.clone(),
                     nonce: nonce.clone(),
                     expires: Instant::now() + EXPIRY,
-                    policy,
                     targets,
                 },
             );
@@ -181,7 +182,7 @@ impl Cleanup {
         if action == "cancel" {
             return Ok(refusal(tr("Cleanup cancelled.", "Pulizia annullata.")).update());
         }
-        if selection.expires <= Instant::now() || selection.policy != policy {
+        if selection.expires <= Instant::now() {
             return Ok(stale());
         }
         let Ok(_guard) = self.writing.try_lock() else {
@@ -200,7 +201,6 @@ impl Cleanup {
             .iter()
             .any(|m| m.id.as_str().starts_with('0') || selection.targets.contains(&m.id))
             || Instant::now() >= selection.expires
-            || !matches!(timeout_at(deadline,self.store.clear_policy(server)).await,Ok(Ok(current)) if current==selection.policy)
         {
             return Ok(stale());
         }
@@ -238,7 +238,7 @@ impl Cleanup {
         .update())
     }
 
-    async fn recent(&self, channel: &MatadorId, count: usize) -> Result<Vec<MatadorId>> {
+    async fn recent(&self, channel: &MatadorId, count: usize) -> Result<(Vec<MatadorId>, usize)> {
         let scope = self.client.channel(channel);
         let (messages, pins) = tokio::try_join!(
             self.client.messages(channel, MessagePage::Latest),
@@ -262,9 +262,20 @@ impl Cleanup {
         if recent.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(torero::Error::InvalidInput("duplicate message ID"));
         }
-        // Limit the window before excluding pins: never reach further back to fill it.
+        // ID order is only a candidate. Matador's cursor must agree on the exact window.
         recent.truncate(count);
+        if let Some((oldest, newer)) = recent.split_last() {
+            let after = self
+                .client
+                .messages(channel, MessagePage::After(oldest.clone()))
+                .await?;
+            let actual: HashSet<_> = after.iter().map(|m| &m.id).collect();
+            if after.len() != newer.len() || !newer.iter().all(|id| actual.contains(id)) {
+                return Err(torero::Error::InvalidInput("recent message window changed"));
+            }
+        }
+        let window = recent.len();
         recent.retain(|id| !pinned.contains(id));
-        Ok(recent)
+        Ok((recent, window))
     }
 }

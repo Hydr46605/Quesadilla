@@ -31,6 +31,10 @@ pub(crate) struct Admins {
 }
 
 impl Admins {
+    pub(crate) fn serves(&self, server: &ServerId) -> bool {
+        self.explicit.is_empty() || self.explicit.iter().any(|(s, _)| s == server)
+    }
+
     pub(crate) fn permits(&self, ids: &InteractionContextIds) -> bool {
         let (Some(server), Some(person), Some(channel)) =
             (&ids.server_id, &ids.person_id, &ids.channel_id)

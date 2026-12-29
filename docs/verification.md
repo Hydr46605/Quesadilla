@@ -29,6 +29,26 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
+## Private 2.8.0
+
+The offline listener test used a loopback WebSocket and HTTP fixtures for
+123 replies across two process starts. Its synthetic `/clear count:4`
+selected IDs 13, 12 and 10, excluded pinned ID 11 and did not touch ID 9.
+The third DELETE returned 429. Torero 1.9.4 sent it once, and the bot
+reported two out of three confirmed. The separate no-settings runtime
+fixture checks mismatched cursors, permissions, cancellation and replay.
+
+SQLite and a temporary PostgreSQL instance exercised simultaneous ticket
+claims, stale replies, cross-server and cross-user access, paused intake,
+closure and reopening. A local upgrade from the 2.7 executable preserved
+greetings, icon records, language and the retired switch. Mocked native
+filters preserved unknown fields and refused changes to stale values.
+
+The web client rendered 48 selected replies at 390 and 1350 pixels using
+synthetic data. Screenshots cannot prove private delivery or the live
+permission shape. Verify those with two accounts before using real ticket
+data. Only exercise deletion in a dedicated test channel with permission.
+
 ## Private 2.7.0
 
 The loopback gateway handled 101 replies and seven synthetic sends across

@@ -18,7 +18,6 @@ use crate::app::ui;
 
 pub(super) enum Step {
     Start,
-    Tools(crate::app::greetings::ClearPolicy),
     Choose(Plan),
     Interlude(Plan),
     Review(Plan),
@@ -357,16 +356,6 @@ impl Panel {
     ) -> Result<Reply> {
         match (step, action) {
             (Step::Start, "greetings") => self.choose(ctx, owner, channel, Plan::default()).await,
-            (Step::Start, "tools") => self.tools(ctx, owner, channel).await,
-            (Step::Tools(policy), "enable" | "disable")
-                if policy.enabled == (action == "disable") =>
-            {
-                match self.store.toggle_clear(&owner.0, policy).await {
-                    Ok(true) => self.tools(ctx, owner, channel).await,
-                    Ok(false) => Ok(expired()),
-                    Err(_) => Ok(unavailable()),
-                }
-            }
             (Step::Start, "language") => {
                 self.pick_language(ctx, owner, channel, Origin::Setup).await
             }

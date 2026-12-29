@@ -19,6 +19,10 @@ pub(super) struct Diagnostics {
 }
 
 impl Diagnostics {
+    pub(super) fn directory(&mut self) -> ServerCache {
+        self.cache.get_or_insert_with(ServerCache::default).clone()
+    }
+
     pub(super) fn use_directory(&mut self, directory: ServerCache) {
         self.cache = Some(directory);
     }

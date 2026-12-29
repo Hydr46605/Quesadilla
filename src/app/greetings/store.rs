@@ -12,38 +12,9 @@ use crate::error::{QuesadillaError, Result};
 #[derive(Clone)]
 pub(in crate::app) struct Store(AnyPool);
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct ClearPolicy {
-    pub enabled: bool,
-    revision: i64,
-}
-
 impl Store {
-    pub async fn clear_policy(&self, server: &ServerId) -> Result<ClearPolicy> {
-        let row = sqlx::query_as::<_, (i64, i64)>(
-            "SELECT clear_enabled, revision FROM server_utility WHERE server_id=$1",
-        )
-        .bind(server.as_str())
-        .fetch_optional(&self.0)
-        .await
-        .map_err(|_| QuesadillaError::ServerSettings)?;
-        Ok(row
-            .map(|(enabled, revision)| ClearPolicy {
-                enabled: enabled == 1,
-                revision,
-            })
-            .unwrap_or_default())
-    }
-
-    pub async fn toggle_clear(&self, server: &ServerId, previous: ClearPolicy) -> Result<bool> {
-        let result=if previous.revision==0 {
-            sqlx::query("INSERT INTO server_utility (server_id,clear_enabled,revision) VALUES ($1,1,1) ON CONFLICT (server_id) DO NOTHING")
-                .bind(server.as_str()).execute(&self.0).await
-        }else{
-            sqlx::query("UPDATE server_utility SET clear_enabled=$1, revision=revision+1 WHERE server_id=$2 AND revision=$3")
-                .bind(i64::from(!previous.enabled)).bind(server.as_str()).bind(previous.revision).execute(&self.0).await
-        }.map_err(|_|QuesadillaError::ServerSettings)?;
-        Ok(result.rows_affected() == 1)
+    pub fn pool(&self) -> AnyPool {
+        self.0.clone()
     }
 
     pub fn attach_languages(&self, languages: &Languages) {

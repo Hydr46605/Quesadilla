@@ -3,12 +3,11 @@ use torero::ids::MatadorId;
 use torero::{Context, Reply, Result};
 
 use super::view::control;
-use super::{Owner, Panel, Step, unavailable};
+use super::{Owner, Panel, Step};
 use crate::app::commands::{ANNOUNCE, HELP};
-use crate::app::greetings::SETUP;
 use crate::app::icon::Icon;
 use crate::app::language::tr;
-use crate::app::{ui, utility};
+use crate::app::ui;
 
 impl Panel {
     pub(super) async fn start(
@@ -42,13 +41,20 @@ impl Panel {
                 ),
             )
             .field(
-                tr("Utility", "Strumenti"),
+                tr("Moderation", "Moderazione"),
                 icons.text(
                     Icon::Settings,
                     tr(
-                        "Find IDs, check server details and configure /clear.",
-                        "Trova gli ID, controlla il server e configura /clear.",
+                        "Review warnings and Matador's automatic filters.",
+                        "Gestisci gli avvisi e i filtri automatici di Matador.",
                     ),
+                ),
+            )
+            .field(
+                "Ticket",
+                tr(
+                    "Manage private requests and new intake.",
+                    "Gestisci le richieste private e decidi se accettarne di nuove.",
                 ),
             );
         if publish {
@@ -83,10 +89,8 @@ impl Panel {
             control("greetings", id)?,
             tr("Auto messages", "Messaggi automatici"),
         )?)
-        .with_button(Button::action(
-            control("tools", id)?,
-            tr("Utility", "Strumenti"),
-        )?);
+        .with_button(ui::button("moderate", tr("Moderation", "Moderazione")))
+        .with_button(ui::button("desk:settings", "Ticket"));
         if publish {
             reply = reply.with_button(ui::button(ANNOUNCE, tr("Draft notice", "Scrivi annuncio")));
         }
@@ -98,46 +102,6 @@ impl Panel {
             )?)
             .with_button(ui::button(HELP, tr("Help", "Guida")));
         self.show_step(ctx, owner, channel, Step::Start, reply)
-            .await
-    }
-
-    pub(super) async fn tools(
-        &self,
-        ctx: &Context,
-        owner: Owner,
-        channel: &MatadorId,
-    ) -> Result<Reply> {
-        let Ok(policy) = self.store.clear_policy(&owner.0).await else {
-            return Ok(unavailable());
-        };
-        let (action, label, status) = if !policy.enabled {
-            (
-                "enable",
-                tr("Enable /clear", "Abilita /clear"),
-                tr("Off", "Disattivato"),
-            )
-        } else {
-            (
-                "disable",
-                tr("Disable /clear", "Disabilita /clear"),
-                tr("On", "Attivo"),
-            )
-        };
-        let card = Card::new()
-            .title(format!("/clear · {status}"))
-            .text(tr(
-                "Try /clear count:5 to review five recent messages. Only authorized admins can confirm deletion. Pinned messages are skipped. Limit: 10.",
-                "Con /clear count:5 controlli gli ultimi 5 messaggi. Solo un amministratore autorizzato può confermare la rimozione. Puoi selezionare fino a 10 messaggi. Quelli fissati restano.",
-            ))
-            .footer(tr("This switch never deletes messages.","Cambiare questa impostazione non elimina nulla."));
-        let reply = utility::overview(&self.settings, true)?
-            .with_card(card)
-            .with_button(Button::action(
-                control(action, ctx.interaction_id())?,
-                label,
-            )?)
-            .with_button(ui::button(SETUP, tr("← Setup", "← Configurazione")));
-        self.show_step(ctx, owner, channel, Step::Tools(policy), reply)
             .await
     }
 }

@@ -2,7 +2,7 @@
 
 [![AI-assisted development](docs/ai-assisted.svg)](CONTRIBUTING.md#ai-assisted-development)
 
-Quesadilla is a [Matador](https://matador.chat) bot built with [Torero](https://crates.io/crates/torero), the unofficial Rust SDK. Preview announcements privately and set separate messages for people joining and leaving your server.
+Quesadilla is a [Matador](https://matador.chat) bot built with [Torero](https://crates.io/crates/torero), the unofficial Rust SDK. Manage private support requests, moderate messages and set up greetings and announcements.
 
 **[Run the bot](#run-the-bot) · [Post a notice](#post-a-notice) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification)**
 
@@ -19,7 +19,7 @@ Run the standalone executable with a bot token. Only [server settings](#server-g
 
 **Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
-**From source:** This private build requires Torero 1.9.3 with server and member names (local commit `593ddaf`) at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
+**From source:** This private build requires Torero 1.9.4 (local commit `985f611`) at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
 
 ```sh
 cargo build --locked
@@ -61,14 +61,28 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | Command | What happens |
 | --- | --- |
 | `/help` | Opens a private guide. Assigned admins get Start setup and Server settings. Publishers get Draft notice. |
-| `/setup` | Choose a section: automatic messages, tools, icons or language. Authorized publishers can also start an announcement. |
+| `/setup` | Choose automatic messages, moderation, tickets, icons or language. Authorized publishers can also start an announcement. |
 | `/id` | Privately display your ID and the available channel and server IDs. |
 | `/server` | Show configured admins the visible channel, role and emoji counts. |
-| `/clear` | Review up to 10 recent messages. Off until enabled under **Utility**. See [permissions and limits](docs/greetings.md#utility). |
+| `/channel` | Check the current channel and the message permissions Matador supplied. |
+| `/roll` | Roll a die privately. Default: six sides. Range: 2 to 1000. |
+| `/choose` | Pick from 2 to 10 comma-separated alternatives. |
+| `/clear` | Review and delete up to 10 recent messages. No setup. See [permissions and limits](docs/greetings.md#utility). |
+| `/mod` | Open the staff panel for warnings and automatic filters. |
+| `/warn` | Review a private warning for a known member before issuing it. |
+| `/warnings` | Read your own record. Staff can select a member and revoke warnings. |
+| `/automod` | Review native filters and change supported settings after confirmation. |
+| `/ticket` | Open a private support conversation or check the staff queue. |
 | `/ping` | Shows uptime in a public card. Refresh updates that message in place. |
 | `/about` | Opens a private version card with a shortcut to Help. |
 | `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
-| `/config` | Opens private greeting settings and the server icon pack. Disabled by default. |
+| `/config` | Edit messages, icons, language, moderation and ticket intake. |
+
+`/id`, `/channel`, `/roll`, `/choose` and `/clear` do not require storage.
+The server settings group enables the ticket desk, warning records, AutoMod
+and `/server`. **Configuration admins can read all tickets and warnings
+for their server.** Review those grants and back up the database before an
+upgrade. See [support, privacy and moderation](docs/greetings.md#support-and-moderation).
 
 The private build omits the `/showcase` developer demo by default. An existing registration does not change automatically. Check `--commands` before updating it, or the client may still offer a retired command. Never register just to restart the bot.
 
@@ -84,7 +98,7 @@ To use your own picture, run `quesadilla --upload-image "workshop.png"` and past
 
 Set `MATADOR_CONFIG_ADMINS=123:456` with your server and person IDs. Use `--commands` and `--check` to inspect the setup offline. Register once when adding or removing `/config` or `/setup`, then start a listener with the same settings. Installation does not enable greetings or create emoji.
 
-Server settings also enable the Utility command catalog. For a guided start, open `/setup` or choose **Start setup** in `/help`. **Language** switches the server between English and Italian immediately without rewriting saved messages. Choose **Auto messages**, then select one or both greetings. Pick a channel for each, edit the previews and continue to the [optional icon break](docs/greetings.md#server-icons). Review the cards together before saving. To make a quick change later:
+For a guided start, open `/setup` or choose **Start setup** in `/help`. **Language** switches the server between English and Italian immediately without rewriting saved messages. Choose **Auto messages**, then select one or both greetings. Pick a channel for each, edit the previews and continue to the [optional icon break](docs/greetings.md#server-icons). Review the cards together before saving. To make a quick change later:
 
 1. Open `/config` in a server channel. Choose **Welcome** or **Goodbye**, then **Channel** to select a destination in that server.
 2. **Edit text** replaces the title and message. **Image** accepts a media key, `default` or `none`. **Next style** cycles through the available card and plain text formats.
@@ -163,7 +177,7 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `MATADOR_GATEWAY_SHARD` | Zero-based `index,count`, e.g. `0,4`. Run one process per shard. Direct messages go to shard zero. |
 | `MATADOR_WORKERS` | Concurrent interaction handlers per shard: 1 to 64, default 8. |
 | `MATADOR_QUEUE_CAPACITY` | Pending interactions per shard: 1 to 1024, default 64. Queue time counts against the deadline. |
-| `MATADOR_CACHE_ENTRIES` | Per-shard metadata budget, 1 to 100000 entries, not bytes. Defaults to 100000 for `/config` and off otherwise. |
+| `MATADOR_CACHE_ENTRIES` | Per-shard metadata budget, 1 to 100000 entries, not bytes. Defaults to 100000. |
 | `MATADOR_DELETE_SERVER_SCOPED_COMMANDS` | Defaults to `false`. Setting `true` in global mode **deletes all server-scoped command rows** after registration. Turn it off after migration. |
 
 `needs` controls command visibility. It grants no bot permissions and does not authorize actions on buttons or forms. Never use the server cache for authorization. See [runtime diagnostics](docs/architecture/README.md#runtime-diagnostics) for the data retained and how to interpret the counters.

@@ -16,7 +16,7 @@ use crate::error::Result;
 pub(super) use delivery::Delivery;
 pub(super) use icons::Installer;
 use panel::Panel;
-pub(super) use store::{ClearPolicy, Store};
+use store::Store;
 use template::{Greeting, Kind, Theme};
 
 pub(super) const OPEN: &str = "open-settings";
@@ -27,20 +27,27 @@ pub fn catalog(router: &Router, enabled: bool) -> Vec<Command> {
     if enabled {
         commands.push(setup());
         commands.push(definition());
-        commands.extend(super::utility::definitions());
+        commands.push(super::utility::server_command());
+        commands.extend(super::moderation::commands());
+        commands.push(super::automod::command());
+        commands.push(super::tickets::command());
     }
+    commands.extend(super::utility::definitions());
     commands
 }
 
 fn setup() -> Command {
     Command::chat(
         "setup",
-        "Set up Quesadilla: messages, tools, icons and language",
+        "Set up automatic messages, moderation, tickets, icons and language",
     )
 }
 
 pub(super) fn definition() -> Command {
-    Command::chat("config", "Manage greetings and server icons")
+    Command::chat(
+        "config",
+        "Edit server messages, moderation, tickets and language",
+    )
 }
 
 pub(super) async fn install(
@@ -51,6 +58,14 @@ pub(super) async fn install(
     let store = Store::open(&settings.database).await?;
     let settings = Arc::new(settings);
     let installer = Panel::register(router, store.clone(), settings.clone())?;
-    super::utility::register(router, settings.clone(), store.clone(), client.clone())?;
+    super::moderation::register(router, settings.clone(), store.pool())?;
+    super::automod::register(router, settings.clone(), client.clone())?;
+    super::tickets::register(router, settings.clone(), store.pool())?;
+    super::utility::register(
+        router,
+        Some(settings.clone()),
+        settings.admins.directory.clone(),
+        client.clone(),
+    )?;
     Ok((Delivery::new(store, settings), installer))
 }

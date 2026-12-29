@@ -93,6 +93,8 @@ pub(super) fn home(
             control("language", id)?,
             tr("Language", "Lingua"),
         )?)
+        .with_button(ui::button("moderate", tr("Moderation", "Moderazione")))
+        .with_button(ui::button("desk:settings", "Ticket"))
         .with_button(ui::button(HELP, tr("Help", "Guida"))))
 }
 

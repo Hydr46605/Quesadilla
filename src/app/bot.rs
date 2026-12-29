@@ -6,7 +6,7 @@ use torero::{Bot, Client, Router};
 
 use crate::app::command_registration::register_commands;
 use crate::app::diagnostics::Diagnostics;
-use crate::app::greetings;
+use crate::app::{greetings, utility};
 use crate::config::AppConfig;
 use crate::error::{QuesadillaError, Result};
 
@@ -37,7 +37,10 @@ pub async fn run_until(
             let (delivery, installer) = greetings::install(&mut router, settings, &client).await?;
             (Some(delivery), Some(installer))
         }
-        None => (None, None),
+        None => {
+            utility::register(&mut router, None, diagnostics.directory(), client.clone())?;
+            (None, None)
+        }
     };
     tracing::info!("listening without changing registered commands");
     let mut bot = Bot::new(client.clone(), router)

@@ -20,25 +20,63 @@ edit either greeting without repeating the other or the icon choice.
 
 ## Utility
 
-When server settings are configured, `/id` returns available IDs privately
-and `/server` shows administrators what the gateway reported. Unknown
-counts do not mean zero. Back up the database before migration 0005.
+`/id`, `/channel`, `/roll`, `/choose` and `/clear` work without a database
+or feature switch. With server settings, `/server` shows administrators
+what the gateway reported. Unknown counts do not mean zero.
 
-`/clear` is off for every server by default. A configured admin can switch
-it on or off in `/setup` > **Utility**. Enabling it does not delete messages.
-The caller must also have current `MANAGE_MESSAGES` and `READ_HISTORY`
+The `server_utility` rows from 2.7 are preserved but no longer used.
+The caller must have current `MANAGE_MESSAGES` and `READ_HISTORY`
 bits or `ADMINISTRATOR` on the command and button. If Matador omits them,
 cleanup cannot run. The bot needs history, pin and deletion access.
 
-`/clear count:5` examines the five highest numeric IDs on the latest page
-in this text channel, assuming newer messages have higher IDs. Pinned
+`/clear count:5` examines the latest five messages in the current text
+channel. Numeric IDs suggest a window, then the bot checks that requesting
+messages after its oldest ID returns exactly the other IDs. A mismatch,
+including a concurrent arrival during that check, cancels the preview. Pinned
 messages are excluded without backfilling. Review the exact IDs privately.
 One selection per server/channel is valid for 30 seconds, for its author
-only. A new selection, policy change or restart invalidates it. Confirmation
+only. A new selection or restart invalidates it. Confirmation
 rechecks pins and never selects additional messages. Deletion is sequential,
 not atomic. A pin added after the last check cannot be protected by an
 atomic condition. Stop on the first uncertain result or deadline and check
 the channel before trying again. There is no undo.
+
+## Support and moderation
+
+Back up the database before upgrading. Migrations 0006 and 0007 are additive.
+`MATADOR_CONFIG_ADMINS` grants staff access, including the ability to read
+all tickets and warning records for each configured server. In explicit
+mode a server missing from that list cannot accept tickets. In owner mode
+the same owner and current administrator checks as `/setup` apply to staff.
+
+Use `/ticket` to start a conversation. The subject is limited to 64 characters
+and messages to 800. Forms and confirmation prompts expire after five minutes.
+One open ticket per requester and server is enforced in the database. Staff
+use **Staff queue** to read and claim tickets. Only the requester and assigned
+staff member can reply. Staff may return a ticket to the queue to hand it over.
+Closing requires confirmation. Reopening clears the assignment and keeps
+the transcript. A paused desk still accepts replies to current tickets.
+Choose **Ticket** in `/setup` or `/config` to manage intake.
+
+Quesadilla returns private interaction replies only. It does not create
+public channels or send unsolicited DMs. Check `/ticket` or **Refresh** for
+updates. Staff can see how many requests need attention. The database keeps
+subjects, IDs, timestamps, messages and action history, including closed
+tickets. There is no automated purge. Protect database files and backups,
+set a retention policy and do not ask users to send credentials.
+
+`/warn` records a warning after review, not a kick or ban. The member must
+be visible in this server and cannot be the moderator or the known owner.
+Use `/warnings` to read your own history, including revoked warnings. Staff
+can select a member to review and revoke warnings. There is no DM delivery.
+
+`/automod` needs both staff access and a current `MANAGE_SERVER` or
+`ADMINISTRATOR` mask. Only `links` and `invites` reported as booleans are
+editable. The bot re-reads the native policy, refuses a changed target,
+merges the reviewed field into the latest policy and reads back the result.
+The API replaces the whole policy without a conditional write. Avoid edits
+from another client while confirming. Matador enforces the rules; Quesadilla
+does not collect message content for a second scanner.
 
 ## Server language
 

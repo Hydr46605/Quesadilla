@@ -34,11 +34,10 @@ fn offline_commands_match_the_registration_payload_without_credentials() {
     assert!(output.status.success());
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
-        serde_json::to_value(
-            commands::router(Default::default(), Default::default())
-                .unwrap()
-                .commands()
-        )
+        serde_json::to_value(quesadilla::app::greetings::catalog(
+            &commands::router(Default::default(), Default::default()).unwrap(),
+            false
+        ))
         .unwrap()
     );
 }
@@ -220,7 +219,7 @@ fn check_reports_runtime_limits_and_rejects_invalid_settings_offline() {
     let defaults = check(&[]);
     assert!(defaults.status.success());
     assert!(output_text(&defaults).contains("8 workers, 64 pending"));
-    assert!(output_text(&defaults).contains("Server cache: disabled"));
+    assert!(output_text(&defaults).contains("Server cache: up to 100000 entries"));
     let custom = check(&[
         ("MATADOR_WORKERS", "64"),
         ("MATADOR_QUEUE_CAPACITY", "1024"),
@@ -313,6 +312,8 @@ fn server_config_is_offline_opt_in_and_never_prints_credentials() {
     let default = binary().arg("--commands").output().unwrap();
     assert!(!output_text(&default).contains("\"config\""));
     assert!(!output_text(&default).contains("\"setup\""));
+    assert!(output_text(&default).contains("\"clear\""));
+    assert!(!output_text(&default).contains("\"ticket\""));
     for flag in ["--commands", "--check"] {
         let output = binary()
             .arg(flag)

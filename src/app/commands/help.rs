@@ -22,6 +22,7 @@ pub(super) fn register(
         .and_then(|c| c.servers.as_ref())
         .map(|s| s.admins.clone());
     let picture = config.and_then(|c| c.help_picture.clone());
+    let tools = config.is_some();
     let handler = languages.wrap(move |ctx: Context| {
         let admin = admins.as_ref().is_some_and(|list| list.permits(ctx.ids()));
         let publish = publishers.authorized_scope(&ctx).is_some();
@@ -29,14 +30,17 @@ pub(super) fn register(
             admins.as_ref().map(|a| &a.directory),
             ctx.ids().server_id.as_ref(),
         );
-        let reply =
-            home(admin, publish, admins.is_some(), picture.as_deref(), &icons).map(|reply| {
-                if ctx.kind() == Some(InteractionKind::Button) {
-                    reply.update()
-                } else {
-                    reply
-                }
-            });
+        let support = admins
+            .as_ref()
+            .zip(ctx.ids().server_id.as_ref())
+            .is_some_and(|(a, s)| a.serves(s));
+        let reply = home(admin, publish, tools, support, picture.as_deref(), &icons).map(|reply| {
+            if ctx.kind() == Some(InteractionKind::Button) {
+                reply.update()
+            } else {
+                reply
+            }
+        });
         std::future::ready(reply)
     });
     router.chat("help", "See what you can do here", handler.clone())?;
@@ -48,6 +52,7 @@ fn home(
     admin: bool,
     publish: bool,
     tools_enabled: bool,
+    support: bool,
     picture: Option<&str>,
     icons: &Icons,
 ) -> Result<Reply> {
@@ -97,21 +102,26 @@ fn home(
             icons.text(
                 Icon::Home,
                 tr(
-                    "Choose your language, messages, icons and tools.",
-                    "Scegli lingua, messaggi, icone e strumenti.",
+                    "Set up messages, moderation and support.",
+                    "Configura messaggi, moderazione e assistenza.",
                 ),
             ),
         );
-        tools = tools.field(
-            "/config",
-            icons.text(
-                Icon::Settings,
-                tr(
-                    "Edit or pause an automatic message.",
-                    "Modifica o sospendi un messaggio automatico.",
+        tools = tools
+            .field(
+                "/config",
+                icons.text(
+                    Icon::Settings,
+                    tr(
+                        "Edit existing settings.",
+                        "Modifica le impostazioni del server.",
+                    ),
                 ),
-            ),
-        );
+            )
+            .field(
+                "/mod",
+                tr("Warnings and AutoMod.", "Avvisi e filtri automatici."),
+            );
     }
     if publish {
         tools = tools.field(
@@ -128,6 +138,23 @@ fn home(
     if admin || publish {
         reply = reply.with_card(tools);
     }
+    if support {
+        reply = reply.with_card(
+            Card::new()
+                .title(tr("Support", "Assistenza"))
+                .field(
+                    "/ticket",
+                    tr(
+                        "Talk privately with staff.",
+                        "Scrivi in privato allo staff.",
+                    ),
+                )
+                .field(
+                    "/warnings",
+                    tr("Review your warnings.", "Consulta i tuoi avvisi."),
+                ),
+        );
+    }
     if tools_enabled {
         let mut utility = Card::new().title(tr("Utility", "Strumenti")).field(
             "/id",
@@ -139,6 +166,18 @@ fn home(
                 ),
             ),
         );
+        utility = utility
+            .field(
+                "/channel",
+                tr("Check your permissions.", "Controlla i tuoi permessi."),
+            )
+            .field(
+                "/roll · /choose",
+                tr(
+                    "Roll a die or pick an option.",
+                    "Lancia un dado o scegli tra alternative.",
+                ),
+            );
         if admin {
             utility = utility
                 .field(
@@ -174,6 +213,9 @@ fn home(
             announce::OPEN,
             tr("Draft notice", "Nuovo annuncio"),
         ));
+    }
+    if support {
+        reply = reply.with_button(ui::button("desk", "Ticket"));
     }
     if tools_enabled {
         reply = reply.with_button(ui::button(

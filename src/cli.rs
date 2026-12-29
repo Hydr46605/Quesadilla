@@ -129,13 +129,8 @@ pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
         config.runtime.workers(),
         config.runtime.queue_capacity()
     );
-    match config.runtime.cache_entries() {
-        Some(entries) => println!("Server cache: up to {entries} entries per shard"),
-        None if config.servers.is_some() => {
-            println!("Server cache: bounded channel directory for /config")
-        }
-        None => println!("Server cache: disabled"),
-    }
+    let entries = config.runtime.cache_entries().unwrap_or(100_000);
+    println!("Server cache: up to {entries} entries per shard");
     match config.showcase_needs.bits() {
         0 => println!("/showcase disabled"),
         bits => println!("/showcase permission mask: {bits}"),
