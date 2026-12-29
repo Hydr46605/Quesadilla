@@ -435,6 +435,97 @@ async fn owner_channel_picker_rechecks_permission_offered_choices_and_channel_re
     std::fs::remove_file(file).unwrap();
 }
 
+#[tokio::test]
+async fn setup_installs_only_missing_icons_after_consent_and_never_replays_uncertain_posts() {
+    let server = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "setup-{}-{}.sqlite3",
+        std::process::id(),
+        listener.local_addr().unwrap().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let url = format!("sqlite://{file}?mode=rwc");
+    Mock::given(method("POST"))
+        .and(path("/api/v1/media"))
+        .and(wiremock::matchers::header("content-type", "image/png"))
+        .respond_with(ResponseTemplate::new(201).set_body_json("u-pack"))
+        .expect(2)
+        .mount(&server)
+        .await;
+    for (name, status) in [("q_wink", 204), ("q_check", 503)] {
+        Mock::given(method("POST"))
+            .and(path("/api/v1/servers/10/emoji"))
+            .and(wiremock::matchers::body_json(
+                json!({"name":name,"picture":"u-pack"}),
+            ))
+            .respond_with(ResponseTemplate::new(status))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    for pass in 0..2 {
+        let run = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            let ready = json!({"t":"READY","d":{"servers":[{"id":"10",
+                "emoji":[{"name":"Q_HAPPY"},{"name":"q_home"}]}]}});
+            socket.send(Message::text(ready.to_string())).await.unwrap();
+            let before = server.received_requests().await.unwrap().len();
+            for (id, kind, name) in [("1", "command", "setup"), ("2", "button", "cfg:icons:1")] {
+                exchange(
+                    &server,
+                    &mut socket,
+                    (announcement(id, kind, name), json!({"private":true})),
+                )
+                .await;
+            }
+            let mut wrong = announcement("3", "button", "cfg:install:2");
+            wrong["person"] = json!({"id":"22"});
+            exchange(
+                &server,
+                &mut socket,
+                (wrong, json!({"cards":[{"title":"Admin access needed"}]})),
+            )
+            .await;
+            assert_eq!(server.received_requests().await.unwrap().len(), before + 3);
+            let install = announcement("4", "button", "cfg:install:2");
+            exchange(
+                &server,
+                &mut socket,
+                (
+                    install,
+                    json!({"private":true,"cards":[{"title":"Icon setup paused"}]}),
+                ),
+            )
+            .await;
+            exchange(
+                &server,
+                &mut socket,
+                (
+                    announcement("5", "button", "cfg:install:2"),
+                    json!({"cards":[{"title":"This panel is out of date"}]}),
+                ),
+            )
+            .await;
+            assert_eq!(
+                server.received_requests().await.unwrap().len(),
+                before + 5 + if pass == 0 { 4 } else { 0 }
+            );
+            Ok(())
+        };
+        let router = commands::router(Default::default(), Default::default()).unwrap();
+        timeout(
+            TIMEOUT,
+            run_with_settings(&server, &listener, router, run, Some(("10:20", &url))),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
+    std::fs::remove_file(file).unwrap();
+}
+
 fn local_gateway(listener: &TcpListener) -> Gateway {
     let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
     Gateway::with_origin(url, BotToken::parse("fixture").unwrap()).unwrap()

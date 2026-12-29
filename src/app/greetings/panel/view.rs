@@ -3,7 +3,7 @@ use torero::events::InteractionKind;
 use torero::ids::MatadorId;
 use torero::{Context, Reply, Result};
 
-use super::{Greeting, OPEN, ServerSettings, channels, expired};
+use super::{Greeting, OPEN, Plan, ServerSettings, channels, expired};
 use crate::app::ui;
 
 pub(super) fn control(action: &str, id: &MatadorId) -> Result<ComponentId> {
@@ -37,6 +37,7 @@ pub(super) fn preview(
     ctx: &Context,
     g: &Greeting,
     error: Option<&str>,
+    plan: Option<&Plan>,
 ) -> Result<Reply> {
     let ids = ctx.ids();
     let (Some(server), Some(person), Some(channel)) =
@@ -58,26 +59,36 @@ pub(super) fn preview(
     } else {
         "Enable here"
     };
+    if let Some(plan) = plan {
+        caption = format!("{}  /  {caption}", plan.progress());
+    }
     if let Some(error) = error {
         caption.push_str(&format!("\n{error} Your previous draft is shown below."));
     }
     let mut reply = g.render(settings, server, person)?.preview(caption);
     if error.is_none() {
-        reply = reply.with_button(Button::main_action(control("save", id)?, save)?);
+        let (action, label) = match plan {
+            Some(plan) => ("forward", plan.next_label()),
+            None => ("save", save),
+        };
+        reply = reply.with_button(Button::main_action(control(action, id)?, label)?);
     }
     reply = reply.with_button(Button::action(control("edit", id)?, "Edit text")?);
     reply = reply.with_button(Button::action(control("image", id)?, "Image")?);
     if error.is_none() {
         reply = reply.with_button(Button::action(control("channels", id)?, "Channel")?);
-        if g.channel != *channel && g.enabled {
+        if plan.is_none() && g.channel != *channel && g.enabled {
             reply = reply.with_button(Button::action(control("here", id)?, "Move here")?);
         }
         reply = reply.with_button(Button::action(control("style", id)?, "Next style")?);
-        if g.enabled {
+        if plan.is_none() && g.enabled {
             reply = reply.with_button(Button::action(control("pause", id)?, "Pause")?);
         }
     }
     reply = reply.with_button(Button::action(control("home", id)?, "Back")?);
+    if plan.is_some() {
+        reply = reply.with_button(Button::action(control("cancel", id)?, "Cancel")?);
+    }
     Ok(if ctx.kind() != Some(InteractionKind::Form) {
         reply.update()
     } else {

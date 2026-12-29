@@ -1,5 +1,39 @@
 # Server greetings
 
+## Guided setup
+
+Open `/setup` or **Start setup** in `/help` as an assigned administrator.
+Choose **Welcome**, **Goodbye** or **Both**. The private previews use
+the same channel picker, forms and styles as `/config`. **Review** lists
+the destinations. **Save greetings** turns on only the selected greetings
+in one transaction, even if one was previously paused. If another admin
+changes either selected greeting before you save, neither edit is applied.
+**Cancel** exits before saving. Starting a new panel replaces your previous
+draft on this server. Each step expires after five minutes.
+
+## Server icons
+
+Choose **Icons only** or finish saving your greetings. **Maybe later** skips
+the pack without undoing saved changes. **Install icons** lets Quesadilla
+upload and create up to four server emoji: `q_happy`, `q_wink`, `q_home`,
+`q_check`. **Check progress** reads the result of an existing job.
+Nothing runs on join or reconnect. Allow only administrators you trust to
+add emoji. Matador ultimately decides whether the bot can create them.
+
+This is experimental. The [community report](https://github.com/Bjarnos/matador-chat/blob/3527611ab97444f779de44cda46fc26a114df3d5/analysis/api_reference.txt#L1037-L1045)
+describes an empty creation response. We do not infer emoji IDs, ownership,
+available slots or inline syntax for cards. A missing emoji list blocks new
+uploads. Names in the latest server snapshot are skipped, including case
+variants. That snapshot can lag behind a concurrent change.
+
+`server_icons` stores the server ID, pack name and submission state. A
+successful create is recorded, not proof the emoji is still present. A
+definite refusal allows a new attempt from **Icons only**. A lost response
+or crash during creation leaves a pending record to prevent duplicate
+requests. Check the server before resolving such a record. If you remove
+an emoji manually, Quesadilla won't automatically recreate it. This build
+does not delete emoji or change the bot profile.
+
 ## One panel, two independent messages
 
 Set `MATADOR_CONFIG_ADMINS=123:456,123:789` to give two people access on server `123`.

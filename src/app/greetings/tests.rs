@@ -35,7 +35,7 @@ async fn panel() -> (Router, Store) {
 }
 
 fn interaction(id: u32, name: &str) -> Value {
-    let kind = if matches!(name, "config" | "help") {
+    let kind = if matches!(name, "config" | "help" | "setup") {
         "command"
     } else if name.starts_with("cfg:submit:") || name.starts_with("cfg:picture:") {
         "form"
@@ -91,6 +91,7 @@ async fn settings_shortcut_opens_the_real_panel_and_rechecks_current_authority()
         other[key] = value.clone();
         let restricted = route(&router, other).await;
         assert!(!restricted.to_string().contains("/config"));
+        assert!(!restricted.to_string().contains("/setup"));
         assert!(!restricted.to_string().contains(OPEN));
         let mut stale = open.clone();
         stale[key] = value;
@@ -102,6 +103,131 @@ async fn settings_shortcut_opens_the_real_panel_and_rechecks_current_authority()
     let preview = route(&router, click(4, &panel, "Welcome")).await;
     assert_eq!(preview["cards"][0]["picture"], "welcome-art");
     assert!(preview["cards"][0].get("color").is_none());
+}
+
+#[tokio::test]
+async fn setup_keeps_drafts_private_until_review_and_separates_icon_consent() {
+    let (router, store) = panel().await;
+    let server = ServerId::parse("10").unwrap();
+    let start = route(&router, interaction(1, "setup")).await;
+    let first = route(&router, click(2, &start, "Both")).await;
+    let edit = route(&router, click(3, &first, "Edit text")).await;
+    let mut submit = interaction(4, edit["form"]["id"].as_str().unwrap());
+    submit["options"] = json!({"title":"Welcome aboard","body":"Coffee is ready."});
+    let edited = route(&router, submit).await;
+    let second = route(&router, click(5, &edited, "Next: Goodbye")).await;
+    let back = route(&router, click(6, &second, "Back")).await;
+    assert_eq!(back["cards"][0]["title"], "Welcome aboard");
+    let menu = route(&router, click(7, &back, "Back")).await;
+    let welcome = route(&router, click(8, &menu, "Welcome")).await;
+    assert_eq!(welcome["cards"], edited["cards"]);
+    let review = route(&router, click(9, &welcome, "Review")).await;
+    assert!(store.read(&server, Kind::Welcome).await.unwrap().is_none());
+    let save = click(10, &review, "Save greetings");
+    let icons = route(&router, save.clone()).await;
+    assert_eq!(icons["cards"][0]["title"], "Make yourself at home.");
+    assert_eq!(
+        icons["cards"][0]["text"],
+        "Quesadilla comes with a small collection of custom icons and expressions.\n\nWould you like to add them to your server?"
+    );
+    assert!(route(&router, save).await.get("buttons").is_none());
+    let done = route(&router, click(11, &icons, "Maybe later")).await;
+    assert!(done.to_string().contains("Skipped"));
+    assert!(
+        route(&router, click(12, &icons, "Install icons"))
+            .await
+            .get("buttons")
+            .is_none()
+    );
+    let saved = store.read(&server, Kind::Welcome).await.unwrap().unwrap();
+    assert_eq!(saved.title, "Welcome aboard");
+    assert!(saved.enabled);
+    assert!(store.read(&server, Kind::Goodbye).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn wizard_rejects_direct_save_and_cancels_without_mutation() {
+    let (router, store) = panel().await;
+    let server = ServerId::parse("10").unwrap();
+    let start = route(&router, interaction(1, "setup")).await;
+    let _draft = route(&router, click(2, &start, "Goodbye")).await;
+    let forged = route(&router, interaction(3, "cfg:save:2")).await;
+    assert!(forged.to_string().contains("out of date"));
+    let start = route(&router, interaction(4, SETUP)).await;
+    let draft = route(&router, click(5, &start, "Goodbye")).await;
+    let review = route(&router, click(6, &draft, "Review")).await;
+    let cancelled = route(&router, click(7, &review, "Cancel")).await;
+    assert!(cancelled.to_string().contains("Nothing changed"));
+    assert!(store.read(&server, Kind::Goodbye).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn concurrent_goodbye_edit_rolls_back_both_wizard_writes() {
+    let (router, store) = panel().await;
+    let server = ServerId::parse("10").unwrap();
+    let home = route(&router, interaction(1, "setup")).await;
+    let first = route(&router, click(2, &home, "Both")).await;
+    let second = route(&router, click(3, &first, "Next: Goodbye")).await;
+    let review = route(&router, click(4, &second, "Review")).await;
+    let external = Kind::Goodbye.preset(&MatadorId::parse("31").unwrap());
+    assert!(store.save(&server, &external).await.unwrap());
+    let stale = route(&router, click(5, &review, "Save greetings")).await;
+    assert!(stale.to_string().contains("out of date"));
+    assert!(store.read(&server, Kind::Welcome).await.unwrap().is_none());
+    let saved = store.read(&server, Kind::Goodbye).await.unwrap().unwrap();
+    assert_eq!(saved.channel, external.channel);
+    assert!(!saved.enabled);
+}
+
+#[tokio::test]
+async fn setup_consent_is_scoped_consumed_and_time_limited() {
+    let (router, _) = panel().await;
+    let home = route(&router, interaction(1, "setup")).await;
+    let icons = route(&router, click(2, &home, "Icons only")).await;
+    let install = click(3, &icons, "Install icons");
+    for (field, value) in [
+        ("person_id", "21"),
+        ("person_id", "99"),
+        ("server_id", "11"),
+        ("channel_id", "31"),
+    ] {
+        let mut event = install.clone();
+        event[field] = json!(value);
+        assert!(route(&router, event).await.get("buttons").is_none());
+    }
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(301)).await;
+    assert!(
+        route(&router, install)
+            .await
+            .to_string()
+            .contains("out of date")
+    );
+}
+
+async fn icon_claims(store: &Store, server: &ServerId) {
+    let (a, b) = tokio::join!(
+        store.claim_icon(server, "q_home"),
+        store.claim_icon(server, "q_home")
+    );
+    assert_ne!(a.unwrap(), b.unwrap());
+    assert!(!store.claim_icon(server, "q_home").await.unwrap());
+    store.finish_icon(server, "q_home", false).await.unwrap();
+    assert!(store.claim_icon(server, "q_home").await.unwrap());
+    store.finish_icon(server, "q_home", true).await.unwrap();
+    assert!(!store.claim_icon(server, "q_home").await.unwrap());
+    assert_eq!(
+        store.icon_state(server, "q_home").await.unwrap().as_deref(),
+        Some("added")
+    );
+}
+
+#[tokio::test]
+async fn icon_claims_are_atomic_and_server_local() {
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    for id in ["10", "11"] {
+        icon_claims(&store, &ServerId::parse(id).unwrap()).await;
+    }
 }
 
 #[test]
@@ -353,6 +479,7 @@ async fn postgres_migrates_and_rejects_stale_edits() {
     let store = Store::open(&url).await.unwrap();
     let server = ServerId::parse(&std::process::id().to_string()).unwrap();
     concurrent_writes(&store, &server).await;
+    icon_claims(&store, &server).await;
     let reopened = Store::open(&url).await.unwrap();
     assert_eq!(
         reopened

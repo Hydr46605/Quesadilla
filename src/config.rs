@@ -59,6 +59,7 @@ pub struct EnvironmentValues<'a> {
     pub database_url: Option<&'a str>,
     pub welcome_picture: Option<&'a str>,
     pub goodbye_picture: Option<&'a str>,
+    pub icons_picture: Option<&'a str>,
     pub help_picture: Option<&'a str>,
     pub ping_picture: Option<&'a str>,
     pub showcase_needs: Option<&'a str>,
@@ -118,6 +119,7 @@ impl AppConfig {
         };
         let welcome_picture = image(server::WELCOME, config_admins.is_some())?;
         let goodbye_picture = image(server::GOODBYE, config_admins.is_some())?;
+        let icons_picture = image(server::ICONS, config_admins.is_some())?;
         let help_picture = image(HELP_PICTURE, true)?;
         let ping_picture = image(PING_PICTURE, true)?;
         let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, file)?;
@@ -135,6 +137,7 @@ impl AppConfig {
             database_url: database_url.as_deref(),
             welcome_picture: welcome_picture.as_deref(),
             goodbye_picture: goodbye_picture.as_deref(),
+            icons_picture: icons_picture.as_deref(),
             help_picture: help_picture.as_deref(),
             ping_picture: ping_picture.as_deref(),
             showcase_needs: showcase_needs.as_deref(),

@@ -31,12 +31,13 @@ pub async fn run_until(
         };
     }
     let mut diagnostics = Diagnostics::new(config.runtime, config.gateway_shard);
-    let greetings = match config.servers {
+    let (greetings, installer) = match config.servers {
         Some(settings) => {
             diagnostics.use_directory(settings.admins.directory.clone());
-            Some(greetings::install(&mut router, settings).await?)
+            let (delivery, installer) = greetings::install(&mut router, settings).await?;
+            (Some(delivery), Some(installer))
         }
-        None => None,
+        None => (None, None),
     };
     tracing::info!("listening without changing registered commands");
     let mut bot = Bot::new(client.clone(), router)
@@ -48,7 +49,16 @@ pub async fn run_until(
     // Torero drains its workers even when the signal listener itself fails.
     let mut signal = Ok(());
     let listen = bot.run_until(async { signal = shutdown.await });
-    let (result, ()) = tokio::join!(listen, diagnostics.observe(receiver, greetings, client));
+    let icons = async {
+        if let Some(installer) = installer {
+            installer.run(&client).await;
+        }
+    };
+    let (result, (), ()) = tokio::join!(
+        listen,
+        diagnostics.observe(receiver, greetings, client.clone()),
+        icons
+    );
     diagnostics.report(true);
     result?;
     signal

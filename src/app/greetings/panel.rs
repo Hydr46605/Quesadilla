@@ -1,4 +1,5 @@
 mod channels;
+mod setup;
 mod view;
 
 use std::collections::HashMap;
@@ -11,21 +12,22 @@ use torero::events::InteractionKind;
 use torero::ids::{MatadorId, ServerId};
 use torero::{Context, Reply, Result, Router};
 
-use super::{Greeting, Kind, OPEN, Store, definition};
+use self::setup::{Plan, Step};
+use super::{Greeting, Kind, OPEN, SETUP, Store, definition, icons};
 use crate::app::ui;
 use crate::config::ServerSettings;
 
 fn expired() -> Reply {
     ui::note(
         "This panel is out of date",
-        "Open /config again to see the latest settings.",
+        "Reopen /setup or /config to see the latest settings.",
     )
 }
 
 fn unavailable() -> Reply {
     ui::note(
         "I couldn't check your settings",
-        "Reopen /config before making another change.",
+        "Reopen /setup or /config to check what was saved.",
     )
 }
 const LIFETIME: Duration = Duration::from_secs(300);
@@ -34,6 +36,7 @@ type Owner = (ServerId, MatadorId);
 pub(super) struct Panel {
     settings: Arc<ServerSettings>,
     store: Store,
+    icons: icons::Queue,
     sessions: Mutex<HashMap<Owner, Session>>,
 }
 
@@ -42,10 +45,12 @@ struct Session {
     nonce: MatadorId,
     expires: Instant,
     screen: Screen,
+    plan: Option<Plan>,
 }
 
 enum Screen {
     Home,
+    Setup(Step),
     Preview(Greeting),
     Invalid(Greeting),
     Form(Greeting, String, Editor),
@@ -63,10 +68,12 @@ impl Panel {
         router: &mut Router,
         store: Store,
         settings: Arc<ServerSettings>,
-    ) -> Result<()> {
+    ) -> Result<icons::Installer> {
+        let (icons, installer) = icons::Installer::new(store.clone(), settings.clone());
         let panel = Arc::new(Self {
             settings,
             store,
+            icons,
             sessions: Mutex::default(),
         });
         let handler = move |ctx: Context| {
@@ -78,11 +85,13 @@ impl Panel {
             }
         };
         router.command(definition(), handler.clone())?;
+        router.command(super::setup(), handler.clone())?;
+        router.button(SETUP, handler.clone())?;
         router.button(OPEN, handler.clone())?;
         router.button("cfg", handler.clone())?;
         router.menu("cfg", handler.clone())?;
         router.form("cfg", handler)?;
-        Ok(())
+        Ok(installer)
     }
 
     async fn handle(&self, ctx: &Context) -> Result<Reply> {
@@ -92,16 +101,19 @@ impl Panel {
         else {
             return Ok(ui::note(
                 "Server channel needed",
-                "Open /config in a server channel to choose where greetings go.",
+                "Open /setup or /config in a server channel.",
             ));
         };
         if !self.settings.admins.permits(ids) {
             return Ok(ui::note(
                 "Admin access needed",
-                "Ask a server admin to set up greetings here.",
+                "Ask a server admin to set up Quesadilla here.",
             ));
         }
         let owner = (server.clone(), person.clone());
+        if matches!(ctx.name(), Some("setup" | SETUP)) {
+            return self.choose(ctx, owner, channel, Vec::new()).await;
+        }
         if ctx.kind() == Some(InteractionKind::Chat) {
             return self.home(ctx, owner, channel, false).await;
         }
@@ -117,10 +129,38 @@ impl Panel {
         if menu != (action == "destination") {
             return Ok(expired());
         }
-        let Some(screen) = self.take(&owner, channel, nonce, button || menu).await else {
+        let Some((screen, plan)) = self.take(&owner, channel, nonce, button || menu).await else {
             return Ok(expired());
         };
         let id = ctx.interaction_id();
+        if let Screen::Setup(step) = screen {
+            if !button {
+                return Ok(expired());
+            }
+            return self.advance(ctx, owner, channel, step, action).await;
+        }
+        if plan.is_some() {
+            if matches!(action, "save" | "here" | "pause" | "confirm") {
+                return Ok(expired());
+            }
+            if button && action == "cancel" {
+                return Ok(setup::cancel());
+            }
+            if button
+                && matches!(action, "forward" | "home")
+                && let Some(plan) = plan
+            {
+                let draft = match screen {
+                    Screen::Preview(g) => g,
+                    Screen::Invalid(g) if action == "home" => g,
+                    _ => return Ok(expired()),
+                };
+                return self
+                    .move_step(ctx, owner, channel, plan, draft, action)
+                    .await;
+            }
+        }
+        let preview = |g, error| self.preview(ctx, g, error, plan.as_ref());
         let (next, reply) = match (screen, action, button) {
             (Screen::Home, "welcome" | "goodbye", true) => {
                 let kind = if action == "welcome" {
@@ -132,7 +172,7 @@ impl Panel {
                     return Ok(unavailable());
                 };
                 let greeting = current.unwrap_or_else(|| kind.preset(channel));
-                self.preview(ctx, greeting, None)?
+                preview(greeting, None)?
             }
             (Screen::Preview(g), "channels", true) => channels::choose(&self.settings, ctx, g, 0)?,
             (Screen::Channels(g, page), "prev" | "next", true) => {
@@ -149,9 +189,9 @@ impl Panel {
                     return Ok(channels::missing());
                 }
                 g.channel = selected.clone();
-                self.preview(ctx, g, None)?
+                preview(g, None)?
             }
-            (Screen::Channels(g, _), "back", true) => self.preview(ctx, g, None)?,
+            (Screen::Channels(g, _), "back", true) => preview(g, None)?,
             (Screen::Preview(greeting) | Screen::Invalid(greeting), "edit", true) => (
                 Screen::Form(greeting, nonce.to_owned(), Editor::Text),
                 view::editor(id)?,
@@ -164,7 +204,7 @@ impl Panel {
                 let error = g
                     .set_picture(ctx.text_option("picture").unwrap_or_default())
                     .err();
-                self.preview(ctx, g, error)?
+                preview(g, error)?
             }
             (Screen::Form(mut greeting, _, Editor::Text), "submit", false) => {
                 let error = greeting
@@ -173,17 +213,17 @@ impl Panel {
                         ctx.text_option("body").unwrap_or_default(),
                     )
                     .err();
-                self.preview(ctx, greeting, error)?
+                preview(greeting, error)?
             }
             (Screen::Preview(mut greeting), "style", true) => {
                 greeting.cycle_style(&self.settings);
-                self.preview(ctx, greeting, None)?
+                preview(greeting, None)?
             }
             (Screen::Preview(greeting), "pause", true) if greeting.enabled => {
                 let reply = view::pause(id, greeting.kind)?;
                 (Screen::Pause(greeting), reply)
             }
-            (Screen::Pause(greeting), "back", true) => self.preview(ctx, greeting, None)?,
+            (Screen::Pause(greeting), "back", true) => preview(greeting, None)?,
             (Screen::Preview(_) | Screen::Invalid(_), "home", true) => {
                 return self.home(ctx, owner, channel, true).await;
             }
@@ -210,7 +250,7 @@ impl Panel {
             }
             _ => return Ok(expired()),
         };
-        self.remember(owner, channel, id, next).await;
+        self.remember(owner, channel, id, next, plan).await;
         Ok(reply)
     }
 
@@ -231,7 +271,7 @@ impl Panel {
         let reply = view::home(id, welcome.as_ref(), goodbye.as_ref(), |dest| {
             channels::label(&self.settings, &owner.0, channel, dest)
         })?;
-        self.remember(owner, channel, id, Screen::Home).await;
+        self.remember(owner, channel, id, Screen::Home, None).await;
         Ok(if update { reply.update() } else { reply })
     }
 
@@ -240,8 +280,9 @@ impl Panel {
         ctx: &Context,
         greeting: Greeting,
         error: Option<&str>,
+        plan: Option<&Plan>,
     ) -> Result<(Screen, Reply)> {
-        let reply = view::preview(&self.settings, ctx, &greeting, error)?;
+        let reply = view::preview(&self.settings, ctx, &greeting, error, plan)?;
         let screen = if error.is_some() {
             Screen::Invalid(greeting)
         } else {
@@ -266,7 +307,14 @@ impl Panel {
         }
     }
 
-    async fn remember(&self, owner: Owner, channel: &MatadorId, id: &MatadorId, screen: Screen) {
+    async fn remember(
+        &self,
+        owner: Owner,
+        channel: &MatadorId,
+        id: &MatadorId,
+        screen: Screen,
+        plan: Option<Plan>,
+    ) {
         let now = Instant::now();
         let mut sessions = self.sessions.lock().await;
         sessions.retain(|_, session| session.expires > now);
@@ -277,6 +325,7 @@ impl Panel {
                 nonce: id.clone(),
                 expires: now + LIFETIME,
                 screen,
+                plan,
             },
         );
     }
@@ -287,7 +336,7 @@ impl Panel {
         channel: &MatadorId,
         nonce: &str,
         button: bool,
-    ) -> Option<Screen> {
+    ) -> Option<(Screen, Option<Plan>)> {
         let mut sessions = self.sessions.lock().await;
         let session = sessions.get(owner)?;
         if session.channel != *channel || session.expires <= Instant::now() {
@@ -303,9 +352,11 @@ impl Panel {
         if nonce != expected {
             return None;
         }
-        Some(match (sessions.remove(owner)?.screen, button) {
+        let Session { screen, plan, .. } = sessions.remove(owner)?;
+        let screen = match (screen, button) {
             (Screen::Form(draft, _, _), true) => Screen::Preview(draft),
             (screen, _) => screen,
-        })
+        };
+        Some((screen, plan))
     }
 }

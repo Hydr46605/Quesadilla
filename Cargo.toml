@@ -1,6 +1,6 @@
 [package]
 name = "quesadilla"
-version = "2.3.0"
+version = "2.4.0"
 license = "MIT"
 description = "A Matador bot for server greetings and private announcement previews, built with Torero"
 edition = "2024"

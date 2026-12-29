@@ -102,9 +102,12 @@ pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
     println!("Default or --listen: answer interactions without changing registered commands.");
     println!("/announce enabled: {}", announcers.enabled());
     if let Some(settings) = &config.servers {
-        println!("/config: {} (connection not tested)", settings.storage());
+        println!(
+            "/setup and /config: {} (connection not tested)",
+            settings.storage()
+        );
     } else {
-        println!("/config disabled: no server admins configured");
+        println!("/setup and /config disabled: no server admins configured");
     }
     println!("Only --register changes the catalog, then exits:");
     match &config.command_registration {

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-29
+
+### Added
+
+- `/setup` walks assigned admins through Welcome, Goodbye, both or just server icons. Review and save the selected greetings together. `/config` still edits one greeting at a time.
+- The optional "Make yourself at home." step offers four original server emoji. A per-server installation record protects against repeated clicks, restarts and uncertain create responses. Live emoji support is unverified.
+- `--upload-art` also installs a preview strip for the wizard. It does not create server emoji.
+
+### Changed
+
+- `/help` offers Start setup to administrators. Use the sibling Torero checkout with `ServerSnapshot::emoji_names()` for this private build. Back up the settings database before the third migration.
+
 ## [2.3.0] - 2026-12-29
 
 ### Added

@@ -9,7 +9,7 @@ use super::{HELP_PICTURE, PING_PICTURE, server};
 use crate::error::{QuesadillaError::Artwork, Result};
 
 const DIRECTORY: &str = ".quesadilla-art";
-const SCENES: [(&str, &[u8]); 4] = [
+const ARTWORK: [(&str, &[u8]); 5] = [
     (HELP_PICTURE, include_bytes!("../../assets/brand/help.gif")),
     (PING_PICTURE, include_bytes!("../../assets/brand/ping.gif")),
     (
@@ -19,6 +19,10 @@ const SCENES: [(&str, &[u8]); 4] = [
     (
         server::GOODBYE,
         include_bytes!("../../assets/brand/goodbye.gif"),
+    ),
+    (
+        server::ICONS,
+        include_bytes!("../../assets/brand/icons.png"),
     ),
 ];
 
@@ -55,7 +59,7 @@ async fn upload(client: &Client, bytes: Vec<u8>) -> Result<String> {
 
 pub async fn install(client: &Client) -> Result<()> {
     fs::create_dir_all(DIRECTORY).map_err(|_| Artwork)?;
-    for (name, bytes) in SCENES {
+    for (name, bytes) in ARTWORK {
         if installed(name)?.is_some() {
             println!("{name}: already installed");
             continue;

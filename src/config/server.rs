@@ -14,6 +14,7 @@ pub(super) const ADMINS: &str = "MATADOR_CONFIG_ADMINS";
 pub(super) const DATABASE: &str = "QUESADILLA_DATABASE_URL";
 pub(super) const WELCOME: &str = "MATADOR_WELCOME_PICTURE";
 pub(super) const GOODBYE: &str = "MATADOR_GOODBYE_PICTURE";
+pub(super) const ICONS: &str = "MATADOR_ICONS_PICTURE";
 
 #[derive(Clone)]
 pub(crate) struct Admins {
@@ -46,6 +47,7 @@ pub struct ServerSettings {
     pub(crate) database: String,
     pub(crate) welcome: Option<String>,
     pub(crate) goodbye: Option<String>,
+    pub(crate) icons: Option<String>,
 }
 
 impl fmt::Debug for ServerSettings {
@@ -65,6 +67,7 @@ impl ServerSettings {
             if input.database_url.is_some()
                 || input.welcome_picture.is_some()
                 || input.goodbye_picture.is_some()
+                || input.icons_picture.is_some()
             {
                 return Err(invalid(
                     ADMINS,
@@ -102,6 +105,7 @@ impl ServerSettings {
             database: database.to_owned(),
             welcome: picture(WELCOME, input.welcome_picture)?,
             goodbye: picture(GOODBYE, input.goodbye_picture)?,
+            icons: picture(ICONS, input.icons_picture)?,
         }))
     }
 

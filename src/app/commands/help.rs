@@ -39,7 +39,7 @@ pub(super) fn register(
 fn home(admin: bool, publish: bool, picture: Option<&str>) -> Result<Reply> {
     let intro = match (admin, publish) {
         (true, true) => "Set up greetings or draft a notice. I'll show you a preview first.",
-        (true, false) => "Pick a welcome channel and preview your first hello.",
+        (true, false) => "New here? I'll walk you through your first hello.",
         (false, true) => {
             "Got news to share? Draft it here and take a private look before you post."
         }
@@ -47,10 +47,8 @@ fn home(admin: bool, publish: bool, picture: Option<&str>) -> Result<Reply> {
     };
     let mut card = Card::new().title("Meet Quesadilla").text(intro);
     if admin {
-        card = card.field(
-            "/config",
-            "Choose how to greet people when they join or leave.",
-        );
+        card = card.field("/setup", "Choose greetings and a set of server icons.");
+        card = card.field("/config", "Edit or pause a greeting.");
     }
     if publish {
         card = card.field("/announce", "Draft a notice for this channel.");
@@ -60,7 +58,9 @@ fn home(admin: bool, publish: bool, picture: Option<&str>) -> Result<Reply> {
         .field("/about", "Learn about Quesadilla and check the version.");
     let mut reply = ui::private(ui::illustrated(card, picture)?);
     if admin {
-        reply = reply.with_button(ui::primary(greetings::OPEN, "Server settings"));
+        reply = reply
+            .with_button(ui::primary(greetings::SETUP, "Start setup"))
+            .with_button(ui::button(greetings::OPEN, "Server settings"));
     }
     if publish {
         reply = reply.with_button(ui::button(announce::OPEN, "Draft notice"));

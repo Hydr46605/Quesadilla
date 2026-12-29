@@ -29,6 +29,20 @@ Run only with the operator's approval. Use synthetic text and two test servers, 
 
 Record the version, OS, duration and pass/fail per step. Use labels A and B instead of IDs. Distinguish a real installation from a simulated gateway in the report.
 
+## Private 2.4.0
+
+The setup tests cover stale second writes, draft navigation, cancel,
+skip, expired consent and per-server icon records. The loopback gateway
+test in `tests/runtime.rs` supplies occupied names and loses one create
+response. Restarting the listener must not replay either creation.
+The opt-in PostgreSQL test also exercises competing icon claims.
+
+For a separately authorized live test, try the private `/help` shortcut
+first. Inspect the icon preview and choose **Maybe later**. Test actual
+installation only on a server whose administrator has approved the four
+emoji. Check the server list for conflicts and confirm the client renders
+the emoji. Neither local fixtures nor `--probe` establish this.
+
 ## Private 2.3.0
 
 The local Windows binary sent four bundled GIFs and one custom PNG to a

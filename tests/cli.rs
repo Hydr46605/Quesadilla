@@ -97,8 +97,10 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         ("ping", "PING"),
         ("welcome", "WELCOME"),
         ("goodbye", "GOODBYE"),
+        ("icons", "ICONS"),
     ] {
-        let image = std::fs::read(format!("assets/brand/{scene}.gif")).unwrap();
+        let ext = if scene == "icons" { "png" } else { "gif" };
+        let image = std::fs::read(format!("assets/brand/{scene}.{ext}")).unwrap();
         let name = format!("u-{scene}");
         let key_file = dir
             .join(".quesadilla-art")
@@ -117,7 +119,7 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         }
         Mock::given(method("POST"))
             .and(path("/api/v1/media"))
-            .and(header("content-type", "image/gif"))
+            .and(header("content-type", format!("image/{ext}")))
             .and(wiremock::matchers::body_bytes(image))
             .respond_with(ResponseTemplate::new(201).set_body_json(&name))
             .expect(1)
@@ -127,7 +129,7 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
     }
     assert!(upload().status.success());
     assert!(upload().status.success());
-    assert_eq!(server.received_requests().await.unwrap().len(), 5);
+    assert_eq!(server.received_requests().await.unwrap().len(), 6);
     for (file, expected) in names {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), expected);
         std::fs::remove_file(file).unwrap();
@@ -246,6 +248,15 @@ async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway(
             .as_array()
             .unwrap()
             .iter()
+            .filter(|c| c["name"] == "setup")
+            .count(),
+        1
+    );
+    assert_eq!(
+        commands
+            .as_array()
+            .unwrap()
+            .iter()
             .filter(|c| c["name"] == "config")
             .count(),
         1
@@ -291,6 +302,7 @@ async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway(
 fn server_config_is_offline_opt_in_and_never_prints_credentials() {
     let default = binary().arg("--commands").output().unwrap();
     assert!(!output_text(&default).contains("\"config\""));
+    assert!(!output_text(&default).contains("\"setup\""));
     for flag in ["--commands", "--check"] {
         let output = binary()
             .arg(flag)

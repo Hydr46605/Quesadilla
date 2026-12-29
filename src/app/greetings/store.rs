@@ -12,6 +12,44 @@ use crate::error::{QuesadillaError, Result};
 pub(super) struct Store(AnyPool);
 
 impl Store {
+    pub async fn icon_state(&self, server: &ServerId, name: &str) -> Result<Option<String>> {
+        sqlx::query_scalar("SELECT state FROM server_icons WHERE server_id = $1 AND name = $2")
+            .bind(server.as_str())
+            .bind(name)
+            .fetch_optional(&self.0)
+            .await
+            .map_err(|_| QuesadillaError::ServerSettings)
+    }
+
+    // A timeout after POST is ambiguous. Only a definite refusal permits a new attempt.
+    pub async fn claim_icon(&self, server: &ServerId, name: &str) -> Result<bool> {
+        let result = sqlx::query(
+            "INSERT INTO server_icons (server_id, name, state)
+            VALUES ($1, $2, 'pending') ON CONFLICT (server_id, name)
+            DO UPDATE SET state = 'pending' WHERE server_icons.state = 'refused'",
+        )
+        .bind(server.as_str())
+        .bind(name)
+        .execute(&self.0)
+        .await
+        .map_err(|_| QuesadillaError::ServerSettings)?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn finish_icon(&self, server: &ServerId, name: &str, added: bool) -> Result<()> {
+        sqlx::query(
+            "UPDATE server_icons SET state = $1
+            WHERE server_id = $2 AND name = $3 AND state = 'pending'",
+        )
+        .bind(if added { "added" } else { "refused" })
+        .bind(server.as_str())
+        .bind(name)
+        .execute(&self.0)
+        .await
+        .map_err(|_| QuesadillaError::ServerSettings)?;
+        Ok(())
+    }
+
     pub async fn open(url: &str) -> Result<Self> {
         sqlx::any::install_default_drivers();
         let pool = AnyPoolOptions::new()
@@ -61,6 +99,34 @@ impl Store {
 
     /// A stale panel cannot replace a newer edit, including a simultaneous first save.
     pub async fn save(&self, server: &ServerId, greeting: &Greeting) -> Result<bool> {
+        self.save_all(server, std::slice::from_ref(greeting)).await
+    }
+
+    pub async fn save_all(&self, server: &ServerId, greetings: &[Greeting]) -> Result<bool> {
+        let mut tx = self
+            .0
+            .begin()
+            .await
+            .map_err(|_| QuesadillaError::ServerSettings)?;
+        for greeting in greetings {
+            if !Self::write(&mut tx, server, greeting).await? {
+                tx.rollback()
+                    .await
+                    .map_err(|_| QuesadillaError::ServerSettings)?;
+                return Ok(false);
+            }
+        }
+        tx.commit()
+            .await
+            .map_err(|_| QuesadillaError::ServerSettings)?;
+        Ok(true)
+    }
+
+    async fn write(
+        conn: &mut sqlx::AnyConnection,
+        server: &ServerId,
+        greeting: &Greeting,
+    ) -> Result<bool> {
         let query = if greeting.revision == 0 {
             sqlx::query(
                 "INSERT INTO server_greetings
@@ -88,7 +154,7 @@ impl Store {
             query = query.bind(greeting.revision);
         }
         let outcome = query
-            .execute(&self.0)
+            .execute(conn)
             .await
             .map_err(|_| QuesadillaError::ServerSettings)?;
         Ok(outcome.rows_affected() == 1)
