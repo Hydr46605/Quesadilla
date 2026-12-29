@@ -13,6 +13,19 @@ fn app_router() -> Router {
     commands::router(Default::default(), Default::default()).unwrap()
 }
 
+#[tokio::test(start_paused = true)]
+async fn refresh_updates_the_ping_card_using_elapsed_time() {
+    let router = app_router();
+    let first = serde_json::to_value(answer(&router, InteractionKind::Chat, "ping").await).unwrap();
+    let button = first["buttons"][0]["id"].as_str().unwrap();
+    tokio::time::advance(std::time::Duration::from_secs(85)).await;
+    let next =
+        serde_json::to_value(answer(&router, InteractionKind::Button, button).await).unwrap();
+    assert_eq!(next["update"], true);
+    assert_eq!(next["cards"][0]["text"], "Running for 1m 25s");
+    assert_eq!(next["buttons"], first["buttons"]);
+}
+
 async fn answer(router: &Router, kind: InteractionKind, name: &str) -> Reply {
     router
         .route_owned(interaction(kind, name))

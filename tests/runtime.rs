@@ -15,7 +15,7 @@ use tokio::time::timeout;
 use tokio_tungstenite::accept_async;
 use tokio_tungstenite::tungstenite::Message;
 use torero::{BotToken, Error, Gateway, Router, Url};
-use wiremock::matchers::{body_json, body_partial_json, method, path};
+use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 mod contract_fixtures;
@@ -170,7 +170,10 @@ async fn only_valid_commands_after_ready_reach_the_answer_endpoint() {
     let router = commands::router(Default::default(), Default::default()).unwrap();
     let answer = Mock::given(method("POST"))
         .and(path("/api/v1/interactions/2/fixture"))
-        .and(body_json(json!({"content":"Pong."})))
+        .and(body_partial_json(
+            json!({"content":"Pong.", "cards":[{"title":"Online"}],
+            "buttons":[{"id":"ping-refresh","label":"Refresh"}]}),
+        ))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount_as_scoped(&server)
@@ -208,8 +211,25 @@ async fn run_local(
     router: Router,
     shutdown: impl Future<Output = Result<()>>,
 ) -> Result<()> {
+    run_with_settings(server, gateway, router, shutdown, None).await
+}
+
+async fn run_with_settings(
+    server: &MockServer,
+    gateway: &TcpListener,
+    router: Router,
+    shutdown: impl Future<Output = Result<()>>,
+    database: Option<&str>,
+) -> Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let config = local_config(&format!("http://{}", listener.local_addr().unwrap()));
+    let config = AppConfig::parse(EnvironmentValues {
+        token: Some("fixture"),
+        base_url: Some(&format!("http://{}", listener.local_addr().unwrap())),
+        config_admins: database.map(|_| "10:20"),
+        database_url: database,
+        ..Default::default()
+    })
+    .unwrap();
     let bot = run_until(config, router, Startup::ListenOnly, shutdown);
     tokio::pin!(bot);
     let mut connections = JoinSet::new();
@@ -233,6 +253,99 @@ async fn run_local(
             Some(result) = connections.join_next() => result.unwrap(),
         }
     }
+}
+
+#[tokio::test]
+async fn greeting_survives_restart_without_replaying_ready_or_duplicate_joins() {
+    let server = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "greetings-{}-{}.sqlite3",
+        std::process::id(),
+        listener.local_addr().unwrap().port()
+    );
+    let url = format!("sqlite://{file}?mode=rwc");
+    assert!(!std::path::Path::new(&file).exists());
+    let configure = async {
+        let mut socket = ready_session(&listener).await;
+        for (id, kind, action, expected) in [
+            (
+                "1",
+                "chat",
+                "config",
+                json!({"cards":[{"title":"Server greetings"}]}),
+            ),
+            (
+                "2",
+                "button",
+                "cfg:welcome:1",
+                json!({"cards":[{"title":"You're in!"}]}),
+            ),
+            (
+                "3",
+                "button",
+                "cfg:save:2",
+                json!({"private":true,"update":true}),
+            ),
+        ] {
+            exchange(
+                &server,
+                &mut socket,
+                (announcement(id, kind, action), expected),
+            )
+            .await;
+        }
+        Ok(())
+    };
+    let router = commands::router(Default::default(), Default::default()).unwrap();
+    timeout(
+        TIMEOUT,
+        run_with_settings(&server, &listener, router.clone(), configure, Some(&url)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let post = Mock::given(method("POST"))
+        .and(path("/api/v1/channels/30/messages"))
+        .and(body_partial_json(
+            json!({"cards":[{"title":"You're in!"}],"previews":false}),
+        ))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+    let connected = async {
+        let mut socket = ready_session(&listener).await;
+        for (kind, server_id) in [
+            ("MEMBER_JOIN", "11"),
+            ("MEMBER_UPDATE", "10"),
+            ("MEMBER_JOIN", "10"),
+            ("MEMBER_JOIN", "10"),
+        ] {
+            let frame = json!({"t":kind,"d":{"server_id":server_id,"member":{"user":{"id":"35"}}}});
+            socket.send(Message::text(frame.to_string())).await.unwrap();
+        }
+        post.wait_until_satisfied().await;
+        exchange(
+            &server,
+            &mut socket,
+            (
+                announcement("4", "chat", "ping"),
+                json!({"content":"Pong."}),
+            ),
+        )
+        .await;
+        Ok(())
+    };
+    timeout(
+        TIMEOUT,
+        run_with_settings(&server, &listener, router, connected, Some(&url)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(server.received_requests().await.unwrap().len(), 5);
+    std::fs::remove_file(file).unwrap();
 }
 
 fn local_gateway(listener: &TcpListener) -> Gateway {

@@ -6,6 +6,7 @@ use torero::{Bot, Client, Router};
 
 use crate::app::command_registration::register_commands;
 use crate::app::diagnostics::Diagnostics;
+use crate::app::greetings;
 use crate::config::AppConfig;
 use crate::error::{QuesadillaError, Result};
 
@@ -16,30 +17,35 @@ pub enum Startup {
 
 pub async fn run_until(
     config: AppConfig,
-    router: Router,
+    mut router: Router,
     startup: Startup,
     shutdown: impl Future<Output = Result<()>>,
 ) -> Result<()> {
     let client = Client::with_origin(config.base_url, config.token)?;
     if matches!(startup, Startup::RegisterOnly) {
+        let catalog = greetings::catalog(&router, config.servers.is_some());
         return tokio::select! {
             biased;
             signal = shutdown => signal.and(Err(QuesadillaError::RegistrationInterrupted)),
-            result = register_commands(&client, router.commands(), &config.command_registration) => result.map_err(Into::into),
+            result = register_commands(&client, &catalog, &config.command_registration) => result.map_err(Into::into),
         };
     }
+    let greetings = match config.servers {
+        Some(settings) => Some(greetings::install(&mut router, settings).await?),
+        None => None,
+    };
     tracing::info!("listening without changing registered commands");
     let diagnostics = Diagnostics::new(config.runtime, config.gateway_shard);
-    let mut bot = Bot::new(client, router)
+    let mut bot = Bot::new(client.clone(), router)
         .with_worker_limits(config.runtime.workers(), config.runtime.queue_capacity())?;
     if let Some(shard) = config.gateway_shard {
         bot = bot.with_shard(shard);
     }
-    let (bot, receiver) = diagnostics.attach(bot);
+    let (bot, receiver) = diagnostics.attach(bot, greetings.is_some());
     // Torero drains its workers even when the signal listener itself fails.
     let mut signal = Ok(());
     let listen = bot.run_until(async { signal = shutdown.await });
-    let (result, ()) = tokio::join!(listen, diagnostics.observe(receiver));
+    let (result, ()) = tokio::join!(listen, diagnostics.observe(receiver, greetings, client));
     diagnostics.report(true);
     result?;
     signal

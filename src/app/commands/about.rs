@@ -7,14 +7,11 @@ pub const NAME: &str = "about";
 pub(super) const STYLE_BUTTON: &str = "about-style";
 
 pub fn definition() -> Command {
-    Command::chat(
-        NAME,
-        "Open a private Quesadilla card and try different colors",
-    )
+    Command::chat(NAME, "View the bot version and shortcuts")
 }
 
 pub fn response() -> Reply {
-    about_card("#fc2673")
+    about_card("#bfc1ca")
 }
 
 pub(super) fn change_style(context: &Context) -> Reply {

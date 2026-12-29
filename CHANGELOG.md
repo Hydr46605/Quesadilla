@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-29
+
+### Added
+
+- Optional `/config` panel for separate welcome and goodbye messages. Preview, edit, style, move or pause each greeting privately.
+- Per-server SQLx settings with SQLite and PostgreSQL migrations, stale-edit checks and bounded membership event delivery.
+- Two original greeting illustrations and optional Matador picture keys. No automatic uploads.
+
+### Changed
+
+- `/ping` includes process uptime and an in-place Refresh button. `/help` shows `/config` to assigned administrators.
+- Leave the new settings unset to run without opening a database. Register once to update descriptions or enable `/config`.
+
 ## [2.0.0] - 2026-12-29
 
 **Breaking change: starting Quesadilla no longer installs commands.** With no arguments the bot behaves like `--listen`. It answers interactions, including approved announcements, without replacing or deleting the catalog. Use `--probe` if you only want to check connectivity.

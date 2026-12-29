@@ -4,8 +4,9 @@ use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval};
 use torero::events::GatewayEvent;
 use torero::runtime::RuntimeMetrics;
-use torero::{Bot, CacheStatus, GatewayShard, ServerCache};
+use torero::{Bot, CacheStatus, Client, GatewayShard, ServerCache};
 
+use crate::app::greetings::Delivery;
 use crate::config::RuntimeSettings;
 
 #[cfg(test)]
@@ -26,12 +27,16 @@ impl Diagnostics {
         }
     }
 
-    pub(super) fn attach(&self, bot: Bot) -> (Bot, mpsc::Receiver<GatewayEvent>) {
-        let (events, receiver) = mpsc::channel(1);
+    pub(super) fn attach(&self, bot: Bot, greetings: bool) -> (Bot, mpsc::Receiver<GatewayEvent>) {
+        let (events, receiver) = mpsc::channel(if greetings { 128 } else { 1 });
         // READY and interactions always pass. Torero maintains its cache before filtering.
         let mut bot = bot
             .with_metrics(self.metrics.clone())
-            .with_activity_filter(|_| false)
+            .with_activity_filter(if greetings {
+                |name| matches!(name, "MEMBER_JOIN" | "MEMBER_LEAVE")
+            } else {
+                |_| false
+            })
             .with_events(events);
         if let Some(cache) = &self.cache {
             bot = bot.with_server_cache(cache.clone());
@@ -39,25 +44,41 @@ impl Diagnostics {
         (bot, receiver)
     }
 
-    pub(super) async fn observe(&self, mut events: mpsc::Receiver<GatewayEvent>) {
+    pub(super) async fn observe(
+        &self,
+        mut events: mpsc::Receiver<GatewayEvent>,
+        greetings: Option<Delivery>,
+        client: Client,
+    ) {
         let mut timer = interval(Duration::from_secs(60));
         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
         timer.tick().await;
+        let mut workers = greetings.map(|delivery| delivery.start(client));
         loop {
             tokio::select! {
                 event = events.recv() => match event {
                     Some(GatewayEvent::Ready(ready)) => {
                         tracing::info!(shard = ?self.shard, server_count = ready.server_ids().len(), "gateway is ready");
+                        if let Some(group) = &mut workers {
+                            group.set_bot(ready.bot_id().cloned());
+                        }
                         self.report_cache();
                     }
-                    Some(_) => {}
-                    None => return,
+                    Some(event) => {
+                        if let Some(group) = &mut workers {
+                            group.submit(event);
+                        }
+                    }
+                    None => break,
                 },
                 _ = timer.tick() => {
                     self.report_cache();
                     self.report(false);
                 }
             }
+        }
+        if let Some(group) = workers {
+            group.finish().await;
         }
     }
 

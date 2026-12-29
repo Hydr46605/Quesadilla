@@ -64,7 +64,7 @@ pub(super) fn register(router: &mut Router, announcers: Announcers) -> torero::R
     };
     let command = Command::chat(
         "announce",
-        "Preview and post a channel notice (authorized publishers only)",
+        "Preview a notice before posting it here (publishers only)",
     );
     router.command(command, handler.clone())?;
     router.form(FORM, handler.clone())?;

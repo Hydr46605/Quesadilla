@@ -5,24 +5,45 @@ pub mod showcase;
 
 pub use announce::Announcers;
 
+use tokio::time::Instant;
 use torero::commands::PermissionMask;
 use torero::{Command, Reply, Result, Router};
 
+use crate::app::greetings;
+use crate::config::ServerSettings;
+
 pub fn router(showcase_needs: PermissionMask, announcers: Announcers) -> Result<Router> {
+    for_server(showcase_needs, announcers, None)
+}
+
+pub fn for_server(
+    showcase_needs: PermissionMask,
+    announcers: Announcers,
+    settings: Option<&ServerSettings>,
+) -> Result<Router> {
     let mut router = Router::new();
-    router.command(ping::definition(), |_| async { Ok(ping::response()) })?;
+    let started = Instant::now();
+    router.command(
+        ping::definition(),
+        move |_| async move { ping::status(started) },
+    )?;
+    router.button(ping::REFRESH, move |_| async move {
+        Ok(ping::status(started)?.update())
+    })?;
     router.command(about::definition(), |_| async { Ok(about::response()) })?;
     router.button(about::STYLE_BUTTON, |ctx| async move {
         Ok(about::change_style(&ctx))
     })?;
     register_showcase(&mut router, showcase_needs)?;
     announce::register(&mut router, announcers)?;
-    register_help(&mut router)?;
+    register_help(&mut router, settings)?;
     Ok(router)
 }
 
-fn register_help(router: &mut Router) -> Result<()> {
-    let help = Command::chat("help", "List the bot commands");
+fn register_help(router: &mut Router, settings: Option<&ServerSettings>) -> Result<()> {
+    let help = Command::chat("help", "See available commands");
+    let admins = settings.map(|s| s.admins.clone());
+    let config = greetings::definition();
     let lines = router
         .commands()
         .iter()
@@ -31,8 +52,16 @@ fn register_help(router: &mut Router) -> Result<()> {
         .map(|command| format!("/{}: {}", command.name(), command.description()))
         .collect::<Vec<_>>()
         .join("\n");
-    router.command(help, move |_| {
-        std::future::ready(Ok(Reply::private_message(lines.clone())))
+    router.command(help, move |ctx| {
+        let mut text = lines.clone();
+        let ids = ctx.ids();
+        if let (Some(admins), Some(server), Some(person)) =
+            (&admins, &ids.server_id, &ids.person_id)
+            && admins.permits(server, person)
+        {
+            text.push_str(&format!("\n/{}: {}", config.name(), config.description()));
+        }
+        std::future::ready(Ok(Reply::private_message(text)))
     })?;
     Ok(())
 }

@@ -72,7 +72,7 @@ GET,POST     /channels/{channel}/messages
 PATCH,DELETE /channels/{channel}/messages/{message}
 ```
 
-Torero provides the channel operations. Quesadilla uses interaction replies for the built-in commands, including the public announcement. It does not issue a separate channel message after the publisher confirms.
+Torero provides the channel operations. Quesadilla uses interaction replies for built-in commands, including the public announcement. It does not issue a separate channel message after the publisher confirms. Configured greetings use `Client::send_message` on `MEMBER_JOIN` and `MEMBER_LEAVE`, not interaction replies. The destination comes from the administrator's confirmed server-channel interaction.
 
 Message responses can include `content`, `cards`, `buttons`, and `menus`. `private` restricts visibility to the invoker. `update` changes the message that a component is attached to instead of creating a new message. `form` opens a form, and `choices` supplies suggestions for a `suggest` interaction. Matador documents `previews: false` for both channel messages and answers. This input is distinct from the `preview` marker on an automatically generated card.
 

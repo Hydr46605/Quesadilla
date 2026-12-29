@@ -46,7 +46,7 @@ async fn execute(action: Action) -> Result<()> {
 async fn run(startup: Startup) -> Result<()> {
     let (config, announcers) = AppConfig::load_with_announcers()?;
     initialize_tracing();
-    let router = commands::router(config.showcase_needs, announcers)?;
+    let router = commands::for_server(config.showcase_needs, announcers, config.servers.as_ref())?;
     bot::run_until(config, router, startup, bot::shutdown_signal()).await
 }
 

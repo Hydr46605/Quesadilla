@@ -6,6 +6,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn binary() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_quesadilla"));
+    command.env_remove("QUESADILLA_DATABASE_URL");
     command.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"));
     for (key, _) in std::env::vars_os() {
         if key
@@ -159,9 +160,19 @@ async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway(
     let preview = binary()
         .arg("--commands")
         .env("MATADOR_ANNOUNCERS", "10:20")
+        .env("MATADOR_CONFIG_ADMINS", "10:21")
         .output()
         .unwrap();
     let commands: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(
+        commands
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["name"] == "config")
+            .count(),
+        1
+    );
     Mock::given(method("GET"))
         .and(path("/api/v1/bot"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id":"8"})))
@@ -183,6 +194,11 @@ async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway(
             .env("MATADOR_TOKEN", "local-marker")
             .env("MATADOR_COMMAND_SERVER_ID", "10")
             .env("MATADOR_ANNOUNCERS", "10:20")
+            .env("MATADOR_CONFIG_ADMINS", "10:21")
+            .env(
+                "QUESADILLA_DATABASE_URL",
+                "postgres://local:private-marker@127.0.0.1:1/unused",
+            )
             .env("MATADOR_URL", origin)
             .output()
             .unwrap()
@@ -192,6 +208,49 @@ async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway(
     assert!(output.status.success(), "{}", output_text(&output));
     assert!(!output_text(&output).contains("marker"));
     assert_eq!(server.received_requests().await.unwrap().len(), 2);
+}
+
+#[test]
+fn server_config_is_offline_opt_in_and_never_prints_credentials() {
+    let default = binary().arg("--commands").output().unwrap();
+    assert!(!output_text(&default).contains("\"config\""));
+    for flag in ["--commands", "--check"] {
+        let output = binary()
+            .arg(flag)
+            .env("MATADOR_CONFIG_ADMINS", "100001:222222,100001:333333")
+            .env("MATADOR_TOKEN", "marker")
+            .env(
+                "QUESADILLA_DATABASE_URL",
+                "postgres://local:private-marker@127.0.0.1:1/test",
+            )
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let text = output_text(&output);
+        assert!(text.contains("config"));
+        for secret in ["100001", "222222", "333333", "marker"] {
+            assert!(!text.contains(secret));
+        }
+    }
+    for (key, raw) in [
+        ("MATADOR_CONFIG_ADMINS", "10:20,10:20"),
+        ("MATADOR_CONFIG_ADMINS", "invalid-marker"),
+        ("QUESADILLA_DATABASE_URL", "sqlite::memory:"),
+        ("QUESADILLA_DATABASE_URL", "https://private-marker"),
+        ("MATADOR_WELCOME_PICTURE", "../private-marker"),
+        ("MATADOR_GOODBYE_PICTURE", "http://private-marker"),
+    ] {
+        let output = binary()
+            .arg("--check")
+            .env("MATADOR_TOKEN", "marker")
+            .env("MATADOR_CONFIG_ADMINS", "10:20")
+            .env(key, raw)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output_text(&output).contains(key));
+        assert!(!output_text(&output).contains("marker"));
+    }
 }
 
 #[test]

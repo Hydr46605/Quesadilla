@@ -1,8 +1,8 @@
 [package]
 name = "quesadilla"
-version = "2.0.0"
+version = "2.1.0"
 license = "MIT"
-description = "A Matador bot for private announcement previews and native interactions, built with Torero"
+description = "A Matador bot for server greetings and private announcement previews, built with Torero"
 edition = "2024"
 publish = false
 
@@ -20,6 +20,7 @@ unimplemented = "deny"
 dotenvy = "=0.15.7"
 futures-util = "=0.3.34"
 serde_json = "=1.0.157"
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "any", "sqlite-bundled", "postgres", "migrate", "macros"] }
 thiserror = "=2.0.21"
 tokio = { version = "=1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 torero = "=1.9.1"

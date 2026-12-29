@@ -20,7 +20,7 @@ async fn a_stalled_observer_cannot_block_cache_changes_or_commands() {
     let diagnostics = Diagnostics::new(config.runtime, None);
     let cache = diagnostics.cache.as_ref().unwrap();
     let client = Client::with_origin(config.base_url, config.token).unwrap();
-    let (bot, mut events) = diagnostics.attach(Bot::new(client, Router::new()));
+    let (bot, mut events) = diagnostics.attach(Bot::new(client, Router::new()), false);
     let scenario = async {
         let mut socket = accept_async(listener.accept().await.unwrap().0)
             .await

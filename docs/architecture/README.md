@@ -6,17 +6,25 @@ The [binary](../../src/main.rs) chooses a mode before constructing the bot. Offl
 
 Quesadilla is a standalone application. Cargo resolves the pinned `torero` dependency from crates.io, not a sibling checkout. The executable uses the default runtime without WebRTC. Keep protocol code in [Torero](https://github.com/Hydr46605/Torero/tree/v1.9.1) and publisher policy here.
 
-1. The [router](../../src/app/commands/mod.rs) binds Torero commands to handlers. `--commands`, `/help` and registration all read `Router::commands()`. Build `/help` last to include every unrestricted command.
+1. The [router](../../src/app/commands/mod.rs) binds Torero commands to handlers. `--commands` and registration use the same catalog, appending the optional `/config` definition without opening storage. The listener binds that definition to the live panel. `/help` lists unrestricted commands and shows `/config` only to configured administrators on that server.
 2. `--register` runs [registration](../../src/app/command_registration.rs) and exits. Only explicit global cleanup can remove server-scoped rows. Both listener entry points (no arguments and `--listen`) skip this entire step, including the identity request.
 3. The [application](../../src/app/bot.rs) passes the client and router to `torero::Bot`. Torero waits for `READY`, reconnects without registering, and drains workers on shutdown. Eight workers share 64 queue slots by default. The 4.5-second budget includes queue time and reserves a second for the initial answer.
 4. Torero routes by kind and name. Buttons, menus and forms try an exact match before the prefix preceding `:`. Unmatched interactions get no answer. The SDK validates each `Reply` and attempts the initial HTTP answer once.
-5. The [observer](../../src/app/diagnostics.rs) receives only `READY`, with room for one pending observation. The server count is a sample at connection time. There is no second directory reconstructed from a lossy queue.
+5. The [observer](../../src/app/diagnostics.rs) normally receives only `READY`, with room for one pending observation. With greetings enabled it also receives `MEMBER_JOIN` and `MEMBER_LEAVE`, with 128 slots. The server count is a sample at connection time. There is no second directory reconstructed from a lossy queue.
+
+## Server greetings
+
+The [private panel](../../src/app/greetings/panel.rs) binds one active draft per configured server/person pair to its source channel. Component IDs identify steps, not privileges. The native form can close without a callback, so the form and underlying preview compete for a single draft. Successful saves use a conditional SQL insert or revision-checked update. A delayed second administrator cannot overwrite a newer revision. Settings are scoped by `(server_id, kind)` in a database dedicated to this bot.
+
+[Delivery](../../src/app/greetings/delivery.rs) hashes each server onto one of four ordered lanes with 64 slots each. Each lane checks current settings before sending. A 30-second window suppresses repeated events of the same kind for the same server and person. An opposite event resets that decision immediately. The window holds at most 4,096 entries per lane and is swept every 30 seconds. It survives reconnects but not process restarts. READY never triggers a greeting.
+
+This is best-effort delivery. A saturated observer, full lane or duplicate window, expired job, missing gateway event or failed send can lose a greeting. A send in flight may finish after settings change. Torero owns rate limits and transport. Quesadilla does not retry ambiguous writes. On shutdown the observer allows five seconds for the lanes to drain.
 
 ## Runtime diagnostics
 
 Torero updates the optional server cache before filtering activity. It counts servers, channels, members, roles, assignments and channel exceptions. It holds identifiers and permission metadata, not message bodies. On disconnect the cache clears. Invalid data or an exceeded budget makes the cache unavailable until a valid `READY`. Commands continue running. Neither the cache nor a role position proves permission.
 
-Every minute and after workers stop, the process reports cumulative interaction counters for that shard. `rejected` counts failed queue admissions; `expired` counts admitted jobs that ran out of time. `unmatched` indicates a missing local route. `answered` includes successful private fallbacks, so it can overlap `handler_errors` or `panics`. Check `answer_errors` separately. `observer_full` and `observer_closed` concern diagnostics, not command delivery. Counters reset on process restart, not reconnect.
+Every minute and after workers stop, the process reports cumulative interaction counters for that shard. `rejected` counts failed queue admissions; `expired` counts admitted jobs that ran out of time. `unmatched` indicates a missing local route. `answered` includes successful private fallbacks, so it can overlap `handler_errors` or `panics`. Check `answer_errors` separately. `observer_full` and `observer_closed` concern diagnostics and membership events, not command delivery. Counters reset on process restart, not reconnect.
 
 ## Announcement lifecycle
 

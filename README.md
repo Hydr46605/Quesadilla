@@ -2,11 +2,11 @@
 
 [![AI-assisted development](docs/ai-assisted.svg)](CONTRIBUTING.md#ai-assisted-development)
 
-Quesadilla is a [Matador](https://matador.chat) bot built with [Torero](https://crates.io/crates/torero), the unofficial Rust SDK. Draft a channel announcement, review the card privately and post it with one click.
+Quesadilla is a [Matador](https://matador.chat) bot built with [Torero](https://crates.io/crates/torero), the unofficial Rust SDK. Preview announcements privately and set separate messages for people joining and leaving your server.
 
 **[Run the bot](#run-the-bot) · [Post a notice](#post-a-notice) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification)**
 
-Run the standalone executable with a bot token. You don't need a database, an inbound port or a personal account session. Building your own bot? Start with the [Torero API](https://docs.rs/torero/1.9.1/torero/) or [follow a ping](#follow-a-ping) through Quesadilla.
+Run the standalone executable with a bot token. Only [server greetings](#server-greetings) use a database. Local SQLite support is built in. Building your own bot? Start with the [Torero API](https://docs.rs/torero/1.9.1/torero/) or [follow a ping](#follow-a-ping) through Quesadilla.
 
 ## Run the bot
 
@@ -60,11 +60,23 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 
 | Command | What happens |
 | --- | --- |
-| `/ping` | Sends a public `Pong.` |
-| `/help` | Lists unrestricted commands privately, using the same descriptions as registration. |
+| `/ping` | Sends `Pong.` and the current process uptime. Refresh updates that message in place. |
+| `/help` | Shows command descriptions privately. Only configured admins see the `/config` entry here. |
 | `/about` | Opens a private version card. Choose Chili, Lime or Blue corn to recolor it in place. |
 | `/showcase` | Suggests topics and sends a public card. Open the form, pick a menu entry or update the card. Form and menu replies are private. The bot does not store submissions. |
 | `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
+| `/config` | Opens the private server greetings panel. Disabled by default. |
+
+## Server greetings
+
+Requires 2.1.0 or later. Set `MATADOR_CONFIG_ADMINS=123:456` with your server and person IDs. Use `--commands` and `--check` to inspect the setup offline. Register once when adding or removing `/config`, then start a listener with the same settings. No greeting is active yet.
+
+1. In the destination channel, open `/config` and choose **Welcome** or **Goodbye**. The panel shows both destinations and whether each message is active.
+2. Choose **Edit text** to replace the title and message. **Next style** cycles through a colored card with optional artwork, a neutral card and plain text.
+3. Review the private preview. **Enable here** saves it for future membership changes without posting a test message. **Back** discards the draft.
+4. To move an active message, open `/config` in another channel and choose **Move here**. To stop it without losing the saved text, choose **Pause** and confirm.
+
+See [templates, picture keys, storage and troubleshooting](docs/greetings.md). Server greetings do not require the metadata cache or announcement permissions.
 
 ## Post a notice
 
@@ -111,7 +123,7 @@ fn main() -> Result<()> {
 }
 ```
 
-In [the existing router](src/app/commands/mod.rs), insert only the `router.chat(...)` call before `register_help(&mut router)?;` so `/help` includes the new command. Run `cargo run --locked -- --commands` to inspect the JSON, then `cargo run --locked -- --register` to deploy it. Restart listeners with the new build.
+In [the existing router](src/app/commands/mod.rs), insert only the `router.chat(...)` call before `register_help(&mut router, settings)?;` so `/help` includes the new command. Run `cargo run --locked -- --commands` to inspect the JSON, then `cargo run --locked -- --register` to deploy it. Restart listeners with the new build.
 
 For options, see [showcase](src/app/commands/showcase.rs) and [its routing tests](tests/interaction_router.rs). Read values through [Torero's `Context`](https://docs.rs/torero/1.9.1/torero/runtime/struct.Context.html). Buttons, menus and forms match an exact ID before the prefix preceding `:`. This is a routing convention, not a permission check.
 
@@ -126,6 +138,9 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `MATADOR_COMMAND_SERVER_ID` | Decimal server ID for development. Omit for global registration. Replaces `MATADOR_TEST_SERVER_ID`. |
 | `MATADOR_SHOWCASE_NEEDS` | Decimal Matador permission mask for `/showcase`. Zero adds no requirement. Use Matador values, not bit assignments from another platform. |
 | `MATADOR_ANNOUNCERS` | Up to 128 comma-separated `server_id:person_id` pairs. No spaces or duplicate servers. Omit to disable `/announce`. |
+| `MATADOR_CONFIG_ADMINS` | Up to 256 distinct `server_id:person_id` pairs without spaces. Multiple administrators per server are supported. |
+| `QUESADILLA_DATABASE_URL` | Defaults to `sqlite://quesadilla.sqlite3?mode=rwc` when administrators are configured. Use a dedicated PostgreSQL database across machines. |
+| `MATADOR_WELCOME_PICTURE`, `MATADOR_GOODBYE_PICTURE` | Optional Matador media keys for the two Signature cards. No file uploads at startup. |
 | `MATADOR_GATEWAY_SHARD` | Zero-based `index,count`, e.g. `0,4`. Run one process per shard. Direct messages go to shard zero. |
 | `MATADOR_WORKERS` | Concurrent interaction handlers per shard: 1 to 64, default 8. |
 | `MATADOR_QUEUE_CAPACITY` | Pending interactions per shard: 1 to 1024, default 64. Queue time counts against the deadline. |

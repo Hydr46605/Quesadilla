@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use quesadilla::app::bot::Startup;
 use quesadilla::app::command_registration::CommandRegistration;
 use quesadilla::app::commands;
+use quesadilla::app::greetings;
 use quesadilla::config::AppConfig;
 use quesadilla::error::{QuesadillaError, Result};
 use torero::Client;
@@ -79,9 +80,10 @@ pub async fn probe(config: AppConfig) -> Result<()> {
 }
 
 pub fn print_commands() -> Result<()> {
-    let (mask, announcers) = AppConfig::load_command_settings()?;
+    let (mask, announcers, admins) = AppConfig::load_catalog()?;
     let router = commands::router(mask, announcers)?;
-    println!("{}", serde_json::to_string_pretty(router.commands())?);
+    let catalog = greetings::catalog(&router, admins);
+    println!("{}", serde_json::to_string_pretty(&catalog)?);
     Ok(())
 }
 
@@ -89,6 +91,11 @@ pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
     println!("Configuration valid locally. No network requests made.");
     println!("Default or --listen: answer interactions without changing registered commands.");
     println!("/announce enabled: {}", announcers.enabled());
+    if let Some(settings) = &config.servers {
+        println!("/config: {} (connection not tested)", settings.storage());
+    } else {
+        println!("/config disabled: no server admins configured");
+    }
     println!("Only --register changes the catalog, then exits:");
     match &config.command_registration {
         CommandRegistration::Server(_) => println!("Replace commands on one configured server"),

@@ -1,4 +1,5 @@
 mod runtime;
+mod server;
 
 use std::collections::HashMap;
 use std::env::VarError;
@@ -15,6 +16,7 @@ use crate::app::commands::Announcers;
 use crate::error::{QuesadillaError, Result};
 
 pub use runtime::RuntimeSettings;
+pub use server::ServerSettings;
 
 const TOKEN_VARIABLE: &str = "MATADOR_TOKEN";
 const URL_VARIABLE: &str = "MATADOR_URL";
@@ -34,6 +36,7 @@ pub struct AppConfig {
     pub command_registration: CommandRegistration,
     pub gateway_shard: Option<GatewayShard>,
     pub runtime: RuntimeSettings,
+    pub servers: Option<ServerSettings>,
     pub showcase_needs: PermissionMask,
 }
 
@@ -47,19 +50,32 @@ pub struct EnvironmentValues<'a> {
     pub workers: Option<&'a str>,
     pub queue_capacity: Option<&'a str>,
     pub cache_entries: Option<&'a str>,
+    pub config_admins: Option<&'a str>,
+    pub database_url: Option<&'a str>,
+    pub welcome_picture: Option<&'a str>,
+    pub goodbye_picture: Option<&'a str>,
     pub showcase_needs: Option<&'a str>,
     pub test_server_id: Option<&'a str>,
 }
 
 impl AppConfig {
-    /// Read command settings without requiring bot credentials.
-    pub fn load_command_settings() -> Result<(PermissionMask, Announcers)> {
+    pub fn load_catalog() -> Result<(PermissionMask, Announcers, bool)> {
         let file = load_dotenv()?;
         let mask = setting(SHOWCASE_NEEDS_VARIABLE, &file)?;
+        let admins = setting(server::ADMINS, &file)?;
+        if let Some(value) = admins.as_deref() {
+            server::administrators(value)?;
+        }
         Ok((
             parse_showcase_needs(mask.as_deref())?,
             load_announcers(&file)?,
+            admins.is_some(),
         ))
+    }
+
+    /// Read command settings without requiring bot credentials.
+    pub fn load_command_settings() -> Result<(PermissionMask, Announcers)> {
+        Self::load_catalog().map(|(mask, announcers, _)| (mask, announcers))
     }
 
     pub fn load_showcase_needs() -> Result<PermissionMask> {
@@ -85,6 +101,10 @@ impl AppConfig {
         let workers = setting(runtime::WORKERS, file)?;
         let queue_capacity = setting(runtime::QUEUE, file)?;
         let cache_entries = setting(runtime::CACHE, file)?;
+        let config_admins = setting(server::ADMINS, file)?;
+        let database_url = setting(server::DATABASE, file)?;
+        let welcome_picture = setting(server::WELCOME, file)?;
+        let goodbye_picture = setting(server::GOODBYE, file)?;
         let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, file)?;
         let test_server_id = setting(REMOVED_TEST_SERVER_VARIABLE, file)?;
         Self::parse(EnvironmentValues {
@@ -96,6 +116,10 @@ impl AppConfig {
             workers: workers.as_deref(),
             queue_capacity: queue_capacity.as_deref(),
             cache_entries: cache_entries.as_deref(),
+            config_admins: config_admins.as_deref(),
+            database_url: database_url.as_deref(),
+            welcome_picture: welcome_picture.as_deref(),
+            goodbye_picture: goodbye_picture.as_deref(),
             showcase_needs: showcase_needs.as_deref(),
             test_server_id: test_server_id.as_deref(),
         })
@@ -117,6 +141,7 @@ impl AppConfig {
             command_registration,
             gateway_shard,
             runtime: RuntimeSettings::parse(&input)?,
+            servers: ServerSettings::parse(&input)?,
             showcase_needs: parse_showcase_needs(input.showcase_needs)?,
         })
     }

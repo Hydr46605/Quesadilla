@@ -4,6 +4,10 @@ pub type Result<T> = std::result::Result<T, QuesadillaError>;
 
 #[derive(Debug, Error)]
 pub enum QuesadillaError {
+    #[error(
+        "could not initialize server settings; check database connectivity, file permissions and migrations"
+    )]
+    ServerSettings,
     #[error("missing environment variable {name}")]
     MissingEnvironmentVariable { name: &'static str },
     #[error("invalid environment variable {name}: {reason}")]
