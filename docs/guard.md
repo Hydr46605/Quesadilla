@@ -75,27 +75,65 @@ saves the route. The private security log remains separate.
 
 ## Verification
 
-1. Create a dedicated role in Matador below the bot's highest role. Give
-   it no permission bits, channel overrides, automatic or optional rules.
-   The bot needs Manage roles and visible role, member and overwrite data.
-2. As owner, open **/setup > Verification**. Choose **Verification role**
-   and confirm. Pick **Panel channel** and confirm the private preview
-   to publish. The bot needs to post cards there. This view remembers
-   the last channel confirmed via the picker. Publishing again does not
-   delete a previous message. The `/verify role:` and **Publish here**
-   shortcuts still work in the current channel.
-3. Members choose **Verify** or use `/verify`. Enter the six characters
-   from the private PNG in the native form. Case does not matter. There
-   are three attempts and up to three images per two-minute window.
-   Replacing the image invalidates the old code without resetting the budget.
-4. If the image is inaccessible, contact staff for manual review. Do not
-   post a code in chat. **Disable verification** invalidates old panels;
-   it does not remove previously awarded roles. Replacing the role requires
-   a new panel.
+### Example: let verified members into the community
 
-The role is a marker, **not an automatic channel gate**. Quesadilla does
-not rewrite channel rules or force every visitor to pass. The challenge
-discourages simple automated joins; it is not proof of identity. The bot
+1. In Matador, give Quesadilla **Manage roles**. Create `Member` below its
+   highest role. Start with no server-wide permissions. Do not offer it
+   through automatic roles, optional roles or `/access`.
+2. Set the rules below **in Matador**, before selecting the role in the bot.
+   Keep the bot able to see the channels and post cards and images at the
+   entrance. Keep a separate administrative account with access.
+
+   | Channel | @everyone | Member |
+   | --- | --- | --- |
+   | `#welcome`, `#rules`, `#verification` | Allow viewing | No change |
+   | `#general`, `#support` | Deny viewing | Allow viewing, history and posting |
+   | Staff channels and logs | Deny viewing | No access |
+
+3. As owner, open **/setup > Verification > Channel access** for the guide.
+   Choose **Verification role > Member**. Check the server permissions and
+   each channel on the private preview. `+` means allowed, `−` means denied.
+   **Next** shows more rules. Confirm only if every newcomer should get
+   that access. The bot never edits channel permissions.
+4. Choose **Panel channel > #verification** and confirm the destination.
+   Channels with a direct View channels denial for everyone, or such a denial
+   on their parent, are excluded. The picker remembers the last confirmed
+   destination. Publishing again does not delete old messages. The
+   `/verify role:` and **Publish here** shortcuts still work.
+5. Test with a non-staff account with no extra roles. Before verification it
+   should see only the entrance. After verification it should see `#general`
+   and `#support`, but never staff channels. If not, check other role grants,
+   category rules and individual exceptions in Matador.
+
+### What members see
+
+Members choose **Verify** or use `/verify`. Enter the six characters
+from the private PNG in the native form. Case does not matter. There
+are three attempts and up to three images per two-minute window.
+Replacing the image invalidates the old code without resetting the budget.
+If the image is inaccessible, contact staff for manual review. Do not
+post a code in chat. **Disable verification** invalidates old panels;
+it does not remove previously awarded roles. Replacing the role requires
+a new panel.
+
+### What the bot checks
+
+The role may allow viewing, sending messages, reading history, reactions,
+app commands, voice connection and speaking, embedding links and attaching
+files. Staff powers and unknown grants are rejected, including grants on
+one channel. The bot checks visible role data, member data and channel rules.
+Missing overwrite lists block approval. These are direct flags, not a
+prediction of effective permissions or inheritance.
+
+Migration 0018 preserves existing marker roles. No access is inferred for
+them. A role with neither permissions nor rules still works as a marker.
+Changed role permissions or direct rules pause new grants when observed.
+Review the role again and republish. The old panel and challenges no longer
+work after reconfirmation. Changes made in Matador can affect existing
+role holders immediately, independently of the bot.
+
+The challenge discourages simple automated joins; it is not proof of
+identity. The bot
 generates images locally and uploads them to Matador. Private replies do
 not guarantee private media URLs. The answer stays in process memory,
 not the database, logs, button IDs or image metadata. A restart discards

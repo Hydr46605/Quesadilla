@@ -2,7 +2,7 @@
 
 ## Start a fork
 
-Clone your fork of Quesadilla. Cargo resolves Torero 1.10.0 from crates.io
+Clone your fork of Quesadilla. Cargo resolves Torero 1.11.0 from crates.io
 with `interaction-permissions` enabled. Keep `Cargo.lock` under version
 control so CI, local builds and release binaries use the same SDK.
 

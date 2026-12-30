@@ -67,6 +67,163 @@ async fn channels(socket: &mut TestSocket, name: &str) {
         .unwrap();
 }
 
+async fn gated(socket: &mut TestSocket, count: usize, allow: &str) {
+    let mut s = snapshot("3088");
+    s["roles"][1]["permissions"] = json!("65536");
+    for i in 0..count {
+        s["channels"].as_array_mut().unwrap().push(json!({
+            "id":(40+i).to_string(), "name":format!("community-{i}"), "kind":"text",
+            "overwrites":[
+                {"member":false,"target":"10","allow":"0","deny":"1024"},
+                {"member":false,"target":"11","allow":allow,"deny":"0"}
+            ]
+        }));
+    }
+    socket
+        .send(Message::text(
+            json!({"t":"SERVER_UPDATE","d":s}).to_string(),
+        ))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn verification_reviews_channel_grants_and_pauses_on_drift_after_restart() {
+    let http = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "gate-{}-{}.sqlite3",
+        std::process::id(),
+        http.address().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let url = format!("sqlite://{file}?mode=rwc");
+    for restart in [false, true] {
+        let run = async {
+            let mut socket = start(&listener).await;
+            gated(&mut socket, 1, "3072").await;
+            if restart {
+                let settings =
+                    answer(&http, &mut socket, event(10, "verify:settings", "20", "1")).await;
+                assert_eq!(settings["menus"][0]["id"], "verify:channel:1:0");
+                gated(&mut socket, 1, "1024").await;
+                let stale =
+                    answer(&http, &mut socket, event(11, "verify:begin:1", "42", "0")).await;
+                assert_eq!(stale["cards"][0]["title"], "Refresh required");
+                let paused =
+                    answer(&http, &mut socket, event(12, "verify:settings", "20", "1")).await;
+                assert!(paused.to_string().contains("Verification paused"));
+                assert_eq!(paused["menus"][0]["id"], "verify:role:1:0");
+                let review = answer(&http, &mut socket, select(13, "verify:role:1:0", "11")).await;
+                assert!(review.to_string().contains("guard:apply:13"));
+                let saved =
+                    answer(&http, &mut socket, event(14, "guard:apply:13", "20", "1")).await;
+                assert_eq!(saved["menus"][0]["id"], "verify:channel:2:0");
+                let old = answer(&http, &mut socket, event(15, "verify:begin:1", "42", "0")).await;
+                assert_eq!(old["cards"][0]["title"], "Refresh required");
+                return Ok(());
+            }
+            let denied = answer(&http, &mut socket, event(1, "verify:guide", "42", "0")).await;
+            assert!(!denied.to_string().contains("@everyone"));
+            let guide = answer(&http, &mut socket, event(2, "verify:guide", "20", "1")).await;
+            assert!(guide.to_string().contains("@everyone"));
+            let review = answer(&http, &mut socket, select(3, "verify:role:0:0", "11")).await;
+            let text = review.to_string();
+            for label in [
+                "Read history",
+                "#community-0",
+                "View channels",
+                "Send messages",
+                "@everyone",
+            ] {
+                assert!(text.contains(label), "{review}");
+            }
+            assert_eq!(review["private"], true);
+            gated(&mut socket, 2, "3072").await;
+            let changed = answer(&http, &mut socket, event(4, "guard:apply:3", "20", "1")).await;
+            assert!(!changed.to_string().contains("Saved"));
+            gated(&mut socket, 1, "3072").await;
+            answer(&http, &mut socket, select(5, "verify:role:0:0", "11")).await;
+            let saved = answer(&http, &mut socket, event(6, "guard:apply:5", "20", "1")).await;
+            let channels = saved["menus"][0]["choices"].as_array().unwrap();
+            assert_eq!(channels.len(), 1);
+            assert_eq!(channels[0]["value"], "30");
+            let blocked = answer(&http, &mut socket, select(7, "verify:channel:1:0", "40")).await;
+            assert!(!blocked.to_string().contains("guard:apply"));
+            let preview = answer(&http, &mut socket, select(8, "verify:channel:1:0", "30")).await;
+            assert!(preview.to_string().contains("guard:apply:8"));
+            assert!(!preview.to_string().contains("community-0"));
+            Ok(())
+        };
+        timeout(
+            Duration::from_secs(15),
+            run_with_settings(&http, &listener, None, run, Some(("public", &url))),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
+    remove_fixture(&file).await;
+}
+
+#[tokio::test]
+async fn verification_never_approves_partial_reviews_or_staff_channel_powers() {
+    let http = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "rules-{}-{}.sqlite3",
+        std::process::id(),
+        http.address().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let url = format!("sqlite://{file}?mode=rwc");
+    let run = async {
+        let mut socket = start(&listener).await;
+        for (i, allow) in ["1025", "8192", "1099511627776"].into_iter().enumerate() {
+            gated(&mut socket, 1, allow).await;
+            let rejected = answer(
+                &http,
+                &mut socket,
+                select(i as u32 + 1, "verify:role:0:0", "11"),
+            )
+            .await;
+            assert!(!rejected.to_string().contains("guard:apply"));
+        }
+        gated(&mut socket, 6, "1024").await;
+        let first = answer(&http, &mut socket, select(4, "verify:role:0:0", "11")).await;
+        assert!(first.to_string().contains("verify:next:4"));
+        assert!(!first.to_string().contains("guard:apply"));
+        let skip = answer(&http, &mut socket, event(5, "guard:apply:4", "20", "1")).await;
+        assert_eq!(skip["cards"][0]["title"], "Refresh required");
+        answer(&http, &mut socket, select(6, "verify:role:0:0", "11")).await;
+        let last = answer(&http, &mut socket, event(7, "verify:next:6", "20", "1")).await;
+        assert!(last.to_string().contains("community-5"));
+        assert!(last.to_string().contains("guard:apply:7"));
+        let mut missing = snapshot("3088");
+        missing["channels"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("overwrites");
+        socket
+            .send(Message::text(
+                json!({"t":"SERVER_UPDATE","d":missing}).to_string(),
+            ))
+            .await
+            .unwrap();
+        let unknown = answer(&http, &mut socket, select(8, "verify:role:0:0", "11")).await;
+        assert!(!unknown.to_string().contains("guard:apply"));
+        Ok(())
+    };
+    timeout(
+        Duration::from_secs(15),
+        run_with_settings(&http, &listener, None, run, Some(("public", &url))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    remove_fixture(&file).await;
+}
+
 #[tokio::test]
 async fn verification_menu_previews_then_publishes_only_to_the_confirmed_channel() {
     let http = MockServer::start().await;

@@ -25,8 +25,8 @@ const steps = [
 ] as const;
 const guides = [
   [verified, ['Verifica degli ingressi', 'Member verification'],
-    ['Crea un ruolo Verificato sotto quello di Quesadilla, senza permessi, regole di canale o assegnazioni automatiche. Al bot serve Gestisci ruoli. In /setup → Verifica conferma il ruolo, scegli il canale e controlla l’anteprima prima di pubblicare. Il ruolo da solo non limita l’accesso ai canali.',
-     'Create a Verified role below Quesadilla’s role with no permissions, channel overrides or automatic assignment. The bot needs Manage roles. In /setup → Verification, confirm the role, pick a channel and review the preview before publishing. The role alone doesn’t restrict channel access.']],
+    ['Su Matador assegna Gestisci ruoli a Quesadilla e crea Member sotto il suo ruolo, senza assegnazione automatica. Lascia #verification pubblico. In #general nega la visibilità a @everyone e consentila a Member. In /setup → Verifica controlla e conferma i permessi di Member, poi pubblica in #verification. Prova con un nuovo account: dopo il codice deve vedere #general, ma non i canali dello staff.',
+     'In Matador, give Quesadilla Manage roles and create Member below its role without automatic assignment. Keep #verification public. In #general, deny View channels to @everyone and allow it for Member. In /setup → Verification, review and confirm Member’s permissions, then publish in #verification. Test with a new account: after entering the code it should see #general, but not staff channels.']],
   [ticket, ['Pannello dei ticket', 'Ticket panel'],
     ['Apri /setup → Ticket nel canale di destinazione. Imposta titolo, categorie e domande. Scegli pulsanti o menu, controlla l’anteprima e premi Pubblica qui. Gli operatori possono leggere i ticket di tutte le categorie, incluse le note interne.',
      'Open /setup → Ticket in the destination channel. Set the title, categories and questions. Choose buttons or a menu, check the preview and select Publish here. Operators can read tickets across all categories, including internal notes.']],

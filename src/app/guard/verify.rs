@@ -1,3 +1,4 @@
+mod access;
 mod challenge;
 mod image;
 mod settings;
@@ -10,6 +11,8 @@ use super::*;
 use crate::app::icon::{Icon, Icons};
 use crate::app::roles;
 
+use self::access::Access;
+pub(super) use self::access::Page;
 pub(super) use challenge::Challenges;
 
 #[derive(Default, PartialEq)]
@@ -18,17 +21,18 @@ struct Policy {
     owner: String,
     role: Option<MatadorId>,
     name: String,
+    access: Access,
 }
 
 impl Policy {
     async fn load(pool: &AnyPool, server: &ServerId) -> Result<Self> {
-        let row = sqlx::query_as::<_, (i64, String, Option<String>, String)>(
-            "SELECT revision,owner_id,role_id,role_name FROM verification_roles WHERE server_id=$1",
+        let row = sqlx::query_as::<_, (i64, String, Option<String>, String, String)>(
+            "SELECT revision,owner_id,role_id,role_name,approved_access FROM verification_roles WHERE server_id=$1",
         )
         .bind(server.as_str())
         .fetch_optional(pool)
         .await?;
-        let Some((revision, owner, role, name)) = row else {
+        let Some((revision, owner, role, name, access)) = row else {
             return Ok(Self::default());
         };
         let role = role
@@ -41,6 +45,12 @@ impl Policy {
             owner,
             role,
             name,
+            access: if access.is_empty() {
+                Access::default()
+            } else {
+                serde_json::from_str(&access)
+                    .map_err(|_| sqlx::Error::Protocol("invalid verification access".into()))?
+            },
         })
     }
 }
@@ -61,8 +71,8 @@ enum Destination {
 
 fn instructions() -> &'static str {
     tr(
-        "Choose a dedicated role below mine, without permissions, channel rules or automatic assignment.",
-        "Scegli un ruolo dedicato sotto il mio, senza permessi, regole nei canali o assegnazione automatica.",
+        "Choose a role below mine, without staff powers or automatic or optional assignment. To unlock channels, set their rules in Matador first.",
+        "Scegli un ruolo sotto il mio, senza poteri da staff né assegnazione automatica o facoltativa. Per sbloccare i canali, imposta prima le regole su Matador.",
     )
 }
 
@@ -137,7 +147,8 @@ impl Guard {
             .owner_id()
             .is_some_and(|id| id.as_str() == policy.owner)
             && server.role_name(role) == Some(&policy.name)
-            && Self::eligible_role(scope, &server, &bot, role))
+            && Self::eligible_role(scope, &server, &bot, role)
+            && Access::inspect(&server, role).as_ref() == Some(&policy.access))
     }
 
     fn eligible_role(
@@ -157,8 +168,6 @@ impl Guard {
         };
         role.as_str() != scope.server.as_str()
             && !matches!(name.to_lowercase().as_str(), "everyone" | "@everyone")
-            && server.roles().and_then(|r| r.get(role)).copied().flatten() == Some(Mask::zero())
-            && server.role_has_overwrites(role) == Some(false)
             && !held.contains(role)
             && held
                 .iter()
@@ -178,9 +187,19 @@ impl Guard {
             return Ok(help());
         }
         let mut policy = Policy::load(&self.pool, &scope.server).await?;
-        if arg == "settings" || arg.starts_with("role:") || arg.starts_with("channel:") {
+        if matches!(arg, "settings" | "guide")
+            || arg.starts_with("role:")
+            || arg.starts_with("channel:")
+            || arg.starts_with("next:")
+        {
             if !self.owner(ctx, scope) {
                 return Ok(session::denied());
+            }
+            if arg == "guide" {
+                return Ok(access::guide());
+            }
+            if let Some(id) = arg.strip_prefix("next:") {
+                return self.next_rules(ctx, scope, id).await;
             }
             return self.verify_settings(ctx, scope, policy, arg).await;
         }
@@ -209,6 +228,7 @@ impl Guard {
         if arg == "disable" && policy.role.is_some() {
             policy.role = None;
             policy.name.clear();
+            policy.access = Access::default();
             return Ok(self
                 .review(
                     ctx,
@@ -230,6 +250,12 @@ impl Guard {
         let mut preview = self.panel(scope, &policy).private();
         if owner {
             if arg == "publish" {
+                let Some(server) = self.snapshot(scope) else {
+                    return Ok(session::stale());
+                };
+                if !access::entry_channel(&server, scope, &scope.channel) {
+                    return Ok(access::blocked_entry());
+                }
                 let reply = ui::private(self.panel_card(scope, &policy)).with_card(
                     Card::new()
                         .title(tr("Publish here", "Pubblica qui"))
@@ -282,14 +308,32 @@ impl Guard {
                     .publish_panel(ctx, scope, &policy, channel, &name)
                     .await;
             }
+            let Some(server) = self.snapshot(scope) else {
+                return Ok(session::stale());
+            };
+            if !access::entry_channel(&server, scope, &scope.channel) {
+                return Ok(access::blocked_entry());
+            }
             return Ok(self.panel(scope, &policy));
         }
+        let approved = serde_json::to_string(&policy.access)
+            .map_err(|_| sqlx::Error::Protocol("invalid verification access".into()))?;
         let mut tx = self.pool.begin().await?;
-        let row=sqlx::query("INSERT INTO verification_roles(server_id,owner_id,role_id,role_name,revision) VALUES($1,$2,$3,$4,1)
-            ON CONFLICT(server_id) DO UPDATE SET owner_id=$2,role_id=$3,role_name=$4,
-            panel_channel=NULL, revision=verification_roles.revision+1 WHERE verification_roles.revision=$5")
-            .bind(scope.server.as_str()).bind(scope.person.as_str()).bind(policy.role.as_ref().map(MatadorId::as_str))
-            .bind(policy.name).bind(policy.revision).execute(&mut *tx).await?;
+        let row = sqlx::query(
+            "INSERT INTO verification_roles(server_id,owner_id,role_id,role_name,revision,approved_access)
+             VALUES($1,$2,$3,$4,1,$5)
+             ON CONFLICT(server_id) DO UPDATE SET owner_id=$2,role_id=$3,role_name=$4,
+             approved_access=$5,panel_channel=NULL,revision=verification_roles.revision+1
+             WHERE verification_roles.revision=$6",
+        )
+        .bind(scope.server.as_str())
+        .bind(scope.person.as_str())
+        .bind(policy.role.as_ref().map(MatadorId::as_str))
+        .bind(policy.name)
+        .bind(approved)
+        .bind(policy.revision)
+        .execute(&mut *tx)
+        .await?;
         if row.rows_affected() != 1 {
             return Ok(session::stale());
         }
@@ -314,5 +358,47 @@ impl Guard {
             "verify:settings",
             tr("Verification", "Verifica"),
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn upgrade_keeps_legacy_panels_without_approving_new_access() {
+        sqlx::any::install_default_drivers();
+        let pool = sqlx::any::AnyPoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let migrations = sqlx::migrate!("./migrations");
+        migrations.run_to(17, &pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO verification_roles(server_id,owner_id,role_id,role_name,revision,panel_channel)
+             VALUES('10','20','11','Member',7,'30'),('12','21',NULL,'',5,NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        migrations.run(&pool).await.unwrap();
+        let policy = Policy::load(&pool, &ServerId::parse("10").unwrap())
+            .await
+            .unwrap();
+        assert!(policy.access == Access::default());
+        assert_eq!(policy.revision, 7);
+        assert_eq!(policy.role.unwrap().as_str(), "11");
+        let channel: String =
+            sqlx::query_scalar("SELECT panel_channel FROM verification_roles WHERE server_id='10'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(channel, "30");
+        let disabled = Policy::load(&pool, &ServerId::parse("12").unwrap())
+            .await
+            .unwrap();
+        assert!(disabled.role.is_none());
+        assert_eq!(disabled.revision, 5);
     }
 }

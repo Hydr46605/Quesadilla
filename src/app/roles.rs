@@ -20,7 +20,7 @@ pub(super) fn command() -> Command {
     Command::chat("roles", "Choose or leave optional server roles privately")
 }
 
-const BASIC: [(Mask, &str, &str); 7] = [
+pub(super) const BASIC: [(Mask, &str, &str); 7] = [
     (Mask::VIEW_CHANNELS, "View channels", "Vedere i canali"),
     (Mask::SEND_MESSAGES, "Send messages", "Scrivere messaggi"),
     (Mask::READ_HISTORY, "Read history", "Leggere la cronologia"),

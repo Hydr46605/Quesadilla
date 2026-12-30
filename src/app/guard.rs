@@ -83,6 +83,7 @@ enum Review {
     Lock(lockdown::Change),
     Raid(i64, i64),
     Verify(verify::Change),
+    VerifyPage(verify::Page),
 }
 
 pub(super) fn register(
@@ -216,6 +217,7 @@ impl Guard {
                 Review::Lock(change) => self.apply_lock(ctx, &scope, change).await,
                 Review::Raid(revision, n) => self.save_raid(ctx, &scope, revision, n).await,
                 Review::Verify(change) => self.save_verification(ctx, &scope, change).await,
+                Review::VerifyPage(_) => Ok(session::stale()),
             };
         }
         let graph = Graph::load(&self.pool, &scope.server).await?;

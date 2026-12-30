@@ -12,7 +12,12 @@ impl Guard {
     ) -> Result<Reply> {
         policy.owner = scope.person.to_string();
         policy.name = server.role_name(&role).unwrap_or_default().to_owned();
-        let text = role_name(server, &role);
+        let Some(access) = Access::inspect(server, &role) else {
+            return Ok(ui::note(tr("Verification", "Verifica"), instructions())
+                .with_button(ui::button("verify:guide", access::title()))
+                .with_button(ui::button("verify:settings", tr("Back", "Indietro"))));
+        };
+        policy.access = access;
         policy.role = Some(role);
         if !self.valid_role(scope, &policy).await? {
             return Ok(ui::note(tr("Verification", "Verifica"), instructions())
@@ -22,23 +27,7 @@ impl Guard {
                     tr("Bot permissions", "Permessi del bot"),
                 )));
         }
-        let reply = ui::scene(
-            tr("Verification role", "Ruolo di verifica"),
-            &text,
-            self.settings.roles_art.as_deref(),
-        );
-        let reply = self
-            .review(
-                ctx,
-                scope,
-                Review::Verify(Change {
-                    policy,
-                    publish: None,
-                }),
-                reply,
-            )
-            .await;
-        Ok(self.settings.navigation.show(ctx, reply))
+        Ok(self.review_rules(ctx, scope, policy, 0).await)
     }
 
     pub(super) async fn verify_settings(
@@ -89,6 +78,9 @@ impl Guard {
             let Some(name) = server.text_channels().get(&id) else {
                 return Ok(session::stale());
             };
+            if !access::entry_channel(&server, scope, &id) {
+                return Ok(access::blocked_entry());
+            }
             let reply = ui::private(self.panel_card(scope, &policy)).with_content(format!(
                 "{} · #{} · {id}",
                 tr("Publish", "Pubblica"),
@@ -118,6 +110,7 @@ impl Guard {
                 if !offered.contains(role)
                     && !graph.protected(role)
                     && Self::eligible_role(scope, &server, &bot, role)
+                    && Access::inspect(&server, role).is_some()
                 {
                     roles.push((
                         role.clone(),
@@ -153,9 +146,17 @@ impl Guard {
                     channel
                         .as_deref()
                         .unwrap_or(tr("Not published", "Non pubblicato")),
-                );
+                )
+                .field(access::title(), policy.access.summary());
         } else {
-            card = card.text(instructions());
+            card = card.text(if policy.role.is_some() {
+                tr(
+                    "Verification paused. Check the role and channel rules, select the role again and publish a new panel.",
+                    "Verifica in pausa. Controlla il ruolo e le regole dei canali, riseleziona il ruolo e pubblica un nuovo pannello.",
+                )
+            } else {
+                instructions()
+            });
             if roles.is_empty() {
                 card = card.footer(tr(
                     "No eligible roles. Check Manage roles and role order.",
@@ -169,9 +170,14 @@ impl Guard {
         );
         let rev = policy.revision;
         if valid {
+            let mut channels = picker::channels(&server);
+            channels.retain(|(id, _)| access::entry_channel(&server, scope, id));
+            if channels.is_empty() {
+                reply = reply.with_content(access::entry_hint());
+            }
             reply = picker::menu(
                 reply,
-                picker::channels(&server),
+                channels,
                 channel_title,
                 &format!("verify:channel:{rev}"),
                 if kind == "channel" { page } else { 0 },
@@ -191,6 +197,7 @@ impl Guard {
             ));
         }
         reply = reply
+            .with_button(ui::button("verify:guide", access::title()))
             .with_button(ui::button(
                 "utility-bot",
                 tr("Bot permissions", "Permessi del bot"),
@@ -211,18 +218,18 @@ impl Guard {
         name: &str,
     ) -> Result<Reply> {
         let event = ctx.interaction_id().as_str();
-        if self
-            .snapshot(scope)
-            .is_none_or(|s| s.text_channels().get(&channel).is_none_or(|n| n != name))
-            || !audit::reserve(
-                &self.pool,
-                scope,
-                event,
-                "verify.publish",
-                channel.as_str(),
-                "",
-            )
-            .await?
+        if self.snapshot(scope).is_none_or(|s| {
+            !access::entry_channel(&s, scope, &channel)
+                || s.text_channels().get(&channel).is_none_or(|n| n != name)
+        }) || !audit::reserve(
+            &self.pool,
+            scope,
+            event,
+            "verify.publish",
+            channel.as_str(),
+            "",
+        )
+        .await?
         {
             return Ok(session::stale());
         }

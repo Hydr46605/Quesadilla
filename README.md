@@ -21,7 +21,7 @@ Run the standalone executable with a bot token. Basic tools and games need no da
 
 **Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
-**From source:** Use stable Rust from the Quesadilla root. Cargo downloads the pinned [Torero 1.10.0](https://crates.io/crates/torero/1.10.0) SDK. Neither command needs a token or a second checkout.
+**From source:** Use stable Rust from the Quesadilla root. Cargo downloads the pinned [Torero 1.11.0](https://crates.io/crates/torero/1.11.0) SDK. Neither command needs a token or a second checkout.
 
 ```sh
 cargo build --locked
@@ -153,8 +153,11 @@ Clients may pause GIFs according to their motion preferences.
 ## Server greetings
 
 As the server owner, use **/setup → Log channels** to choose which events
-go to each staff channel. Use **/setup → Verification** to pick the role,
-choose the destination and confirm the panel preview.
+go to each staff channel. To [gate the community](docs/guard.md#verification),
+leave the entrance public in Matador and restrict community channels to
+`Member`. Open **/setup → Verification**, review the role's permissions,
+then publish the panel in `#verification`. The bot assigns the approved role
+after a private challenge. It does not rewrite channel rules.
 
 For [first-run setup, member verification and staff permissions](docs/guard.md),
 start on a test server. Existing private installations keep their access lists.

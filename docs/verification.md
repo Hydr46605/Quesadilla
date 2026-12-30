@@ -2,6 +2,17 @@
 
 Run the [local checks](../README.md#verification) first. Use a dedicated bot and disposable servers for tests that register commands or post messages.
 
+## 2.14.0 verification access
+
+- Run `cargo test --locked --test runtime guard::verification`. Check the
+  owner preview, multi-page confirmation, missing rules, privileged grants,
+  changes before confirmation, persistence and stale panels after restart.
+- On a disposable server follow the [channel example](guard.md#verification).
+  Check visibility with a fresh account before and after the challenge.
+  Confirm a failed code does not assign the role. Never test with an admin.
+  Change a direct rule, wait for the gateway update and confirm that the
+  bot pauses new grants until review. Reconfirm and publish a new panel.
+
 ## 2.13.1 navigation and destinations
 
 - Run `cargo test --locked --test runtime guard::`. The mock gateway

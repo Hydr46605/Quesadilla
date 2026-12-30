@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.14.0] - 2026-12-30
+
+### Verification and channel access
+
+- Give verified members access to community channels through a dedicated
+  role. Set the channel rules in Matador, then open `/setup → Verification`
+  to review the role and publish in a public channel. See the
+  [setup example](https://github.com/Hydr46605/Quesadilla/blob/v2.14.0/docs/guard.md#verification).
+- Owners see the role's server permissions and direct channel rules in a
+  private preview. The bot rejects staff powers and unknown grants.
+  Changes to approved rules pause new assignments until reviewed again.
+- The panel picker excludes channels with an explicit visibility denial
+  for everyone on the channel or its parent. Verify access using a regular
+  account. Quesadilla does not change server or channel permissions.
+- Torero 1.11.0 supplies direct role flags. Migration 0018 preserves existing
+  marker roles without approving new privileges. Back up the database before
+  upgrading. No command registration or artwork upload is needed.
+
 ## [2.13.1] - 2026-12-30
 
 ### First Steps and Guard
