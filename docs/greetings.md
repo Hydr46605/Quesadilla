@@ -50,6 +50,70 @@ reused. In a claimed ticket, choose **Saved answers**, check the exact
 text and confirm. An edit or reassignment invalidates that preview.
 Past ticket messages are independent of subsequent FAQ changes.
 
+### Public role panels
+
+Open **Role panels** in `/setup` as the configured owner with Manage roles
+or Administrator. A server can publish up to 50 panels and each panel can
+offer up to 25 roles. Several panels may coexist in one channel. Choose
+one mode: independent toggle buttons, a multi-select menu that aligns the
+member's listed roles with the selection, or one exclusive group. Title,
+text, labels, image and card color are configurable.
+
+The review names administrative, moderation, invitation and direct
+channel-overwrite power. Critical roles require two explicit confirmations.
+This is intentionally possible but should be rare: members can grant those
+roles to themselves without another approval step. Verification roles,
+ticket staff roles, automatic role rules, protected staff roles, bot-managed
+roles, `@everyone` and roles the bot cannot structurally assign are not
+offered.
+
+Configuration is saved before publication. Editing increments the panel
+revision and updates the existing message; moving a panel requires deleting
+it and publishing a new one. If a create receipt is lost, Quesadilla marks
+the panel uncertain instead of publishing a duplicate. Check the channel,
+then use the explicit repair control. Every click revalidates the panel,
+server, channel, member, role risk and operational reservations. Refusals
+are recorded in the role activity log; ambiguous role writes are never
+retried automatically.
+
+## Automation
+
+### Recurring posts
+
+Open **Recurring posts** in `/setup`. Choose the destination, mention
+target and interval, then review the private preview before saving. A post
+can use no mention, one server role, `@here` or `@everyone`; arbitrary
+member mentions are not offered. Mass mentions require an explicit warning
+and confirmation. Intervals are whole numbers from 30 minutes to seven
+days. At most 25 active posts are available per server and 10 per channel.
+
+Each recurrence publishes a new message. The worker uses durable deadlines
+and short database leases. If the bot was offline across several deadlines,
+it publishes at most one occurrence and schedules the next one from the
+current time. Pausing is reversible. Deleting a post does not delete
+messages already published.
+
+A definite Matador refusal blocks the post. A timeout, lost response,
+interrupted worker or expired lease marks it uncertain. Quesadilla does not
+retry those writes automatically because the original message may exist;
+inspect the channel and use the explicit resume or disable control.
+
+### Bot update channel
+
+Open **Bot updates** in `/setup` and choose a dedicated channel. Members
+should not be able to delete or imitate release posts there. The worker
+fetches stable, non-draft, non-prerelease Quesadilla 2.x releases from
+GitHub, caches the catalog and scans the newest channel history for
+bot-authored markers before posting.
+
+An empty or unsynchronized channel backfills missing releases oldest first,
+one release per synchronization turn with about seven minutes between posts.
+A marker already present in the channel is sufficient evidence and is never
+posted again, even if the database lost its receipt. Release notes remain in
+English and oversized content links back to the full GitHub Release instead
+of being silently truncated. Ambiguous sends pause synchronization until the
+next scan can reconcile the channel.
+
 ## Server layouts
 
 Both commands require the configured owner with current Administrator

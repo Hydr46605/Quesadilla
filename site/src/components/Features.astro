@@ -21,8 +21,8 @@ const { it } = Astro.props;
 type Feature = [image: ImageMetadata, animation: ImageMetadata, italian: string, english: string];
 const features: Record<keyof typeof topics, Feature> = {
   setup: [setup, setupMotion,
-    'Personalizza i saluti, assegna ruoli all’ingresso e lascia che i membri scelgano quelli facoltativi. Importa un modello Discord o salva la struttura del server.',
-    'Customize greetings, assign roles on arrival and let members choose optional roles. Import a Discord template or save the server layout.'],
+    'Personalizza saluti, ruoli e pannelli self-service. Programma post ricorrenti, sincronizza gli aggiornamenti del bot e salva la struttura del server.',
+    'Customize greetings, roles and self-service panels. Schedule recurring posts, sync bot updates and save the server layout.'],
   support: [ticket, ticketMotion,
     'Pubblica un pannello con categorie e domande. Lo staff può prendere in carico i ticket privati, lasciare note interne e riusare le risposte delle FAQ.',
     'Publish a panel with categories and questions. Staff can claim private tickets, leave internal notes and reuse answers from the FAQ.'],

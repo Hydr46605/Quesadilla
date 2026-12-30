@@ -5,6 +5,70 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.17.0] - 2026-12-30
+
+### Recurring posts
+
+- `/setup` now includes recurring posts for text or announcement channels.
+  Owners can configure the title, message, optional image and card color,
+  an optional role or mass mention, and an interval from 30 minutes to
+  seven days. Limits are explicit: 25 active posts per server and 10 per
+  channel.
+- Every recurrence publishes a new message rather than editing or reusing
+  the previous one. Mass mentions require an explicit warning and
+  confirmation, and arbitrary member mentions are not offered.
+- A bounded worker uses durable deadlines and short database leases. After
+  downtime it publishes at most one missed occurrence and schedules the next
+  deadline from the current time. Definite refusals pause the post; expired
+  leases, timeouts and ambiguous writes become manual-check states instead
+  of automatic duplicates.
+
+### Bot update channels
+
+- Owners can optionally dedicate one channel to stable Quesadilla 2.x
+  GitHub Releases. Release facts are fetched live from GitHub with a
+  bounded, conditional catalog cache; bundled changelog text is not used as
+  the production source.
+- The worker scans the newest channel history for bot-authored release
+  markers before deciding what is missing. Empty or unsynchronized channels
+  backfill stable 2.x releases oldest first, one release per sync turn with
+  about seven minutes between posts. Markers already present in the channel
+  are never posted again, even if the local database row is lost.
+- Release cards preserve the original English notes with compact sections,
+  bounded card counts and a link to the full release. Uncertain sends pause
+  synchronization until the next channel scan can reconcile the write.
+
+### Public role panels
+
+- `/setup` now exposes configurable public role panels. A server can have
+  up to 50 panels, each with up to 25 roles, custom labels, title, body,
+  optional image and card color. Multiple panels may coexist in one
+  channel.
+- Panels support three modes: independent toggle buttons, a multi-select
+  menu that aligns the member's listed roles with the selection, and one
+  exclusive role group. Component IDs carry the panel revision, so stale
+  clicks are rejected instead of applying an outdated role set.
+- The owner review names administrative, moderation, invitation and direct
+  channel-overwrite power. Critical roles require two explicit
+  confirmations. Verification roles, ticket staff roles, automatic role
+  rules, protected staff roles, bot-managed roles and roles the bot cannot
+  structurally assign remain unavailable.
+- Every public click rechecks the server, channel, person, live role risk,
+  operational reservations, current membership and panel revision.
+  Assignment uses the existing durable evidence pattern; API refusals are
+  recorded and ambiguous writes are never retried automatically.
+- Panel configuration is stored before publication. Lost message receipts
+  leave the panel uncertain rather than creating duplicates, while explicit
+  repair and deletion paths require owner confirmation.
+
+### Storage and localization
+
+- Migration 0022 adds recurring post storage, migration 0023 adds update
+  channel state and release receipts, and migration 0024 adds role panels
+  with exact role-risk evidence.
+- The owner-facing automation and panel vocabulary is included in all
+  eight interface languages.
+
 ## [2.16.0] - 2026-12-30
 
 ### Verification recovery and review

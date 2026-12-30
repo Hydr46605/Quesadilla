@@ -69,6 +69,16 @@ impl Panel {
                         "Personalizza il pannello, le categorie e lo staff.",
                     ),
                 ),
+            )
+            .field(
+                tr("Automation", "Automazioni"),
+                icons.text(
+                    Icon::Notice,
+                    tr(
+                        "Schedule recurring posts and release updates.",
+                        "Programma post ricorrenti e aggiornamenti del bot.",
+                    ),
+                ),
             );
         if publish {
             options = options.field(
@@ -104,6 +114,10 @@ impl Panel {
         )?)
         .with_button(ui::button("roles:settings", tr("Roles", "Ruoli")))
         .with_button(ui::button(
+            "roles:panel",
+            tr("Role panels", "Pannelli ruoli"),
+        ))
+        .with_button(ui::button(
             "verify:settings",
             tr("Verification", "Verifica"),
         ))
@@ -113,6 +127,14 @@ impl Panel {
         ))
         .with_button(ui::button("moderate", tr("Moderation", "Moderazione")))
         .with_button(ui::button("desk:settings", tr("Ticket", "Ticket")))
+        .with_button(ui::button(
+            "posts",
+            tr("Recurring posts", "Post ricorrenti"),
+        ))
+        .with_button(ui::button(
+            "updates",
+            tr("Bot updates", "Aggiornamenti bot"),
+        ))
         .with_button(ui::button("desk:faq", "FAQ"))
         .with_button(ui::button(
             "layout",

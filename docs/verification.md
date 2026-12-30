@@ -2,6 +2,38 @@
 
 Run the [local checks](../README.md#verification) first. Use a dedicated bot and disposable servers for tests that register commands or post messages.
 
+## 2.17.0 automation, updates and role panels
+
+- Run `cargo test --locked recurring` for interval validation, one-message
+  recurrence, missed-run recovery, lease expiry, API refusal, ambiguous
+  sends and the owner wizard.
+- Run `cargo test --locked updates` for GitHub release filtering, exact
+  bot-authored markers, empty-channel backfill, oldest-first ordering,
+  seven-minute spacing, marker reconciliation and the owner panel.
+- Run `cargo test --locked panel_tests` for toggle, multi-select and
+  exclusive role semantics, multiple panels in one channel, cross-server
+  isolation, stale revisions, critical-role double confirmation,
+  reserved-role exclusion, hierarchy and permission drift, API refusal,
+  restart independence, lost receipts and duplicate prevention.
+- Migrations 0022, 0023 and 0024 add new tenant-scoped tables only.
+  Rehearse them on a database copy before production. PostgreSQL and
+  SQLite use the same migrations.
+- On a disposable server, configure one recurring post with no mention and
+  one with a role mention. Confirm the first post appears only after the
+  selected interval and that pause and resume do not duplicate messages.
+  Let one write fail uncertainly and check that automatic publication
+  stops until owner review.
+- Configure bot updates in an empty dedicated channel. The first stable
+  2.x release should be the oldest missing one; subsequent releases arrive
+  one per synchronization turn, about seven minutes apart. Manually copy a
+  bot-authored marker in a test channel only if you can still distinguish
+  authorship: forged member text must not count as evidence.
+- Publish a small toggle role panel, then click it with a regular account.
+  Check both addition and removal. Edit the panel and confirm older buttons
+  become unavailable. Include a critical role in a separate disposable
+  panel only to verify that the two-step warning appears; delete that
+  panel immediately after the test.
+
 ## 2.16.0 verification recovery and ticket retention
 
 - Run `cargo test --locked --lib guard::verify` and

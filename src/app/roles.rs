@@ -1,4 +1,8 @@
 mod panel;
+mod panel_admin;
+#[cfg(test)]
+mod panel_tests;
+mod panels;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -151,6 +155,7 @@ struct Roles {
     settings: Arc<ServerSettings>,
     client: Client,
     pending: Pending<panel::Review>,
+    panel_pending: Pending<panel_admin::Draft>,
 }
 
 pub(super) fn register(
@@ -165,6 +170,7 @@ pub(super) fn register(
         settings,
         client,
         pending: Pending::new(),
+        panel_pending: Pending::new(),
     });
     let handler = languages.wrap(move |ctx: Context| {
         let roles = roles.clone();
@@ -182,7 +188,8 @@ pub(super) fn register(
     });
     router.command(command(), handler.clone())?;
     router.button("roles", handler.clone())?;
-    router.menu("roles", handler)?;
+    router.menu("roles", handler.clone())?;
+    router.form("roles", handler)?;
     Ok(())
 }
 

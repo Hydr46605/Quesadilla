@@ -64,6 +64,12 @@ impl Roles {
             .unwrap_or_default()
             .split(':')
             .collect::<Vec<_>>();
+        if args.first() == Some(&"pub") {
+            return self.public_click(ctx, scope, &args).await;
+        }
+        if args.first() == Some(&"panel") {
+            return panel_admin::handle(self, ctx, scope, &args, manage).await;
+        }
         if ctx.kind() == Some(InteractionKind::Menu) {
             let (["pick", mode, version], [choice]) = (args.as_slice(), ctx.values()) else {
                 return Ok(session::stale());
@@ -373,6 +379,10 @@ fn settings(
         ));
     }
     reply
+        .with_button(ui::button(
+            "roles:panel",
+            tr("Public panels", "Pannelli pubblici"),
+        ))
         .with_button(ui::button("roles:log", tr("Activity", "Attività")))
         .with_button(ui::button("open-setup", tr("Setup", "Configurazione")))
 }

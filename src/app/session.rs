@@ -89,6 +89,31 @@ impl<T> Pending<T> {
     }
 }
 
+/// Owner-plus-permission check for server configuration surfaces. The server
+/// snapshot proves ownership and channel visibility; the interaction grants
+/// the management bit. `scope.admin` remains necessary so a public install
+/// cannot be configured by every owner unless the listener policy allows it.
+pub(super) fn owner_manager(
+    settings: &ServerSettings,
+    ctx: &Context,
+    scope: &Scope,
+    permission: torero::commands::PermissionMask,
+) -> bool {
+    let Some(server) = settings.admins.directory.server(&scope.server) else {
+        return false;
+    };
+    scope.admin
+        && server.owner_id() == Some(&scope.person)
+        && server.text_channels().contains_key(&scope.channel)
+        && server
+            .channel_ids()
+            .is_some_and(|ids| ids.contains(&scope.channel))
+        && ctx.ids().permissions.is_some_and(|bits| {
+            bits.contains(torero::commands::PermissionMask::ADMINISTRATOR)
+                || bits.contains(permission)
+        })
+}
+
 pub(super) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

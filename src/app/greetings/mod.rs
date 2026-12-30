@@ -82,6 +82,8 @@ pub(super) async fn install(
     super::automod::register(router, settings.clone(), client.clone())?;
     super::tickets::register(router, settings.clone(), store.pool(), client.clone())?;
     super::roles::register(router, settings.clone(), store.pool(), client.clone())?;
+    super::recurring::register(router, settings.clone(), store.pool(), client.clone())?;
+    super::updates::register(router, settings.clone(), store.pool(), client.clone())?;
     super::layouts::register(router, settings.clone(), store.pool(), client.clone())?;
     if settings.lastfm_key.is_some() {
         super::lastfm::register(router, settings.clone(), store.pool())?;

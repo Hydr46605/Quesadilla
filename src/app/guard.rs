@@ -27,6 +27,14 @@ use crate::config::ServerSettings;
 pub(super) use raid::{frozen, on_join, paused};
 pub(super) use verify::reserved;
 
+pub(super) async fn protected_role(
+    pool: &AnyPool,
+    server: &ServerId,
+    role: &MatadorId,
+) -> Result<bool> {
+    Ok(Graph::load(pool, server).await?.protected(role))
+}
+
 pub(super) fn commands() -> [Command; 5] {
     let role = || CommandOption::new("role", CommandOptionKind::Role).about("Server role");
     [

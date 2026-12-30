@@ -63,7 +63,7 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | Command | What happens |
 | --- | --- |
 | `/help` | Opens a private guide. Assigned admins get Start setup and Server settings. Publishers get Draft notice. |
-| `/setup` | Configure greetings, roles, verification, moderation, ticket channels, FAQ, layouts, icons or language. Authorized publishers can also start an announcement. |
+| `/setup` | Configure greetings, roles, role panels, recurring posts, bot updates, verification, moderation, ticket channels, FAQ, layouts, icons or language. Authorized publishers can also start an announcement. |
 | `/roles` | Review and join or leave an optional role on your own account. |
 | `/faq` | Read published answers or search by keyword. Assigned ticket operators can reuse an answer after review. |
 | `/template` | Preview a public `discord.new` template. The configured owner can create missing resources in batches. |
