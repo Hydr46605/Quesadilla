@@ -2,6 +2,9 @@
 
 ## Guided setup
 
+For the first visit in `public` mode, see [First Steps and Guard](guard.md).
+That guide also covers verification, delegated staff actions and lockdown.
+
 Open `/setup` or **Start setup** in `/help` as an assigned administrator.
 Choose **Auto messages** to see live, paused and unconfigured greetings.
 Choose **Welcome**, **Goodbye** or **Both**. For each one, select the
@@ -245,7 +248,9 @@ variants. That snapshot can lag behind a concurrent change.
 
 `server_icons` stores the server ID, pack name and submission state. A
 successful create is recorded, not proof the emoji is still present. A
-definite refusal allows a new attempt from **Icons only**. A lost response
+definite refusal allows a new attempt from **Review icons**. After a permission
+or rate-limit refusal, Quesadilla reuses the upload for that server and name.
+A lost response
 or crash during creation leaves a pending record to prevent duplicate
 requests. Check the server before resolving such a record. If you remove
 an emoji manually, Quesadilla won't automatically recreate it. This build

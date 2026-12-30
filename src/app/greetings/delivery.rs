@@ -11,6 +11,7 @@ use torero::events::{GatewayEvent, MemberEvent};
 use torero::ids::{MatadorId, ServerId};
 
 use super::{Kind, Store};
+use crate::app::logbook::Event;
 use crate::config::ServerSettings;
 use crate::error::Result;
 
@@ -77,6 +78,32 @@ impl Delivery {
                 continue;
             }
             if !recent.accept(&job) {
+                continue;
+            }
+            let pool = self.store.pool();
+            let (event, action) = match job.kind {
+                Kind::Welcome => (Event::Join, "member.join"),
+                Kind::Goodbye => (Event::Leave, "member.leave"),
+            };
+            self.settings.logbook.send(
+                &job.member.server_id,
+                event,
+                None,
+                Some(&job.member.user_id),
+                action,
+            );
+            let blocked = if job.kind == Kind::Welcome {
+                crate::app::guard::on_join(
+                    &pool,
+                    &job.member,
+                    job.arrived.elapsed(),
+                    &self.settings.logbook,
+                )
+                .await
+            } else {
+                crate::app::guard::frozen(&pool, &job.member.server_id).await
+            };
+            if !matches!(blocked, Ok(false)) {
                 continue;
             }
             let onboard = async {

@@ -10,6 +10,8 @@ use torero::ids::{MatadorId, ServerId};
 use super::EnvironmentValues;
 use crate::app::commands::Announcers;
 use crate::app::language::Languages;
+use crate::app::logbook::Logbook;
+use crate::app::navigation::Navigation;
 use crate::error::{QuesadillaError, Result};
 
 pub(super) const ADMINS: &str = "MATADOR_CONFIG_ADMINS";
@@ -28,11 +30,14 @@ pub(super) const ROLES: &str = "MATADOR_ROLES_PICTURE";
 pub(super) const MODERATION: &str = "MATADOR_MODERATION_PICTURE";
 pub(super) const FAQ: &str = "MATADOR_FAQ_PICTURE";
 pub(super) const BACKUP: &str = "MATADOR_BACKUP_PICTURE";
+pub(super) const ARRIVAL: &str = "MATADOR_ARRIVAL_PICTURE";
+pub(super) const GUARD: &str = "MATADOR_GUARD_PICTURE";
 pub(super) const LASTFM: &str = "LASTFM_API_KEY";
 
 #[derive(Clone)]
 pub(crate) struct Admins {
     explicit: Arc<HashSet<(ServerId, MatadorId)>>,
+    pub(crate) public: bool,
     pub(crate) directory: ServerCache,
 }
 
@@ -48,7 +53,7 @@ impl Admins {
     }
 
     pub(crate) fn serves(&self, server: &ServerId) -> bool {
-        self.explicit.is_empty() || self.explicit.iter().any(|(s, _)| s == server)
+        self.public || self.explicit.is_empty() || self.explicit.iter().any(|(s, _)| s == server)
     }
 
     pub(crate) fn permits(&self, ids: &InteractionContextIds) -> bool {
@@ -57,8 +62,11 @@ impl Admins {
         else {
             return false;
         };
-        if !self.explicit.is_empty() {
-            return self.explicit.contains(&(server.clone(), person.clone()));
+        if self.explicit.contains(&(server.clone(), person.clone())) {
+            return true;
+        }
+        if !self.public && !self.explicit.is_empty() {
+            return false;
         }
         // Only a current administrator grant can qualify. The directory narrows
         // that grant to the owner of this server; it cannot grant access alone.
@@ -88,6 +96,10 @@ pub struct ServerSettings {
     pub(crate) moderation_art: Option<String>,
     pub(crate) faq_art: Option<String>,
     pub(crate) backup_art: Option<String>,
+    pub(crate) arrival_art: Option<String>,
+    pub(crate) guard_art: Option<String>,
+    pub(crate) navigation: Navigation,
+    pub(crate) logbook: Logbook,
     pub(crate) lastfm_key: Option<String>,
     pub(crate) publishers: Announcers,
 }
@@ -122,6 +134,8 @@ impl ServerSettings {
                 || input.moderation_picture.is_some()
                 || input.faq_picture.is_some()
                 || input.backup_picture.is_some()
+                || input.arrival_picture.is_some()
+                || input.guard_picture.is_some()
             {
                 return Err(invalid(
                     ADMINS,
@@ -130,6 +144,7 @@ impl ServerSettings {
             }
             return Ok(None);
         };
+        let public = admins.split(',').next() == Some("public");
         let admins = administrators(admins)?;
         let database = input
             .database_url
@@ -154,6 +169,7 @@ impl ServerSettings {
         Ok(Some(Self {
             languages: Languages::default(),
             admins: Admins {
+                public,
                 explicit: Arc::new(admins),
                 directory: ServerCache::with_limit(cache_limit.unwrap_or(100_000)),
             },
@@ -172,6 +188,10 @@ impl ServerSettings {
             moderation_art: picture(MODERATION, input.moderation_picture)?,
             faq_art: picture(FAQ, input.faq_picture)?,
             backup_art: picture(BACKUP, input.backup_picture)?,
+            arrival_art: picture(ARRIVAL, input.arrival_picture)?,
+            guard_art: picture(GUARD, input.guard_picture)?,
+            navigation: Navigation::default(),
+            logbook: Logbook::default(),
             lastfm_key: lastfm_key.map(str::to_owned),
             publishers: Announcers::default(),
         }))
@@ -186,7 +206,7 @@ impl ServerSettings {
     }
 
     pub(crate) fn servers(&self) -> Option<HashSet<ServerId>> {
-        (!self.admins.explicit.is_empty()).then(|| {
+        (!self.admins.public && !self.admins.explicit.is_empty()).then(|| {
             self.admins
                 .explicit
                 .iter()
@@ -197,17 +217,17 @@ impl ServerSettings {
 }
 
 pub(super) fn administrators(value: &str) -> Result<HashSet<(ServerId, MatadorId)>> {
-    if value == "owner" {
+    if matches!(value, "owner" | "public") {
         return Ok(HashSet::new());
     }
     let error = || {
         invalid(
             ADMINS,
-            "expected owner or up to 256 distinct server_id:person_id pairs",
+            "expected owner, public, or up to 256 distinct server_id:person_id pairs optionally prefixed with public,",
         )
     };
     let mut entries = HashSet::new();
-    for pair in value.split(',') {
+    for pair in value.strip_prefix("public,").unwrap_or(value).split(',') {
         let (server, person) = pair.split_once(':').ok_or_else(error)?;
         let key = (
             ServerId::parse(server).map_err(|_| error())?,

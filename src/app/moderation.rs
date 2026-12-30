@@ -9,6 +9,7 @@ use torero::ids::MatadorId;
 use torero::{Command, Context, Reply, Result, Router};
 
 use super::language::tr;
+use super::logbook::Event;
 use super::session::{self, Pending, Scope};
 use super::ui;
 use crate::config::ServerSettings;
@@ -153,7 +154,10 @@ impl Moderation {
                 .await);
         }
         let reply = match op {
-            [""] => overview(self.settings.moderation_art.as_deref()),
+            [""] => self
+                .settings
+                .navigation
+                .show(ctx, overview(self.settings.moderation_art.as_deref())),
             ["new"] => {
                 if !self.pending.offer(&scope, ctx, Action::Form).await {
                     return Ok(session::stale());
@@ -215,7 +219,7 @@ impl Moderation {
 
     async fn apply(&self, scope: &Scope, id: &str, action: Action) -> sqlx::Result<Reply> {
         let server = scope.server.as_str();
-        let (result, member) = match action {
+        let (result, member, op) = match action {
             Action::Issue(member, reason) if self.eligible(scope, &member) => {
                 let result=sqlx::query(
                     "INSERT INTO server_warnings(server_id,warning_id,member_id,moderator_id,reason,created_at)
@@ -223,7 +227,7 @@ impl Moderation {
                 )
                     .bind(server).bind(id).bind(member.as_str()).bind(scope.person.as_str())
                     .bind(reason).bind(session::now()).execute(&self.pool).await?;
-                (result, member)
+                (result, member, "warn")
             }
             Action::Revoke(warning, member) => {
                 let result = sqlx::query(
@@ -236,13 +240,16 @@ impl Moderation {
                 .bind(warning)
                 .execute(&self.pool)
                 .await?;
-                (result, member)
+                (result, member, "warn.revoke")
             }
             _ => return Ok(session::stale()),
         };
         if result.rows_affected() != 1 {
             return Ok(session::stale());
         }
+        self.settings
+            .logbook
+            .staff(scope, Event::Warning, Some(&member), op);
         Ok(self.history(scope, &member, true, 0).await?.update())
     }
 

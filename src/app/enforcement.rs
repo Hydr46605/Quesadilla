@@ -10,6 +10,7 @@ use torero::ids::MatadorId;
 use torero::{Client, Command, Context, Reply, Result, Router};
 
 use super::language::tr;
+use super::logbook::Event;
 use super::session::{self, Pending, Scope};
 use super::ui;
 use crate::config::ServerSettings;
@@ -272,7 +273,7 @@ impl Service {
             return Ok(session::stale());
         }
         let server = self.client.server(&scope.server);
-        let member = server.member(review.target);
+        let member = server.member(review.target.clone());
         let result = match review.op {
             Operation::Kick => member.kick().await,
             Operation::Ban => member.ban().await,
@@ -288,6 +289,14 @@ impl Service {
         .bind(id)
         .execute(&self.pool)
         .await?;
+        let kind = match review.op {
+            Operation::Kick => Event::Kick,
+            Operation::Ban => Event::Ban,
+            Operation::Unban => Event::Unban,
+        };
+        self.settings
+            .logbook
+            .staff(&scope, kind, Some(&review.target), review.op.name());
         Ok(ui::note(
             tr("Confirmed by Matador", "Conferma ricevuta da Matador"),
             &format!("{} · {}", review.op.label(), review.label),

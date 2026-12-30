@@ -12,6 +12,7 @@ use torero::ids::{MatadorId, ServerId};
 use torero::{Client, Command, Context, Router};
 
 use super::language::tr;
+use super::logbook::Event;
 use super::session::{self, Pending, Scope};
 use crate::config::ServerSettings;
 
@@ -90,6 +91,32 @@ impl Rule {
 struct Policy {
     revision: i64,
     rules: Vec<Rule>,
+}
+
+pub(super) async fn automatic_count(pool: &AnyPool, server: &ServerId) -> Result<usize> {
+    Ok(Policy::load(pool, server)
+        .await?
+        .rules
+        .iter()
+        .filter(|rule| rule.automatic)
+        .count())
+}
+
+pub(super) async fn offered(pool: &AnyPool, server: &ServerId, role: &MatadorId) -> Result<bool> {
+    Ok(Policy::load(pool, server)
+        .await?
+        .rules
+        .iter()
+        .any(|rule| &rule.role == role))
+}
+
+pub(super) async fn offered_roles(pool: &AnyPool, server: &ServerId) -> Result<Vec<MatadorId>> {
+    Ok(Policy::load(pool, server)
+        .await?
+        .rules
+        .into_iter()
+        .map(|r| r.role)
+        .collect())
 }
 
 impl Policy {
@@ -226,7 +253,10 @@ impl Assignment<'_> {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        let outcome = if !self.eligible(settings) {
+        let outcome = if !self.eligible(settings)
+            || super::guard::reserved(pool, self.server, &self.rule.role).await?
+            || (self.add && super::guard::frozen(pool, self.server).await?)
+        {
             "blocked"
         } else {
             let server = client.server(self.server);
@@ -250,6 +280,16 @@ impl Assignment<'_> {
             .bind(sequence)
             .execute(pool)
             .await?;
+        if outcome == "ok" {
+            let kind = if self.add { Event::Add } else { Event::Remove };
+            settings.logbook.send(
+                self.server,
+                kind,
+                Some(self.person),
+                Some(&self.rule.role),
+                action,
+            );
+        }
         Ok(outcome)
     }
 }

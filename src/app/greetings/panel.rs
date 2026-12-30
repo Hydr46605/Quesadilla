@@ -1,4 +1,5 @@
 mod channels;
+mod first;
 mod hub;
 mod setup;
 mod view;
@@ -109,6 +110,7 @@ impl Panel {
         router.command(definition(), handler.clone())?;
         router.command(super::setup(), handler.clone())?;
         router.button(SETUP, handler.clone())?;
+        router.button("setup-icons", handler.clone())?;
         router.button(OPEN, handler.clone())?;
         router.button("cfg", handler.clone())?;
         router.menu("cfg", handler.clone())?;
@@ -129,7 +131,15 @@ impl Panel {
                 ),
             ));
         };
-        if !self.settings.admins.permits(ids) {
+        if !self.settings.admins.permits(ids)
+            && !crate::app::guard::can_setup(&self.store.pool(), &self.settings, ids).await
+        {
+            if self.settings.admins.public {
+                return Ok(ui::note(tr("Cannot verify access", "Verifica non riuscita"),
+                    tr("Ask the owner to run /setup in a server channel. Check /permissions if Matador did not send admin access.",
+                       "Chiedi al proprietario di usare /setup in un canale del server. Controlla /permissions se Matador non ha inviato i permessi."))
+                    .with_button(ui::button("utility-permissions",tr("Your permissions", "I tuoi permessi"))));
+            }
             return Ok(ui::note(
                 tr("Admin access needed", "Serve un amministratore"),
                 tr(
@@ -139,7 +149,15 @@ impl Panel {
             ));
         }
         let owner = (server.clone(), person.clone());
+        if ctx.name() == Some("setup-icons") {
+            return self
+                .offer_icons(ctx, owner, channel, Step::Icons(setup::Origin::Setup))
+                .await;
+        }
         if matches!(ctx.name(), Some("setup" | SETUP)) {
+            if self.settings.admins.public {
+                return self.enter(ctx, owner, channel).await;
+            }
             return self.start(ctx, owner, channel).await;
         }
         if ctx.kind() == Some(InteractionKind::Chat) {
@@ -337,7 +355,7 @@ impl Panel {
         origin: setup::Origin,
     ) -> Result<Reply> {
         let id = ctx.interaction_id();
-        let reply = view::language(id)?;
+        let reply = view::language(id, self.settings.arrival_art.as_deref())?;
         self.remember(
             owner,
             channel,
@@ -346,7 +364,7 @@ impl Panel {
             None,
         )
         .await;
-        Ok(reply.update())
+        Ok(self.settings.navigation.show(ctx, reply))
     }
 
     async fn open_greeting(

@@ -208,6 +208,8 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         ("roles", "ROLES"),
         ("moderation", "MODERATION"),
         ("faq", "FAQ"),
+        ("arrival", "ARRIVAL"),
+        ("guard", "GUARD"),
         ("backup", "BACKUP"),
     ] {
         let ext = if scene == "icons" { "png" } else { "gif" };

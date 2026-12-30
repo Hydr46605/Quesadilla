@@ -149,8 +149,9 @@ jobs:
           mkdir -p "$staging"
           cp "target/${target}/release/quesadilla" "${staging}/quesadilla"
           cp .env.example LICENSE README.md "$staging/"
-          mkdir -p "$staging/assets/brand"
-          cp assets/brand/{NOTICE.md,avatar.gif,moonrise.gif} "$staging/assets/brand/"
+          mkdir -p "$staging/assets/brand" "$staging/docs"
+          cp assets/brand/{NOTICE.md,banner.png,avatar.gif,moonrise.gif} "$staging/assets/brand/"
+          cp docs/{ai-assisted.svg,greetings.md,guard.md,verification.md} "$staging/docs/"
           chmod +x "${staging}/quesadilla"
           tar -C release-artifacts -czf "release-artifacts/${package}.tar.gz" "$package"
           rm -rf "$staging"
@@ -177,7 +178,9 @@ jobs:
           Copy-Item "LICENSE" "$staging/LICENSE"
           Copy-Item "README.md" "$staging/README.md"
           New-Item -ItemType Directory -Force -Path "$staging/assets/brand" | Out-Null
-          Copy-Item -Path "assets/brand/NOTICE.md","assets/brand/avatar.gif","assets/brand/moonrise.gif" -Destination "$staging/assets/brand/"
+          Copy-Item -Path "assets/brand/NOTICE.md","assets/brand/banner.png","assets/brand/avatar.gif","assets/brand/moonrise.gif" -Destination "$staging/assets/brand/"
+          New-Item -ItemType Directory -Force -Path "$staging/docs" | Out-Null
+          Copy-Item -Path "docs/ai-assisted.svg","docs/greetings.md","docs/guard.md","docs/verification.md" -Destination "$staging/docs/"
           Compress-Archive -Path $staging -DestinationPath $archive
           Remove-Item -Recurse -Force $staging
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()

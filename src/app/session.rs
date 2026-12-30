@@ -19,6 +19,21 @@ pub(super) struct Scope {
 }
 
 impl Scope {
+    pub async fn activated(&self, settings: &ServerSettings, pool: &sqlx::AnyPool) -> bool {
+        if !settings.admins.public || settings.admins.assignees(&self.server).next().is_some() {
+            return true;
+        }
+        let lookup = sqlx::query_scalar::<_, i64>(
+            "SELECT revision FROM setup_checklists WHERE server_id=$1",
+        )
+        .bind(self.server.as_str())
+        .fetch_optional(pool);
+        matches!(
+            tokio::time::timeout(Duration::from_millis(300), lookup).await,
+            Ok(Ok(Some(_)))
+        )
+    }
+
     pub fn current(ctx: &Context, settings: &ServerSettings) -> Option<Self> {
         let ids = ctx.ids();
         let server = ids.server_id.clone()?;

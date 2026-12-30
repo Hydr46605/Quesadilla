@@ -5,6 +5,59 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.13.1] - 2026-12-30
+
+### First Steps and Guard
+
+This is the first public release since 2.12.0. It includes 2.13.0 and the
+setup, logging and navigation fixes in 2.13.1.
+
+- Server owners can choose a language, save a setup checklist and review
+  bot permissions. Existing administrator assignments still work.
+- `/verify` uses a private image challenge and a dedicated role. The
+  [arrival](https://github.com/Hydr46605/Quesadilla/blob/v2.13.1/assets/brand/arrival.gif)
+  and [guard](https://github.com/Hydr46605/Quesadilla/blob/v2.13.1/assets/brand/guard.gif)
+  scenes are included in the bot.
+- `/access` delegates individual actions to staff roles. `/guard` provides
+  a private log and opt-in raid protection. `/mass` and `/lockdown` require
+  explicit grants, current Matador permissions and confirmation.
+
+### Setup and private navigation
+
+- `/setup` now opens **Log channels** and **Verification**. Owners can
+  route 13 event types independently per channel, choose a dedicated role
+  and confirm a panel in another text channel. Existing servers start
+  without channel notifications.
+- Quesadilla asks Matador to withdraw the previous private navigation page
+  for the same member, server and channel. If the client keeps it visible,
+  use **Dismiss**. Public posts and unrelated replies are left alone.
+- Show one setup summary. Review permissions separately without saving again.
+  Skip the permission check when no shortcuts are selected.
+- Illustrate the setup steps, about, language, security and permission views.
+  Remove both installation links from servers that already have Quesadilla.
+
+### Upgrade
+
+Stop older listeners and back up storage before migrating. From 2.12.0,
+apply migrations 0013–0017. From 2.13.0, only 0017 is new. Compare
+`--commands` offline before using `--register`, which replaces the selected
+catalog. Use `--upload-art` separately for missing pictures.
+
+Public onboarding is opt-in. Verify owner recognition on a test server
+before enabling it. See the
+[operator guide](https://github.com/Hydr46605/Quesadilla/blob/v2.13.1/docs/guard.md)
+for access rules, verification roles, log routing and recovery.
+
+## [2.13.0] - 2026-12-30
+
+### First Steps and Guard
+
+- Opt-in `public` onboarding keeps existing administrator pairs. New servers can save a language, choose shortcuts, check the bot's visible roles and resume `/setup`. Owner recognition still requires validation on Matador.
+- `/verify` offers a native panel, a private six-character image challenge and a dedicated non-privileged role. Two new animated scenes illustrate arrival and verification.
+- `/access` maps server roles to individual staff actions. `/guard` shows the security log and opt-in join protection. `/mass` and `/lockdown` require separate grants, current native permissions and confirmation.
+- `/permissions` separates user flags from bot role evidence. Icon retries reuse uploads after permission and rate-limit refusals. Unconfirmed creation requests are not repeated.
+- Back up storage before migrations 0013–0016. Compare `--commands` offline before registration. Upload missing artwork separately. Read the [operator guide](docs/guard.md) before enabling staff actions.
+
 ## [2.12.0] - 2026-12-30
 
 ### Moonrise

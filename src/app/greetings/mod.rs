@@ -1,7 +1,7 @@
 mod delivery;
 mod icons;
 mod panel;
-mod store;
+pub(super) mod store;
 mod template;
 #[cfg(test)]
 mod tests;
@@ -32,6 +32,7 @@ pub fn configured_catalog(router: &Router, enabled: bool, lastfm: bool) -> Vec<C
         commands.push(setup());
         commands.push(definition());
         commands.push(super::utility::server_command());
+        commands.extend(super::guard::commands());
         commands.extend(super::moderation::commands());
         commands.extend(super::enforcement::commands());
         commands.push(super::automod::command());
@@ -67,8 +68,15 @@ pub(super) async fn install(
     client: &Client,
 ) -> Result<(Delivery, Installer)> {
     let store = Store::open(&settings.database).await?;
+    settings.navigation.start(client.clone());
+    settings.logbook.start(
+        store.pool(),
+        settings.admins.directory.clone(),
+        client.clone(),
+    );
     let settings = Arc::new(settings);
     let installer = Panel::register(router, store.clone(), settings.clone())?;
+    super::guard::register(router, settings.clone(), store.pool(), client.clone())?;
     super::moderation::register(router, settings.clone(), store.pool())?;
     super::enforcement::register(router, settings.clone(), store.pool(), client.clone())?;
     super::automod::register(router, settings.clone(), client.clone())?;

@@ -73,6 +73,8 @@ pub struct EnvironmentValues<'a> {
     pub moderation_picture: Option<&'a str>,
     pub faq_picture: Option<&'a str>,
     pub backup_picture: Option<&'a str>,
+    pub arrival_picture: Option<&'a str>,
+    pub guard_picture: Option<&'a str>,
     pub lastfm_key: Option<&'a str>,
     pub help_picture: Option<&'a str>,
     pub ping_picture: Option<&'a str>,
@@ -161,6 +163,8 @@ impl AppConfig {
         let moderation_picture = image(server::MODERATION, config_admins.is_some())?;
         let faq_picture = image(server::FAQ, config_admins.is_some())?;
         let backup_picture = image(server::BACKUP, config_admins.is_some())?;
+        let arrival_picture = image(server::ARRIVAL, config_admins.is_some())?;
+        let guard_picture = image(server::GUARD, config_admins.is_some())?;
         let lastfm_key = setting(server::LASTFM, file)?;
         let help_picture = image(HELP_PICTURE, true)?;
         let ping_picture = image(PING_PICTURE, true)?;
@@ -191,6 +195,8 @@ impl AppConfig {
             moderation_picture: moderation_picture.as_deref(),
             faq_picture: faq_picture.as_deref(),
             backup_picture: backup_picture.as_deref(),
+            arrival_picture: arrival_picture.as_deref(),
+            guard_picture: guard_picture.as_deref(),
             lastfm_key: lastfm_key.as_deref(),
             help_picture: help_picture.as_deref(),
             ping_picture: ping_picture.as_deref(),

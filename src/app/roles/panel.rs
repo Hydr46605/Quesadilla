@@ -184,6 +184,9 @@ impl Roles {
                 }
                 Some(Review::Configure(v, rule, enable)) if manage && v == rev => {
                     if enable {
+                        if crate::app::guard::reserved(&self.pool, id, &rule.role).await? {
+                            return Ok(session::denied());
+                        }
                         if !rule.current(&server, id)
                             || policy.rules.iter().any(|r| r.role == rule.role)
                         {
@@ -223,7 +226,10 @@ impl Roles {
                     "Il proprietario configurato deve avere il permesso di gestire i ruoli in questo canale.",
                 ),
             ),
-            ["settings"] => settings(&policy, &server, id, self.settings.roles_art.as_deref()),
+            ["settings"] => self.settings.navigation.show(
+                ctx,
+                settings(&policy, &server, id, self.settings.roles_art.as_deref()),
+            ),
             ["log"] => self.log(id).await?,
             ["choose", mode, page] if matches!(*mode, "join" | "optional" | "stop") => {
                 let Ok(page) = page.parse::<u16>() else {

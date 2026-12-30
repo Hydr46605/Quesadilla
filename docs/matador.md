@@ -12,6 +12,16 @@ The [verification guide](verification.md) separates the read-only probe from tes
 
 For 2.3.0, the [community media client](https://github.com/Bjarnos/matador-chat/blob/97f286d1fb3a296d4dce6e04ad9c77fd6df53063/matador/api.py#L338-L347) describes `POST /api/v1/media` and a download path without the `u-` prefix. Torero calls the upload method `upload_avatar`; it does not edit the profile. Quesadilla sends the returned name as `picture`, not as a channel attachment. Acceptance of these names on interaction cards still needs a live test. The experimental owner policy assumes a top-level per-interaction `permissions` mask for the actor. The published bot guide does not guarantee that field. Do not enable this policy on a production server without confirming its semantics.
 
+## Invitation evidence
+
+The web portal's OAuth2 generator includes `client_id`, `scope` and
+`permissions` in `/authorize`. Its bot permission choices include message,
+file, role, kick and ban permissions. The guide lists `bot` and `commands`
+as installation scopes. This is evidence for a request, not for what a
+server grants. No separate permission for creating emoji was established.
+The `public` onboarding policy has the same interaction-mask prerequisite
+as experimental `owner`. Never infer that mask from `READY` or `needs`.
+
 ## Sources
 
 - Public Matador site and [developer documentation](https://matador.chat/developers/docs), including the embedded *Building on Matador* text in web build `e3066297e521`

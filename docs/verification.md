@@ -2,6 +2,46 @@
 
 Run the [local checks](../README.md#verification) first. Use a dedicated bot and disposable servers for tests that register commands or post messages.
 
+## 2.13.1 navigation and destinations
+
+- Run `cargo test --locked --test runtime guard::`. The mock gateway
+  checks a failed private withdrawal, cross-channel and cross-user isolation,
+  per-event channel choices across restart, and role and destination changes
+  between preview and confirmation. No production channel is contacted.
+- On a test server, switch from `/about` to `/permissions` and `/setup` in
+  one channel. Check that the last private page remains usable. Keep another
+  user's private page and a public `/ping` visible as controls. Older pages
+  from a previous listener may still need **Dismiss**.
+- Configure two restricted channels with disjoint log events. Check that
+  member IDs go only to the intended channel and warning reasons stay private.
+  Preview a verification panel in a third channel. Cancel once before
+  confirming. Only the confirmed panel should appear there.
+
+## 2.13.0 local checks
+
+- `cargo test --locked --test runtime guard::` runs a loopback gateway and
+  Wiremock. It checks public setup over three listener starts, missing
+  context, explicit grants, revocation, a refused batch, lockdown and
+  restoration, private verification and a changed verification role.
+- `cargo test --locked --lib guard` covers bounded selections, preserving
+  unrelated bits, distinct join counts, PNG upload, attempts, expiry,
+  channel and server isolation, replay and case-insensitive answers.
+- `cargo test --locked first_steps_upgrade` starts at migration 0012 with
+  existing tenants. Run the ignored PostgreSQL test only on an empty,
+  dedicated database: the ticket lifecycle uses fixed fixture IDs.
+- A local rehearsal exercised 103 PostgreSQL interactions and 104 on
+  SQLite, including simulated bulk writes, eight languages and a public
+  panel followed by a private challenge. After one incorrect answer,
+  entering the correct code in lowercase on SQLite produced exactly one
+  role request for the configured member. The simulated client rendered 53 scenes at
+  390 and 1350 px. The four previous greeting image failures were rechecked
+  from their saved fixture payloads with eager image decoding.
+- Before enabling public onboarding, check actual owner and non-owner
+  command, menu, button and form permissions in a disposable server.
+  Confirm role hierarchy, challenge images, invite grants, emoji creation,
+  `SERVER_UPDATE` after edits and recovery using a separate staff account.
+  Do not use the primary server for destructive tests.
+
 ## 2.12.0 release checks
 
 - Test `--set-avatar`, `--set-banner` and `--set-status` against loopback

@@ -62,6 +62,9 @@ pub(super) fn install(
             let Some(scope) = Scope::current(&ctx, &music.settings) else {
                 return Ok(session::denied());
             };
+            if !scope.activated(&music.settings, &music.pool).await {
+                return Ok(session::denied());
+            }
             let result = timeout(Duration::from_secs(3), music.handle(&ctx, &scope)).await;
             let reply = match result {
                 Ok(Ok(reply)) => reply,

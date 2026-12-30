@@ -131,7 +131,23 @@ pub(super) fn register(
                     reply.with_button(ui::button(HELP, tr("← Help", "← Guida")))
                 }
                 Some("id" | IDS) => identifiers(&ctx),
-                Some("permissions" | "utility-permissions") => permission_report(&ctx),
+                Some("permissions" | "utility-permissions") => {
+                    let report = permission_report(
+                        &ctx,
+                        settings.as_ref().and_then(|s| s.channel_art.as_deref()),
+                    );
+                    if ctx.ids().server_id.is_some() {
+                        report.with_button(ui::button(
+                            "utility-bot",
+                            tr("Bot permissions", "Permessi del bot"),
+                        ))
+                    } else {
+                        report
+                    }
+                }
+                Some("utility-bot") => {
+                    super::permissions::report(&directory, &ctx, settings.as_deref())?
+                }
                 Some("member" | "utility-member") => profile(&directory, &ctx, admin),
                 Some("channel" | "utility-channel") => channel_info(&directory, &ctx),
                 Some("choose") => pick(ctx.text_option("options").unwrap_or_default()),
@@ -151,11 +167,20 @@ pub(super) fn register(
                     ),
                 ),
             };
-            Ok(if ctx.is_command() {
-                reply
-            } else {
-                reply.update()
-            })
+            Ok(
+                if let Some(s) = &settings
+                    && matches!(
+                        ctx.name(),
+                        Some(OPEN | "permissions" | "utility-permissions" | "utility-bot")
+                    )
+                {
+                    s.navigation.show(&ctx, reply)
+                } else if ctx.is_command() {
+                    reply
+                } else {
+                    reply.update()
+                },
+            )
         }
     });
     for cmd in [
@@ -181,6 +206,7 @@ pub(super) fn register(
         "utility-channel",
         "utility-member",
         "utility-permissions",
+        "utility-bot",
         "coin-again",
         "play-rps",
     ] {
@@ -321,14 +347,15 @@ fn profile(directory: &ServerCache, ctx: &Context, admin: bool) -> Reply {
     ui::private(card).with_button(ui::button(OPEN, tr("Utility", "Strumenti")))
 }
 
-fn permission_report(ctx: &Context) -> Reply {
+fn permission_report(ctx: &Context, picture: Option<&str>) -> Reply {
     let Some(mask) = ctx.ids().permissions else {
-        return ui::note(
+        return ui::scene(
             tr("Permissions unavailable", "Permessi non disponibili"),
             tr(
                 "Matador did not send permissions for this interaction.",
                 "Matador non ha inviato i permessi per questa interazione.",
             ),
+            picture,
         );
     };
     let mut card=Card::new().title(tr("Your permissions","I tuoi permessi")).text(tr(
@@ -372,7 +399,8 @@ fn permission_report(ctx: &Context) -> Reply {
             },
         );
     }
-    ui::private(card).with_button(ui::button(OPEN, tr("Utility", "Strumenti")))
+    ui::private(ui::illustrated(card, picture).expect("validated channel picture"))
+        .with_button(ui::button(OPEN, tr("Utility", "Strumenti")))
 }
 
 fn identifiers(ctx: &Context) -> Reply {

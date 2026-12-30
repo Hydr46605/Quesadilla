@@ -70,7 +70,12 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | `/server` | Show configured admins the visible channel, role and emoji counts. |
 | `/channel` | Check the current channel and the message permissions Matador supplied. |
 | `/member` | Show your server profile. Configured admins can select another member. |
-| `/permissions` | Inspect the permission flags Matador sent with this interaction. |
+| `/permissions` | Compare your interaction flags with visible bot roles, without testing writes. |
+| `/verify` | Read a private image code. Owners can select a dedicated role and publish a verification panel. |
+| `/guard` | Review join protection, lockdown status and the private security log. Owners can route event summaries to selected channels. |
+| `/access` | View the server's role-to-action graph. The owner can edit grants with `role:`. |
+| `/mass` | Review up to ten member IDs for a single role change, kick, ban or unban. |
+| `/lockdown` | Review a change to the base role or restore its saved permissions. |
 | `/roll` | Roll a die privately. Default: six sides. Range: 2 to 1000. |
 | `/choose` | Pick from 2 to 10 comma-separated alternatives. |
 | `/flip` | Toss a coin privately. Choose **Flip again** to update the result. |
@@ -125,7 +130,7 @@ restart the listener. Without a key the command is omitted.
 
 ## Card images
 
-Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [fifteen looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin, skipping keys already in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
+Cards work without illustrations. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [seventeen looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin, skipping keys already in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
 
 The installer skips existing keys. To update one scene or use its still PNG, run `quesadilla --upload-image FILE` and set the corresponding picture variable for the listener. This keeps the previous key available if you want to switch back.
 
@@ -144,6 +149,15 @@ profile before and after the change. Starting a listener never edits it.
 Clients may pause GIFs according to their motion preferences.
 
 ## Server greetings
+
+As the server owner, use **/setup → Log channels** to choose which events
+go to each staff channel. Use **/setup → Verification** to pick the role,
+choose the destination and confirm the panel preview.
+
+For [first-run setup, member verification and staff permissions](docs/guard.md),
+start on a test server. Existing private installations keep their access lists.
+The optional `public` mode still needs live validation of Matador's interaction
+mask. Neither invite links nor role snapshots prove access.
 
 Set `MATADOR_CONFIG_ADMINS=123:456` with your server and person IDs. Use `--commands` and `--check` to inspect the setup offline. Register once when adding or removing `/config` or `/setup`, then start a listener with the same settings. Installation does not enable greetings or create emoji.
 
@@ -219,7 +233,8 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `MATADOR_SHOWCASE_NEEDS` | Nonzero decimal Matador permission mask to enable the `/showcase` demo. Zero or omitted disables it. Never infer permissions from another platform. |
 | `MATADOR_HELP_PICTURE`, `MATADOR_PING_PICTURE` | Existing Matador media keys for the guide and uptime card, independent of server settings. |
 | `MATADOR_ANNOUNCERS` | Up to 128 comma-separated `server_id:person_id` pairs. No spaces or duplicate servers. Omit to disable `/announce`. |
-| `MATADOR_CONFIG_ADMINS` | Up to 256 distinct `server_id:person_id` pairs without spaces. The experimental `owner` alternative is for testing only, not a fallback for an explicit list. |
+| `MATADOR_CONFIG_ADMINS` | Up to 256 distinct `server_id:person_id` pairs without spaces. Experimental alternatives: `owner`, `public`, or `public,123:456` to keep explicit assignments alongside owner onboarding. |
+| `MATADOR_ARRIVAL_PICTURE`, `MATADOR_GUARD_PICTURE` | Optional media keys for first-run setup and verification. `--upload-art` installs missing images. |
 | `QUESADILLA_DATABASE_URL` | Defaults to `sqlite://quesadilla.sqlite3?mode=rwc` when administrators are configured. Use a dedicated PostgreSQL database across machines. |
 | `MATADOR_WELCOME_PICTURE`, `MATADOR_GOODBYE_PICTURE` | Optional Matador media keys for the two Signature cards. No file uploads at startup. |
 | `MATADOR_ICONS_PICTURE` | Optional media key for the preview in `/setup`, not an emoji identifier. |

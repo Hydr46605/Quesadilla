@@ -65,14 +65,33 @@ impl Store {
         Ok(result.rows_affected() == 1)
     }
 
-    pub async fn finish_icon(&self, server: &ServerId, name: &str, added: bool) -> Result<()> {
+    pub async fn retry_picture(&self, server: &ServerId, name: &str) -> Result<Option<String>> {
+        sqlx::query_scalar(
+            "SELECT retry_picture FROM server_icons WHERE server_id=$1 AND name=$2
+            AND state='refused' AND retry_picture IS NOT NULL",
+        )
+        .bind(server.as_str())
+        .bind(name)
+        .fetch_optional(&self.0)
+        .await
+        .map_err(|_| QuesadillaError::ServerSettings)
+    }
+
+    pub async fn finish_icon(
+        &self,
+        server: &ServerId,
+        name: &str,
+        added: bool,
+        retry_picture: Option<&str>,
+    ) -> Result<()> {
         sqlx::query(
-            "UPDATE server_icons SET state = $1
+            "UPDATE server_icons SET state = $1, retry_picture = $4
             WHERE server_id = $2 AND name = $3 AND state = 'pending'",
         )
         .bind(if added { "added" } else { "refused" })
         .bind(server.as_str())
         .bind(name)
+        .bind(retry_picture)
         .execute(&self.0)
         .await
         .map_err(|_| QuesadillaError::ServerSettings)?;

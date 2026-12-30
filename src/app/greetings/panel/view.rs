@@ -13,18 +13,19 @@ pub(super) fn control(action: &str, id: &MatadorId) -> Result<ComponentId> {
     ComponentId::parse(&format!("cfg:{action}:{id}"))
 }
 
-pub(super) fn language(id: &MatadorId) -> Result<Reply> {
+pub(super) fn language(id: &MatadorId, picture: Option<&str>) -> Result<Reply> {
     let title = format!(
         "{} · {}",
         tr("Language", "Lingua"),
         Language::current().name()
     );
-    let mut reply = ui::note(
+    let mut reply = ui::scene(
         &title,
         tr(
             "This changes bot replies for everyone on this server. Saved messages stay as written.",
             "La scelta cambia le risposte del bot per tutto il server. I messaggi salvati restano come li hai scritti.",
         ),
+        picture,
     );
     for language in Language::ALL {
         let button = control(language.code(), id)?;

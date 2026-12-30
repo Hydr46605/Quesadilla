@@ -20,6 +20,8 @@ use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 mod contract_fixtures;
+#[path = "scenarios/guard.rs"]
+mod guard;
 #[path = "scenarios/onboarding.rs"]
 mod onboarding;
 use contract_fixtures::contract_client;
@@ -780,6 +782,15 @@ async fn setup_installs_only_missing_icons_after_consent_and_never_replays_uncer
         .expect(2)
         .mount(&server)
         .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/servers/10/emoji"))
+        .and(body_partial_json(json!({"name":"q_wink"})))
+        .respond_with(ResponseTemplate::new(403))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .expect(1)
+        .mount(&server)
+        .await;
     for (name, status) in [("q_wink", 204), ("q_check", 503)] {
         Mock::given(method("POST"))
             .and(path("/api/v1/servers/10/emoji"))
@@ -791,7 +802,7 @@ async fn setup_installs_only_missing_icons_after_consent_and_never_replays_uncer
             .mount(&server)
             .await;
     }
-    for pass in 0..2 {
+    for extra_requests in [2, 3, 0] {
         let run = async {
             let (stream, _) = listener.accept().await.unwrap();
             let mut socket = accept_async(stream).await.unwrap();
@@ -837,7 +848,7 @@ async fn setup_installs_only_missing_icons_after_consent_and_never_replays_uncer
             .await;
             assert_eq!(
                 server.received_requests().await.unwrap().len(),
-                before + 5 + if pass == 0 { 4 } else { 0 }
+                before + 5 + extra_requests
             );
             Ok(())
         };

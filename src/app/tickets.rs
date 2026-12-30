@@ -115,6 +115,9 @@ pub(super) fn register(
             let Some(scope) = Scope::current(&ctx, &service.settings) else {
                 return Ok(session::denied());
             };
+            if !scope.activated(&service.settings, &service.tickets.0).await {
+                return Ok(session::denied());
+            }
             let reply = match timeout(Duration::from_secs(3), service.handle(&ctx, &scope)).await {
                 Ok(Ok(reply)) => reply,
                 _ => session::uncertain(),
@@ -174,7 +177,10 @@ impl Desk {
                 self.list(scope, staff, mode, *status == "closed", page)
                     .await
             }
-            ["settings"] if admin => self.settings_view(scope).await,
+            ["settings"] if admin => Ok(self
+                .settings
+                .navigation
+                .show(ctx, self.settings_view(scope).await?)),
             ["summary"] if staff => self.summary(scope).await,
             ["faq"] => self.articles(scope, None, None).await,
             ["faq", rest @ ..] if admin => self.manage_article(ctx, scope, rest).await,
@@ -315,6 +321,9 @@ impl Desk {
                 return self.save_note(ctx, scope, &id, rev).await;
             }
             Prompt::New(intake) if form => {
+                if super::guard::frozen(&self.tickets.0, &scope.server).await? {
+                    return Ok(super::guard::paused());
+                }
                 let (Some(subject), Some(body)) = (
                     session::input(ctx, "subject", 64).filter(|s| !s.contains('\n')),
                     body,

@@ -43,7 +43,7 @@ fn build(
         directory.clone(),
         &languages,
     )?;
-    about::register(&mut router, directory, &languages)?;
+    about::register(&mut router, config, &languages)?;
     if showcase_needs.bits() != 0 {
         register_showcase(&mut router, showcase_needs)?;
     }

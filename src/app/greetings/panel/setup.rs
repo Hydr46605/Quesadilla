@@ -18,6 +18,7 @@ use crate::app::ui;
 
 pub(super) enum Step {
     Start,
+    First(super::first::Checklist),
     Choose(Plan),
     Interlude(Plan),
     Review(Plan),
@@ -107,6 +108,10 @@ impl Panel {
         step: Step,
         reply: Reply,
     ) -> Result<Reply> {
+        let disposable = matches!(
+            step,
+            Step::Start | Step::First(_) | Step::Choose(_) | Step::Icons(_)
+        );
         self.remember(
             owner,
             channel,
@@ -115,7 +120,9 @@ impl Panel {
             None,
         )
         .await;
-        Ok(if ctx.kind() == Some(InteractionKind::Chat) {
+        Ok(if disposable {
+            self.settings.navigation.show(ctx, reply)
+        } else if ctx.kind() == Some(InteractionKind::Chat) {
             reply
         } else {
             reply.update()
@@ -355,6 +362,8 @@ impl Panel {
         action: &str,
     ) -> Result<Reply> {
         match (step, action) {
+            (Step::First(state), _) => self.first_action(ctx, owner, channel, state, action).await,
+            (Step::Start, "guide") => self.resume(ctx, owner, channel).await,
             (Step::Start, "greetings") => self.choose(ctx, owner, channel, Plan::default()).await,
             (Step::Start, "language") => {
                 self.pick_language(ctx, owner, channel, Origin::Setup).await
@@ -472,9 +481,22 @@ impl Panel {
                 "Vuoi aggiungere le icone e le faccine di Quesadilla al server?",
             )
         };
-        let card = Card::new()
+        let mut card = Card::new()
             .title(tr("Make yourself at home.", "Fai come a casa tua."))
             .text(icons.text(Icon::Happy, text));
+        if let Some(count) = icons.count() {
+            card = card.field(
+                tr("Icons", "Icone"),
+                format!(
+                    "{count}/{} {}",
+                    Icon::ALL.len(),
+                    tr("available", "disponibili")
+                ),
+            );
+        }
+        if !full {
+            card = card.footer(crate::app::permissions::emoji_help());
+        }
         let mut pack = Card::new()
             .title(format!(
                 "{} {}",
@@ -621,13 +643,23 @@ fn report<E>(
         };
         return finish(summary, &status, icons, picture);
     }
-    Ok(ui::private(
+    let mut reply = ui::private(
         Card::new()
             .title(tr("Icon setup paused", "Installazione delle icone sospesa"))
             .text(outcome.message())
             .field(tr("Greetings", "Saluti"), summary),
-    )
-    .with_button(ui::button(OPEN, tr("Server settings", "Impostazioni")))
-    .with_button(ui::button(HELP, tr("Help", "Guida")))
-    .update())
+    );
+    if !matches!(outcome, icons::Outcome::Unconfirmed) {
+        reply = reply.with_button(ui::primary(
+            "setup-icons",
+            tr("Review icons", "Rivedi icone"),
+        ));
+    }
+    Ok(reply
+        .with_button(ui::button(
+            "utility-bot",
+            tr("Bot permissions", "Permessi del bot"),
+        ))
+        .with_button(ui::button(SETUP, tr("Continue", "Continua")))
+        .update())
 }

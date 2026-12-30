@@ -34,15 +34,18 @@ design asset, not a fifth upload.
 | [Night watch](moderation.gif) | 5.76 s, crossing a guarded bridge | [PNG](moderation.png) | `MATADOR_MODERATION_PICTURE` |
 | [Library](faq.gif) | 5.76 s, reading under the stars | [PNG](faq.png) | `MATADOR_FAQ_PICTURE` |
 | [Archive](backup.gif) | 5.76 s, a skyline of moving drawers | [PNG](backup.png) | `MATADOR_BACKUP_PICTURE` |
+| [Arrival](arrival.gif) | 5.76 s, a light on the porch | [PNG](arrival.png) | `MATADOR_ARRIVAL_PICTURE` |
+| [Guard](guard.gif) | 5.76 s, the night guard at the gate | [PNG](guard.png) | `MATADOR_GUARD_PICTURE` |
 
 Each PNG matches the first frame of its GIF. For a still card, upload
 the PNG with `--upload-image` and use the returned key for that scene.
 Run `python assets/brand/setup_scenes.py` for Crossroads, Tea break and Home.
 Run `python assets/brand/stations.py` for Observatory, Cable car and Lighthouse.
 Run `python assets/brand/mail.py` to render the support panel illustration.
-Run `python assets/brand/nightshift.py` for the last four scenes, the
+Run `python assets/brand/nightshift.py` for the roles, moderation, FAQ and archive scenes, the
 [6 s avatar](avatar.gif) and the [8 s profile banner](moonrise.gif).
-The bot embeds all fifteen card GIFs and does not render frames at runtime.
+Run `python assets/brand/arrival.py` for Arrival and Guard.
+The bot embeds all seventeen card GIFs. Verification codes are separate PNGs generated at runtime.
 The two profile loops are separate uploads, never installed by `--upload-art`.
 
 Run `python assets/brand/icons.py` after exporting the sprite sheet. It

@@ -185,33 +185,36 @@ impl Desk {
             .field(tr("Layout","Formato"),if template.compact{tr("Menu","Menu")}else{tr("Buttons","Pulsanti")})
             .field(tr("Additional operators","Operatori aggiunti"),template.agents.len().to_string())
             .footer(tr("Open settings in the destination channel. Changes do not edit old posts.","Apri le impostazioni nel canale di destinazione. I pannelli già pubblicati non cambiano."));
-        Ok(ui::private(header)
-            .with_card(panel)
-            .with_button(ui::primary(
-                "desk:edit:preview",
-                tr("Preview panel", "Anteprima pannello"),
-            ))
-            .with_button(ui::button(
-                "desk:edit:copy",
-                tr("Title and text", "Titolo e testo"),
-            ))
-            .with_button(ui::button("desk:edit:picture", tr("Artwork", "Immagine")))
-            .with_button(ui::button(
-                &format!("desk:edit:layout:{}", template.revision),
-                if template.compact {
-                    tr("Use buttons", "Usa pulsanti")
-                } else {
-                    tr("Use menu", "Usa menu")
-                },
-            ))
-            .with_button(ui::button(
-                "desk:edit:categories",
-                tr("Categories", "Categorie"),
-            ))
-            .with_button(ui::button("desk:edit:team", tr("Operators", "Operatori")))
-            .with_button(ui::button(QUEUE, tr("Staff queue", "Coda dello staff")))
-            .with_button(ui::button(&format!("desk:intake:{rev}"), action))
-            .with_button(ui::button("open-setup", tr("Setup", "Configurazione"))))
+        Ok(ui::private(
+            ui::illustrated(header, self.settings.ticket_art.as_deref())
+                .expect("validated ticket picture"),
+        )
+        .with_card(panel)
+        .with_button(ui::primary(
+            "desk:edit:preview",
+            tr("Preview panel", "Anteprima pannello"),
+        ))
+        .with_button(ui::button(
+            "desk:edit:copy",
+            tr("Title and text", "Titolo e testo"),
+        ))
+        .with_button(ui::button("desk:edit:picture", tr("Artwork", "Immagine")))
+        .with_button(ui::button(
+            &format!("desk:edit:layout:{}", template.revision),
+            if template.compact {
+                tr("Use buttons", "Usa pulsanti")
+            } else {
+                tr("Use menu", "Usa menu")
+            },
+        ))
+        .with_button(ui::button(
+            "desk:edit:categories",
+            tr("Categories", "Categorie"),
+        ))
+        .with_button(ui::button("desk:edit:team", tr("Operators", "Operatori")))
+        .with_button(ui::button(QUEUE, tr("Staff queue", "Coda dello staff")))
+        .with_button(ui::button(&format!("desk:intake:{rev}"), action))
+        .with_button(ui::button("open-setup", tr("Setup", "Configurazione"))))
     }
 
     pub(super) async fn list(

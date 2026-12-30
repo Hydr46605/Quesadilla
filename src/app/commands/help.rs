@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use torero::components::Card;
-use torero::events::InteractionKind;
 use torero::{Context, Reply, Result, Router};
 
 use super::{Announcers, about, announce, ping};
@@ -22,6 +21,10 @@ pub(super) fn register(
         .and_then(|c| c.servers.as_ref())
         .map(|s| s.admins.clone());
     let picture = config.and_then(|c| c.help_picture.clone());
+    let navigation = config
+        .and_then(|c| c.servers.as_ref())
+        .map(|s| s.navigation.clone())
+        .unwrap_or_default();
     let music = config
         .and_then(|c| c.servers.as_ref())
         .is_some_and(|s| s.lastfm_key.is_some());
@@ -47,13 +50,7 @@ pub(super) fn register(
             picture.as_deref(),
             &icons,
         )
-        .map(|reply| {
-            if ctx.kind() == Some(InteractionKind::Button) {
-                reply.update()
-            } else {
-                reply
-            }
-        });
+        .map(|reply| navigation.show(&ctx, reply));
         std::future::ready(reply)
     });
     router.chat("help", "See what you can do here", handler.clone())?;
@@ -204,6 +201,7 @@ fn home(
                 "/warnings",
                 tr("Review your warnings.", "Consulta i tuoi avvisi."),
             );
+        card = card.field("/verify", tr("Verification", "Verifica"));
         if music {
             card = card.field("/lastfm", tr("Recent tracks", "Ascolti recenti"));
         }
@@ -226,6 +224,7 @@ fn home(
     }
     if admin {
         reply = reply
+            .with_button(ui::button("guard", tr("Security", "Sicurezza")))
             .with_button(ui::primary(
                 greetings::SETUP,
                 tr("Start setup", "Configura server"),

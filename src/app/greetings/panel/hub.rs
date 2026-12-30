@@ -103,6 +103,14 @@ impl Panel {
             tr("Auto messages", "Messaggi automatici"),
         )?)
         .with_button(ui::button("roles:settings", tr("Roles", "Ruoli")))
+        .with_button(ui::button(
+            "verify:settings",
+            tr("Verification", "Verifica"),
+        ))
+        .with_button(ui::button(
+            "guard:routes:0",
+            tr("Log channels", "Canali di log"),
+        ))
         .with_button(ui::button("moderate", tr("Moderation", "Moderazione")))
         .with_button(ui::button("desk:settings", tr("Ticket", "Ticket")))
         .with_button(ui::button("desk:faq", "FAQ"))
@@ -120,6 +128,16 @@ impl Panel {
                 tr("Language", "Lingua"),
             )?)
             .with_button(ui::button(HELP, tr("Help", "Guida")));
+        reply = reply
+            .with_button(Button::action(
+                control("guide", id)?,
+                tr("Checklist", "Riepilogo"),
+            )?)
+            .with_button(ui::button(
+                "utility-bot",
+                tr("Bot permissions", "Permessi del bot"),
+            ))
+            .with_button(ui::button("guard", tr("Security", "Sicurezza")));
         self.show_step(ctx, owner, channel, Step::Start, reply)
             .await
     }

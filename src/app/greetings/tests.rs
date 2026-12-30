@@ -435,9 +435,24 @@ async fn icon_claims(store: &Store, server: &ServerId) {
     );
     assert_ne!(a.unwrap(), b.unwrap());
     assert!(!store.claim_icon(server, "q_home").await.unwrap());
-    store.finish_icon(server, "q_home", false).await.unwrap();
+    store
+        .finish_icon(server, "q_home", false, Some("u-pack"))
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .retry_picture(server, "q_home")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("u-pack")
+    );
     assert!(store.claim_icon(server, "q_home").await.unwrap());
-    store.finish_icon(server, "q_home", true).await.unwrap();
+    store
+        .finish_icon(server, "q_home", true, None)
+        .await
+        .unwrap();
+    assert_eq!(store.retry_picture(server, "q_home").await.unwrap(), None);
     assert!(!store.claim_icon(server, "q_home").await.unwrap());
     assert_eq!(
         store.icon_state(server, "q_home").await.unwrap().as_deref(),
@@ -687,6 +702,49 @@ async fn concurrent_writes(store: &Store, server: &ServerId) {
         assert_eq!(saved.revision, version + 1);
         assert_eq!(saved.custom_picture.as_deref(), Some("u-lobby"));
     }
+}
+
+#[tokio::test]
+async fn first_steps_upgrade_preserves_previous_tenants_and_icon_claims() {
+    sqlx::any::install_default_drivers();
+    let pool = sqlx::any::AnyPoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let migrations = sqlx::migrate!("./migrations");
+    migrations.run_to(12, &pool).await.unwrap();
+    sqlx::query("INSERT INTO server_language VALUES ('10','uk')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO server_icons VALUES ('10','q_home','added'),('11','q_home','pending')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    migrations.run(&pool).await.unwrap();
+    let stages = sqlx::query_as::<_, (String, String)>(
+        "SELECT server_id,stage FROM setup_checklists ORDER BY server_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        stages,
+        vec![("10".into(), "done".into()), ("11".into(), "done".into())]
+    );
+    let rows=sqlx::query_as::<_,(String,String,Option<String>,Option<String>)>(
+        "SELECT server_id,state,language,retry_picture FROM server_icons LEFT JOIN server_language USING(server_id) ORDER BY server_id")
+        .fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            ("10".into(), "added".into(), Some("uk".into()), None),
+            ("11".into(), "pending".into(), None, None)
+        ]
+    );
 }
 
 #[tokio::test]

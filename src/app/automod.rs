@@ -96,6 +96,9 @@ pub(super) fn register(
                 Ok(Ok(reply)) => reply,
                 _ => session::uncertain(),
             };
+            if matches!(ctx.name(), Some("filters" | "automod")) {
+                return Ok(service.settings.navigation.show(&ctx, reply));
+            }
             Ok(
                 if ctx.is_command()
                     || ctx.kind() == Some(InteractionKind::Form)
