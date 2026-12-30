@@ -13,8 +13,8 @@ export const commands: Entry[] = [
   [
     'setup',
     '/setup',
-    'Scegli lingua e funzioni. Per pubblicare la verifica, apri Verifica e scegli prima il ruolo, poi il canale.',
-    'Choose a language and features. To publish verification, open Verification, pick a role, then a channel.',
+    'Scegli lingua e funzioni. Per i canali ticket apri Ticket nel canale di destinazione, poi Canali privati. Per la verifica scegli prima il ruolo, poi il canale.',
+    'Choose a language and features. For ticket channels open Ticket in the destination channel, then Private channels. For verification pick a role, then a channel.',
   ],
   [
     'setup',
@@ -49,8 +49,8 @@ export const commands: Entry[] = [
   [
     'support',
     '/ticket',
-    'Scegli una categoria per aprire una richiesta privata. Se ne hai già una aperta nella stessa categoria, ritrovi la conversazione.',
-    'Choose a category to start a private request. If you already have one open in that category, you return to the conversation.',
+    'Apri un canale privato o una conversazione al desk, controlla preparazione ed esportazioni, oppure gestisci la coda dello staff.',
+    'Open a private channel or desk conversation, check preparation and export status, or manage the staff queue.',
   ],
   [
     'support',

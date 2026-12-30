@@ -162,7 +162,10 @@ impl Guard {
             let Some(name) = e.role(&role) else {
                 return Ok(invalid());
             };
-            if verify::reserved(&self.pool, &scope.server, &role).await? {
+            if verify::reserved(&self.pool, &scope.server, &role).await?
+                || crate::app::tickets::staff_role_reserved(&self.pool, &scope.server, &role)
+                    .await?
+            {
                 return Ok(invalid());
             }
             Some((role, name))
@@ -252,6 +255,11 @@ impl Guard {
             .role
             .as_ref()
             .is_some_and(|(id, name)| e.role(id).as_ref() != Some(name))
+        {
+            return Ok(false);
+        }
+        if let Some((id, _)) = &batch.role
+            && crate::app::tickets::staff_role_reserved(&self.pool, &scope.server, id).await?
         {
             return Ok(false);
         }

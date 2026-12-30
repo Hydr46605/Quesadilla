@@ -798,3 +798,263 @@ async fn navigation_retires_only_the_previous_private_page_in_the_same_scope() {
         2
     );
 }
+
+/// The exact overwrite evidence from the reported server: community grants
+/// with invites and screen sharing, management bits only in deny rules, over
+/// mixed category, text and forum channels.
+async fn probed(socket: &mut TestSocket, inviteless: bool) {
+    let mut s = snapshot("3088");
+    // Nonzero base: create invites + share screen and camera are ordinary
+    // community permissions and must not block verification.
+    s["roles"][1]["permissions"] = json!("4194320");
+    let allow_a = if inviteless { "328704" } else { "328720" };
+    for (id, kind, name, allow, deny) in [
+        ("50", "category", "community", allow_a, "7514120"),
+        ("51", "text", "lounge", "363536", "7479304"),
+        ("52", "forum", "help", "363536", "139272"),
+        ("53", "text", "stage", allow_a, "174088"),
+    ] {
+        s["channels"].as_array_mut().unwrap().push(json!({
+            "id":id, "name":name, "kind":kind,
+            "overwrites":[
+                {"member":false,"target":"10","allow":"0","deny":"1024"},
+                {"member":false,"target":"11","allow":allow,"deny":deny}
+            ]
+        }));
+    }
+    socket
+        .send(Message::text(
+            json!({"t":"SERVER_UPDATE","d":s}).to_string(),
+        ))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn verification_accepts_community_grants_and_diagnoses_unsafe_rules() {
+    let http = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "masks-{}-{}.sqlite3",
+        std::process::id(),
+        http.address().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let url = format!("sqlite://{file}?mode=rwc");
+    sqlx::any::install_default_drivers();
+    let run = async {
+        let mut socket = start(&listener).await;
+        probed(&mut socket, false).await;
+        let review = answer(&http, &mut socket, select(1, "verify:role:0:0", "11")).await;
+        let text = review.to_string();
+        // Community base and channel grants pass review with named flags;
+        // deny rules are shown as denies, never counted as grants.
+        for label in [
+            "guard:apply:1",
+            "Create invites",
+            "Share screen and camera",
+            "#lounge",
+            "#help",
+        ] {
+            assert!(text.contains(label), "{label} missing in {text}");
+        }
+        assert!(text.contains("Manage messages"), "{text}");
+        assert!(text.contains('−'), "deny rules must be visible in {text}");
+        let saved = answer(&http, &mut socket, event(2, "guard:apply:1", "20", "1")).await;
+        assert_eq!(saved["menus"][0]["id"], "verify:channel:1:0", "{saved}");
+
+        // While the saved role is valid, the diagnostic picker is visible and
+        // explains exactly why an excluded role cannot be chosen.
+        let valid_settings =
+            answer(&http, &mut socket, event(8, "verify:settings", "20", "1")).await;
+        let blocked_id = valid_settings["menus"]
+            .as_array()
+            .and_then(|menus| {
+                menus
+                    .iter()
+                    .find(|menu| {
+                        menu["id"]
+                            .as_str()
+                            .is_some_and(|id| id.starts_with("verify:blocked:"))
+                    })
+                    .and_then(|menu| menu["id"].as_str())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| panic!("blocked picker missing in {valid_settings}"));
+        let diagnosed = answer(&http, &mut socket, select(9, &blocked_id, "13")).await;
+        assert!(diagnosed.to_string().contains("own role"), "{diagnosed}");
+
+        // Revoking invites from the stored evidence pauses verification.
+        probed(&mut socket, true).await;
+        let paused = answer(&http, &mut socket, event(3, "verify:settings", "20", "1")).await;
+        assert!(
+            paused.to_string().contains("Verification paused"),
+            "{paused}"
+        );
+        // The drifted-but-safe role offers the direct review route, which
+        // reopens the approval flow.
+        assert!(
+            paused.to_string().contains("verify:review:1:0"),
+            "review button missing in {paused}"
+        );
+        let reopened = answer(&http, &mut socket, event(7, "verify:review:1:0", "20", "1")).await;
+        assert!(reopened.to_string().contains("guard:apply:7"), "{reopened}");
+        let again = answer(&http, &mut socket, select(4, "verify:role:1:0", "11")).await;
+        assert!(again.to_string().contains("guard:apply:4"), "{again}");
+
+        // A management grant in one channel is never confirmable and the
+        // rejection names the flag and the channel.
+        let mut s = snapshot("3088");
+        // Zeroed here so the ticket-staff reservation below is what refuses
+        // the role, not its fixture base permissions.
+        s["roles"][2]["permissions"] = json!("0");
+        s["channels"].as_array_mut().unwrap().push(json!({
+            "id":"54","name":"backstage","kind":"text",
+            "overwrites":[{"member":false,"target":"11","allow":"1032","deny":"0"}]
+        }));
+        socket
+            .send(Message::text(
+                json!({"t":"SERVER_UPDATE","d":s}).to_string(),
+            ))
+            .await
+            .unwrap();
+        let unsafe_review = answer(&http, &mut socket, select(5, "verify:role:1:0", "11")).await;
+        assert!(
+            !unsafe_review.to_string().contains("guard:apply"),
+            "{unsafe_review}"
+        );
+        assert!(
+            unsafe_review.to_string().contains("Manage channels"),
+            "{unsafe_review}"
+        );
+        assert!(
+            unsafe_review.to_string().contains("#backstage"),
+            "{unsafe_review}"
+        );
+
+        // A role pinned as ticket-channel staff is refused even with zero
+        // permissions, with the reason spelled out.
+        let pool = sqlx::AnyPool::connect(&url).await.unwrap();
+        sqlx::query(
+            "INSERT INTO ticket_channels(server_id,ticket_id,requester,case_number,subject,body,topic,settings,staff_role,state,updated_at)
+             VALUES ('10','t1','42',1,'s','b','support','{\"category\":\"50\",\"staff\":\"12\",\"prefix\":\"ticket\",\"template_revision\":1}','12','open',1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let staff_review = answer(&http, &mut socket, select(6, "verify:role:1:0", "12")).await;
+        assert!(
+            staff_review.to_string().contains("ticket"),
+            "{staff_review}"
+        );
+        assert!(
+            !staff_review.to_string().contains("guard:apply"),
+            "{staff_review}"
+        );
+        pool.close().await;
+        Ok(())
+    };
+    timeout(
+        Duration::from_secs(15),
+        run_with_settings(&http, &listener, None, run, Some(("public", &url))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    remove_fixture(&file).await;
+}
+
+#[tokio::test]
+async fn verification_zero_base_review_pages_then_applies_only_at_the_end() {
+    let http = MockServer::start().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let file = format!(
+        "pages-{}-{}.sqlite3",
+        std::process::id(),
+        http.address().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let url = format!("sqlite://{file}?mode=rwc");
+    sqlx::any::install_default_drivers();
+    let run = async {
+        let mut socket = start(&listener).await;
+        // Zero base permissions, thirteen grant overwrites, one deny-only
+        // overwrite and one everyone-neutral channel: fourteen role rules
+        // span three review pages of five.
+        let mut s = snapshot("3088");
+        for i in 0..13 {
+            s["channels"].as_array_mut().unwrap().push(json!({
+                "id":(60+i).to_string(), "name":format!("grant-{i}"), "kind":"text",
+                "overwrites":[
+                    {"member":false,"target":"10","allow":"0","deny":"1024"},
+                    {"member":false,"target":"11","allow":"328720","deny":"0"}
+                ]
+            }));
+        }
+        s["channels"].as_array_mut().unwrap().push(json!({
+            "id":"73","name":"denied","kind":"text",
+            "overwrites":[{"member":false,"target":"11","allow":"0","deny":"7514120"}]
+        }));
+        s["channels"].as_array_mut().unwrap().push(json!({
+            "id":"74","name":"neutral","kind":"text",
+            "overwrites":[{"member":false,"target":"10","allow":"1024","deny":"0"}]
+        }));
+        socket
+            .send(Message::text(
+                json!({"t":"SERVER_UPDATE","d":s}).to_string(),
+            ))
+            .await
+            .unwrap();
+        let first = answer(&http, &mut socket, select(1, "verify:role:0:0", "11")).await;
+        let text = first.to_string();
+        assert!(
+            !text.contains("guard:apply"),
+            "page one must not apply: {text}"
+        );
+        let next = first["buttons"]
+            .as_array()
+            .and_then(|buttons| {
+                buttons
+                    .iter()
+                    .filter_map(|button| button["id"].as_str())
+                    .find(|id| id.starts_with("verify:next:"))
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| panic!("next button missing on page one: {text}"));
+        let second = answer(&http, &mut socket, event(2, &next, "20", "1")).await;
+        let text = second.to_string();
+        assert!(
+            !text.contains("guard:apply"),
+            "page two must not apply: {text}"
+        );
+        let next = second["buttons"]
+            .as_array()
+            .and_then(|buttons| {
+                buttons
+                    .iter()
+                    .filter_map(|button| button["id"].as_str())
+                    .find(|id| id.starts_with("verify:next:"))
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| panic!("next button missing on page two: {text}"));
+        let third = answer(&http, &mut socket, event(3, &next, "20", "1")).await;
+        let text = third.to_string();
+        assert!(
+            text.contains("guard:apply"),
+            "the last page must offer apply: {text}"
+        );
+        assert!(
+            text.contains('\u{2212}'),
+            "deny rules render with the marker: {text}"
+        );
+        Ok(())
+    };
+    timeout(
+        Duration::from_secs(15),
+        run_with_settings(&http, &listener, None, run, Some(("public", &url))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    remove_fixture(&file).await;
+}

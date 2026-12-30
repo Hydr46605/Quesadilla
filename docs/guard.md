@@ -78,8 +78,11 @@ saves the route. The private security log remains separate.
 ### Example: let verified members into the community
 
 1. In Matador, give Quesadilla **Manage roles**. Create `Member` below its
-   highest role. Start with no server-wide permissions. Do not offer it
-   through automatic roles, optional roles or `/access`.
+   highest role. Member may keep ordinary community permissions such as
+   creating invites or sharing screen and camera, and channel rules that
+   grant them; never staff powers like managing channels, messages or
+   mentioning everyone. Do not offer the role through automatic roles,
+   optional roles or `/access`, and do not reuse a ticket staff role.
 2. Set the rules below **in Matador**, before selecting the role in the bot.
    Keep the bot able to see the channels and post cards and images at the
    entrance. Keep a separate administrative account with access.
@@ -92,9 +95,15 @@ saves the route. The private security log remains separate.
 
 3. As owner, open **/setup > Verification > Channel access** for the guide.
    Choose **Verification role > Member**. Check the server permissions and
-   each channel on the private preview. `+` means allowed, `−` means denied.
-   **Next** shows more rules. Confirm only if every newcomer should get
-   that access. The bot never edits channel permissions.
+   each channel on the private preview. `+` means allowed, `−` means denied;
+   both are named, including staff flags that appear in deny rules. **Next**
+   shows more rules. Confirm only if every newcomer should get
+   that access. The bot never edits channel permissions. If a role you
+   expect is missing from the picker, use **Why is a role missing?** for
+   the exact reason. When the rules of a saved role change, verification
+   pauses; if the new rules are safe, **Review changes** reopens the
+   approval directly. Changing rules always requires a fresh owner
+   confirmation and never approves automatically.
 4. Choose **Panel channel > #verification** and confirm the destination.
    Channels with a direct View channels denial for everyone, or such a denial
    on their parent, are excluded. The picker remembers the last confirmed
@@ -119,9 +128,9 @@ a new panel.
 ### What the bot checks
 
 The role may allow viewing, sending messages, reading history, reactions,
-app commands, voice connection and speaking, embedding links and attaching
-files. Staff powers and unknown grants are rejected, including grants on
-one channel. The bot checks visible role data, member data and channel rules.
+app commands, voice connection and speaking, embedding links, attaching
+files, creating invites and sharing screen or camera. Staff powers and
+unknown grants are rejected, including grants on one channel. The bot checks visible role data, member data and channel rules.
 Missing overwrite lists block approval. These are direct flags, not a
 prediction of effective permissions or inheritance.
 

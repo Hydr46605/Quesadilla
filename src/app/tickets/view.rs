@@ -212,6 +212,10 @@ impl Desk {
             tr("Categories", "Categorie"),
         ))
         .with_button(ui::button("desk:edit:team", tr("Operators", "Operatori")))
+        .with_button(ui::primary(
+            "desk:room:setup",
+            tr("Private channels", "Canali privati"),
+        ))
         .with_button(ui::button(QUEUE, tr("Staff queue", "Coda dello staff")))
         .with_button(ui::button(&format!("desk:intake:{rev}"), action))
         .with_button(ui::button("open-setup", tr("Setup", "Configurazione"))))

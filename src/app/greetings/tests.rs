@@ -11,6 +11,8 @@ use super::*;
 use crate::app::language::Language;
 use crate::config::{AppConfig, EnvironmentValues};
 
+#[path = "room_tests.rs"]
+mod rooms;
 #[path = "support_tests.rs"]
 mod support;
 

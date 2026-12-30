@@ -15,51 +15,156 @@ struct Rule {
     deny: u64,
 }
 
-fn supported(mask: u64) -> bool {
-    let allowed = roles::BASIC.iter().fold(
-        Mask::EMBED_LINKS | Mask::ATTACH_FILES,
+fn community() -> Mask {
+    roles::BASIC.iter().fold(
+        Mask::EMBED_LINKS
+            | Mask::ATTACH_FILES
+            | Mask::CREATE_INVITES
+            | Mask::SHARE_SCREEN_AND_CAMERA,
         |bits, (flag, _, _)| bits | *flag,
-    );
-    mask & !allowed.bits() == 0
+    )
 }
 
-fn permissions(bits: u64) -> String {
+fn supported(mask: u64) -> bool {
+    mask & !community().bits() == 0
+}
+
+/// Every bit Matador confirms, named for reviewers. Bit 12 has no confirmed
+/// name in the platform and stays unknown on purpose.
+pub(super) const KNOWN: [(Mask, &str, &str); 26] = [
+    (Mask::ADMINISTRATOR, "Administrator", "Amministratore"),
+    (Mask::MANAGE_SERVER, "Manage server", "Gestire il server"),
+    (Mask::MANAGE_ROLES, "Manage roles", "Gestire i ruoli"),
+    (Mask::MANAGE_CHANNELS, "Manage channels", "Gestire i canali"),
+    (Mask::CREATE_INVITES, "Create invites", "Crea inviti"),
+    (Mask::KICK_MEMBERS, "Kick members", "Espellere membri"),
+    (Mask::BAN_MEMBERS, "Ban members", "Bannare membri"),
+    (
+        Mask::TIME_OUT_MEMBERS,
+        "Time out members",
+        "Silenziare membri",
+    ),
+    (Mask::VIEW_AUDIT_LOG, "View audit log", "Vedere il registro"),
+    (
+        Mask::MANAGE_WEBHOOKS,
+        "Manage webhooks",
+        "Gestire i webhook",
+    ),
+    (Mask::VIEW_CHANNELS, "View channels", "Vedere i canali"),
+    (Mask::SEND_MESSAGES, "Send messages", "Scrivere messaggi"),
+    (
+        Mask::MANAGE_MESSAGES,
+        "Manage messages",
+        "Gestire i messaggi",
+    ),
+    (Mask::EMBED_LINKS, "Embed links", "Incorporare link"),
+    (Mask::ATTACH_FILES, "Attach files", "Allegare file"),
+    (Mask::READ_HISTORY, "Read history", "Leggere la cronologia"),
+    (
+        Mask::MENTION_EVERYONE,
+        "Mention everyone",
+        "Menzionare tutti",
+    ),
+    (Mask::ADD_REACTIONS, "Add reactions", "Aggiungere reazioni"),
+    (Mask::USE_APP_COMMANDS, "Use commands", "Usare i comandi"),
+    (Mask::CONNECT, "Join voice", "Entrare in vocale"),
+    (Mask::SPEAK, "Speak", "Parlare"),
+    (
+        Mask::SHARE_SCREEN_AND_CAMERA,
+        "Share screen and camera",
+        "Condividere schermo e videocamera",
+    ),
+    (Mask::MUTE_MEMBERS, "Mute members", "Disattivare audio"),
+    (Mask::MOVE_MEMBERS, "Move members", "Spostare membri"),
+    (Mask::MANAGE_EVENTS, "Manage events", "Gestire gli eventi"),
+    (
+        Mask::MANAGE_NICKNAMES,
+        "Manage nicknames",
+        "Gestire i soprannomi",
+    ),
+];
+
+/// Named flags for reviewers, including staff bits when they appear in deny
+/// rules. Unknown bits keep the exact decimal fallback; the list is bounded
+/// so it always fits the component limits.
+pub(super) fn permissions(bits: u64) -> String {
     if bits == 0 {
         return tr("None", "Nessuno").into();
     }
-    let mut names: Vec<_> = roles::BASIC
+    let known = KNOWN
         .iter()
-        .filter(|(flag, _, _)| bits & flag.bits() != 0)
-        .map(|(_, en, it)| tr(en, it))
-        .collect();
-    if bits & Mask::EMBED_LINKS.bits() != 0 {
-        names.push(tr("Embed links", "Incorporare link"));
+        .fold(0u64, |mask, (flag, _, _)| mask | flag.bits());
+    if bits & !known != 0 {
+        return format!("{}: {bits}", tr("Permissions", "Permessi"));
     }
-    if bits & Mask::ATTACH_FILES.bits() != 0 {
-        names.push(tr("Attach files", "Allegare file"));
+    let mut text = String::new();
+    for (flag, en, it) in KNOWN {
+        if bits & flag.bits() == 0 {
+            continue;
+        }
+        let name = tr(en, it);
+        if !text.is_empty() {
+            text.push_str(", ");
+        }
+        text.push_str(name);
     }
-    if supported(bits) {
-        names.join(", ")
-    } else {
-        // Denies can also include staff or unknown flags. Never omit them.
-        format!("{}: {bits}", tr("Permissions", "Permessi"))
+    // Never hide permissions behind truncation: overlong lists fall back to
+    // the exact decimal mask so reviewers see everything.
+    if text.len() > 700 {
+        return format!("{}: {bits}", tr("Permissions", "Permessi"));
     }
+    text
+}
+
+/// Why a role cannot protect a community. Displayed to owners with named
+/// flags and escaped channel names; never silently ignored.
+#[derive(Clone, PartialEq)]
+pub(super) enum AccessIssue {
+    /// The role or the server evidence is missing or hidden.
+    Missing,
+    /// Unsupported bits in the base server permissions.
+    UnsafeBase(u64),
+    /// Unsupported allow bits in a channel rule.
+    UnsafeChannel(MatadorId, u64),
+    /// Channel overwrite evidence unavailable for a channel.
+    MissingRules(MatadorId),
 }
 
 impl Access {
     pub(super) fn inspect(server: &ServerSnapshot, role: &MatadorId) -> Option<Self> {
-        let base = (*server.roles()?.get(role)?)?.bits();
-        if !supported(base) {
-            return None;
+        Self::check(server, role).ok()
+    }
+
+    pub(super) fn check(
+        server: &ServerSnapshot,
+        role: &MatadorId,
+    ) -> std::result::Result<Self, AccessIssue> {
+        let unsupported = |bits: u64| bits & !community().bits();
+        let Some(base) = server
+            .roles()
+            .and_then(|roles| roles.get(role).copied().flatten())
+        else {
+            return Err(AccessIssue::Missing);
+        };
+        if !supported(base.bits()) {
+            return Err(AccessIssue::UnsafeBase(unsupported(base.bits())));
         }
+        let Some(channels) = server.channel_ids() else {
+            return Err(AccessIssue::Missing);
+        };
         let mut rules = Vec::new();
-        for channel in server.channel_ids()? {
-            let bits = server.role_overwrite(channel, role)?;
+        for channel in channels {
+            let Some(bits) = server.role_overwrite(channel, role) else {
+                return Err(AccessIssue::MissingRules(channel.clone()));
+            };
             if bits.allow == Mask::zero() && bits.deny == Mask::zero() {
                 continue;
             }
             if !supported(bits.allow.bits()) {
-                return None;
+                return Err(AccessIssue::UnsafeChannel(
+                    channel.clone(),
+                    unsupported(bits.allow.bits()),
+                ));
             }
             rules.push(Rule {
                 channel: channel.clone(),
@@ -68,14 +173,63 @@ impl Access {
             });
         }
         rules.sort_unstable_by(|a, b| a.channel.as_str().cmp(b.channel.as_str()));
-        Some(Self { base, rules })
+        Ok(Self {
+            base: base.bits(),
+            rules,
+        })
+    }
+
+    /// Owner-facing explanation of a rejection, with named offending flags.
+    pub(super) fn diagnose(server: &ServerSnapshot, role: &MatadorId) -> Option<String> {
+        let issue = match Self::check(server, role) {
+            Ok(_) => return None,
+            Err(issue) => issue,
+        };
+        let channel = |id: &MatadorId| {
+            server
+                .channel_description(id)
+                .map(|c| format!("#{}", session::display(&c.name)))
+                .unwrap_or_else(|| format!("ID {}", id.as_str()))
+        };
+        Some(match issue {
+            AccessIssue::Missing => tr(
+                "Role or server data missing. Check the Server members toggle and refresh.",
+                "Ruolo o dati del server mancanti. Controlla Membri del server e aggiorna.",
+            )
+            .into(),
+            AccessIssue::UnsafeBase(bits) => format!(
+                "{}: {}",
+                tr(
+                    "Unsupported server permissions",
+                    "Permessi del server non supportati"
+                ),
+                permissions(bits)
+            ),
+            AccessIssue::UnsafeChannel(id, bits) => format!(
+                "{} · {}: {}",
+                tr(
+                    "Unsupported channel grant",
+                    "Concessione non supportata nel canale"
+                ),
+                channel(&id),
+                permissions(bits)
+            ),
+            AccessIssue::MissingRules(id) => format!(
+                "{} · {}",
+                tr(
+                    "Channel rules unavailable",
+                    "Regole del canale non disponibili"
+                ),
+                channel(&id)
+            ),
+        })
     }
 
     pub(super) fn summary(&self) -> String {
         if self.base == 0 && self.rules.is_empty() {
             return tr(
-                "Role only. No channel access granted.",
-                "Solo ruolo. Non concede accesso ai canali.",
+                "No additional permissions or channel rules.",
+                "Nessun permesso o regola di canale aggiuntiva.",
             )
             .into();
         }

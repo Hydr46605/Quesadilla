@@ -53,6 +53,8 @@ pub(super) struct Template {
     pub agents: Vec<String>,
     #[serde(skip)]
     pub revision: i64,
+    #[serde(default)]
+    pub rooms: Option<super::rooms::RoomConfig>,
 }
 
 impl Template {

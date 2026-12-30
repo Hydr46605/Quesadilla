@@ -2,6 +2,32 @@
 
 Run the [local checks](../README.md#verification) first. Use a dedicated bot and disposable servers for tests that register commands or post messages.
 
+## 2.15.0 ticket channels and verification fix
+
+- Run `cargo test --locked --lib rooms` for the synthetic channel lifecycle:
+  setup nonces, delivery receipt checks, queue scoping, guest and staff
+  tools, strict transcript reading, verified export and fail-closed
+  deletion. The wire boundary is a local mock; no credential is involved.
+- Run `cargo test --locked --test runtime verification` for the rule
+  probing fix: mixed category, text and forum channels, invite and screen
+  grants, deny rules rendered but never counted, and refusal of a
+  zero-permission role assigned to ticket channels.
+- On a disposable server, open `/setup` in the destination channel and
+  select **Ticket**, then **Private channels**. Configure a real category
+  and a dedicated staff role, publish the panel and open a ticket from a
+  regular account. Check that the channel is invisible to outsiders, staff
+  actions are refused for the requester, and invited participants gain and
+  lose access exactly once. Close, archive and export with an archive
+  category configured; confirm the archive entry is a private record and
+  the original channel is not moved. Interrupt connectivity during an
+  export and confirm the bot reports a pending or unknown state with
+  manual verification guidance instead of retrying blindly.
+- Server owners with an existing verification role should open `/setup`,
+  review the changes in **Verification** and republish the verification
+  panel: grant
+  probing now accepts Create invites and Share screen and camera and
+  evaluates all channel kinds correctly.
+
 ## 2.14.0 verification access
 
 - Run `cargo test --locked --test runtime guard::verification`. Check the

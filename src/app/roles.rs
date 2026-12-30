@@ -255,6 +255,7 @@ impl Assignment<'_> {
         tx.commit().await?;
         let outcome = if !self.eligible(settings)
             || super::guard::reserved(pool, self.server, &self.rule.role).await?
+            || crate::app::tickets::staff_role_reserved(pool, self.server, &self.rule.role).await?
             || (self.add && super::guard::frozen(pool, self.server).await?)
         {
             "blocked"

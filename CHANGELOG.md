@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.0] - 2026-12-30
+
+### Ticket channels
+
+- Opt-in private ticket channels. Open `/setup` in the destination channel,
+  select **Ticket**, then **Private channels**: choose a real category and a
+  dedicated staff role, optionally an archive category and text export, then
+  configure and publish the panel. Each request opens its own channel visible
+  to the requester, the frozen staff role and invited participants.
+- Channel tickets support priority, internal notes (stored separately, never
+  posted or exported), transfer to another staff member, renaming, up to five
+  invited participants and saved answers from published FAQ articles.
+- Closing leaves the requester and invited participants read-only and
+  reopening restores write access; archiving removes their access. A
+  transition is never reported before its permission writes are confirmed. Pending or unknown outcomes keep a durable marker,
+  explain the manual check and are never retried blindly. `/ticket` shows
+  preparation, recovery and export status at any time.
+- Optional archiving creates a private archive entry channel for staff; it
+  is not a move: the original channel stays in place. Text export uploads a
+  bounded transcript (at most twenty pages, one thousand messages, one MiB)
+  with authors and content only; internal notes are never included and
+  attachments are neither copied nor exported. No data is sent unless the
+  destination rules are verified immediately before upload. Exported
+  transcripts stay in the archive channel with a recorded receipt.
+- Channel deletion is explicit, admin-only and only possible after a
+  verified export to a distinct archive entry while the source channel's
+  history still matches the export byte for byte. When verification is impossible the bot refuses
+  and explains manual cleanup instead.
+- Existing desk configurations keep working unchanged; new requests can be
+  switched to channels per server. The staff role remains reserved for
+  exported archives even if the source channel is removed.
+
+### Verification fix
+
+- Rules in category, text and forum channels are probed correctly. Grants of
+  Create invites and Share screen and camera are accepted, deny rules are
+  shown but never counted as grants, and a zero-permission role assigned to
+  ticket channels is refused with the reason. Server owners should open
+  `/setup`, review the changes in Verification and republish the
+  verification panel.
+
 ## [2.14.0] - 2026-12-30
 
 ### Verification and channel access

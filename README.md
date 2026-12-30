@@ -63,7 +63,7 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | Command | What happens |
 | --- | --- |
 | `/help` | Opens a private guide. Assigned admins get Start setup and Server settings. Publishers get Draft notice. |
-| `/setup` | Configure greetings, roles, moderation, tickets, FAQ, layouts, icons or language. Authorized publishers can also start an announcement. |
+| `/setup` | Configure greetings, roles, verification, moderation, ticket channels, FAQ, layouts, icons or language. Authorized publishers can also start an announcement. |
 | `/roles` | Review and join or leave an optional role on your own account. |
 | `/faq` | Read published answers or search by keyword. Assigned ticket operators can reuse an answer after review. |
 | `/template` | Preview a public `discord.new` template. The configured owner can create missing resources in batches. |
@@ -89,7 +89,7 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | `/warn` | Review a private warning for a known member before issuing it. |
 | `/warnings` | Read your own record. Staff can select a member and revoke warnings. |
 | `/automod` | Review native filters and change supported settings after confirmation. |
-| `/ticket` | Choose a category, read private replies, opt into reminders or manage the staff queue. |
+| `/ticket` | Open a private channel or desk conversation, check preparation and export status, or manage the staff queue. |
 | `/ping` | Shows uptime in a public card. Refresh updates that message in place. |
 | `/about` | Opens a private version card with a shortcut to Help. |
 | `/lastfm` | Check a public profile's listening history privately. Requires a [Last.fm API key](#lastfm). |

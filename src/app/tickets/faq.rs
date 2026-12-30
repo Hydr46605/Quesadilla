@@ -27,6 +27,16 @@ pub(super) enum Edit {
 }
 
 impl Article {
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+    pub fn body(&self) -> &str {
+        &self.answer
+    }
+    pub fn published(&self) -> bool {
+        self.published == 1
+    }
+
     fn card(&self) -> Card {
         Card::new()
             .title(session::display(&self.title))
@@ -35,11 +45,11 @@ impl Article {
 }
 
 impl Desk {
-    async fn all_articles(&self, scope: &Scope) -> Result<Vec<Article>> {
+    pub(super) async fn all_articles(&self, scope: &Scope) -> Result<Vec<Article>> {
         sqlx::query_as("SELECT article AS id,revision,title,answer,published FROM server_faq WHERE server_id=$1 ORDER BY title LIMIT 20")
             .bind(scope.server.as_str()).fetch_all(&self.tickets.0).await
     }
-    async fn find_article(&self, scope: &Scope, id: &str) -> Result<Option<Article>> {
+    pub(super) async fn find_article(&self, scope: &Scope, id: &str) -> Result<Option<Article>> {
         sqlx::query_as("SELECT article AS id,revision,title,answer,published FROM server_faq WHERE server_id=$1 AND article=$2 AND published=1")
             .bind(scope.server.as_str()).bind(id).fetch_optional(&self.tickets.0).await
     }

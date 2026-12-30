@@ -3,7 +3,7 @@ mod audit;
 mod lockdown;
 mod logging;
 mod mass;
-mod picker;
+pub(crate) mod picker;
 mod raid;
 mod verify;
 

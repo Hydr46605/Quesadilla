@@ -9,7 +9,7 @@ use torero::messages::MessagePayload;
 
 use super::*;
 use crate::app::icon::{Icon, Icons};
-use crate::app::roles;
+use crate::app::{roles, tickets};
 
 use self::access::Access;
 pub(super) use self::access::Page;
@@ -71,8 +71,8 @@ enum Destination {
 
 fn instructions() -> &'static str {
     tr(
-        "Choose a role below mine, without staff powers or automatic or optional assignment. To unlock channels, set their rules in Matador first.",
-        "Scegli un ruolo sotto il mio, senza poteri da staff né assegnazione automatica o facoltativa. Per sbloccare i canali, imposta prima le regole su Matador.",
+        "Choose a role below mine. Member may have community permissions and channel rules, but no staff powers. Do not assign it at entry or through /roles.",
+        "Scegli un ruolo sotto il mio. Member può avere permessi della community e regole nei canali, ma non poteri da staff. Non assegnarlo all'ingresso o tramite /roles.",
     )
 }
 
@@ -131,6 +131,7 @@ impl Guard {
             return Ok(false);
         };
         if roles::offered(&self.pool, &scope.server, role).await?
+            || tickets::staff_role_reserved(&self.pool, &scope.server, role).await?
             || Graph::load(&self.pool, &scope.server)
                 .await?
                 .protected(role)
@@ -191,6 +192,8 @@ impl Guard {
             || arg.starts_with("role:")
             || arg.starts_with("channel:")
             || arg.starts_with("next:")
+            || arg.starts_with("blocked:")
+            || arg.starts_with("review:")
         {
             if !self.owner(ctx, scope) {
                 return Ok(session::denied());

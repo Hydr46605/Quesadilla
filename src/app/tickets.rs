@@ -1,6 +1,7 @@
 mod alerts;
 mod editor;
 mod faq;
+mod rooms;
 mod store;
 mod template;
 mod triage;
@@ -32,6 +33,10 @@ struct Desk {
     tickets: Tickets,
     pending: Pending<Prompt>,
     alerts: alerts::Alerts,
+    client: torero::Client,
+    room_jobs: rooms::RoomJobs,
+    /// Bounds concurrent transcript exports; tasks are owned, never queued.
+    export_permits: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 enum Prompt {
@@ -42,6 +47,16 @@ enum Prompt {
     Note(String, i64),
     Reply(String, i64),
     Close(String, i64),
+    RoomSetup(rooms::RoomSetup),
+    RoomDisable(i64),
+    RoomClose(String, i64),
+    RoomClosing(String, i64, String),
+    RoomArchive(String, i64),
+    RoomAbandon(String, i64),
+    RoomTool(String, i64, rooms::Tool),
+    RoomToolConfirm(String, i64, rooms::Tool, String),
+    RoomAnswer(String, i64, String, i64),
+    RoomDelete(String, i64),
 }
 
 struct Intake {
@@ -104,10 +119,13 @@ pub(super) fn register(
 ) -> Result<()> {
     let lang = settings.languages.clone();
     let service = Arc::new(Desk {
-        alerts: alerts::Alerts::start(pool.clone(), settings.clone(), client),
+        alerts: alerts::Alerts::start(pool.clone(), settings.clone(), client.clone()),
+        room_jobs: rooms::RoomJobs::start(pool.clone(), settings.clone(), client.clone()),
+        export_permits: std::sync::Arc::new(tokio::sync::Semaphore::new(4)),
         settings,
         tickets: Tickets(pool),
         pending: Pending::new(),
+        client,
     });
     let handler = lang.wrap(move |ctx: Context| {
         let service = service.clone();
@@ -152,6 +170,9 @@ impl Desk {
             };
             return self.submit(ctx, scope, staff, id, true).await;
         }
+        if let ["room", rest @ ..] = args.as_slice() {
+            return self.route_room(ctx, scope, rest).await;
+        }
         let args = if ctx.kind() == Some(InteractionKind::Menu) {
             let [value] = ctx.values() else {
                 return Ok(session::stale());
@@ -169,7 +190,7 @@ impl Desk {
             args
         };
         match args.as_slice() {
-            [""] => self.list(scope, staff, "mine", false, 0).await,
+            [""] => self.home(scope, staff).await,
             ["list", mode, status @ ("open" | "closed"), page] => {
                 let Ok(page) = page.parse::<u32>() else {
                     return Ok(session::stale());
@@ -215,6 +236,20 @@ impl Desk {
                     self.read(scope, staff, &id, 0).await
                 }
                 Some(Prompt::Article(_)) => self.articles(scope, None, None).await,
+                Some(Prompt::RoomSetup(_) | Prompt::RoomDisable(_)) => {
+                    let template = self.tickets.template(scope).await?;
+                    self.room_setup(ctx, scope, &template, &["setup"]).await
+                }
+                Some(
+                    Prompt::RoomClose(id, _)
+                    | Prompt::RoomClosing(id, _, _)
+                    | Prompt::RoomArchive(id, _)
+                    | Prompt::RoomAbandon(id, _)
+                    | Prompt::RoomTool(id, _, _)
+                    | Prompt::RoomToolConfirm(id, _, _, _)
+                    | Prompt::RoomAnswer(id, _, _, _)
+                    | Prompt::RoomDelete(id, _),
+                ) => self.room_cancel(scope, &id).await,
                 _ => Ok(session::stale()),
             },
             ["view", id, page] => {
@@ -271,6 +306,11 @@ impl Desk {
         };
         if !self.tickets.policy(scope).await?.0 {
             return Ok(view::paused());
+        }
+        if template.rooms.is_some()
+            && let Some(room) = rooms::Rooms(self.tickets.0.clone()).active(scope).await?
+        {
+            return Ok(rooms::panel::active_notice(&room));
         }
         if let Some(open) = self
             .tickets
@@ -330,6 +370,12 @@ impl Desk {
                 ) else {
                     return Ok(view::invalid());
                 };
+                {
+                    let template = self.tickets.template(scope).await?;
+                    if template.rooms.is_some() {
+                        return self.create_room(scope, &intake, nonce, subject, body).await;
+                    }
+                }
                 if !self
                     .tickets
                     .create(scope, nonce, subject, body, &intake)
@@ -347,6 +393,47 @@ impl Desk {
                 (id, rev, Action::Message(body))
             }
             Prompt::Close(id, rev) if !form => (id, rev, Action::Close),
+            Prompt::RoomSetup(setup) if form => {
+                return self.room_prefix_input(ctx, scope, setup).await;
+            }
+            Prompt::RoomSetup(setup) if !form => {
+                return self.save_room_setup(scope, setup).await;
+            }
+            Prompt::RoomDisable(revision) if !form => {
+                return self.disable_rooms(scope, revision).await;
+            }
+            Prompt::RoomClose(id, rev) if form => {
+                return self.room_close_reason(ctx, scope, &id, rev).await;
+            }
+            Prompt::RoomClosing(id, rev, reason) if !form => {
+                return self
+                    .room_confirmed(scope, &id, rev, "close", "closed", Some(&reason))
+                    .await;
+            }
+            Prompt::RoomArchive(id, rev) if !form => {
+                return self
+                    .room_confirmed(scope, &id, rev, "archive", "archived", None)
+                    .await;
+            }
+            Prompt::RoomAbandon(id, rev) if !form => {
+                return self.room_abandoned(scope, &id, rev).await;
+            }
+            Prompt::RoomTool(id, rev, tool) if form => {
+                return self.room_tool_input(ctx, scope, &id, rev, tool).await;
+            }
+            Prompt::RoomToolConfirm(id, rev, tool, person) if !form => {
+                return self
+                    .room_tool_confirmed(scope, &id, rev, tool, &person)
+                    .await;
+            }
+            Prompt::RoomAnswer(id, rev, article, article_rev) if !form => {
+                return self
+                    .room_answer_post(scope, &id, rev, &article, article_rev)
+                    .await;
+            }
+            Prompt::RoomDelete(id, rev) if !form => {
+                return self.room_delete(scope, &id, rev).await;
+            }
             _ => return Ok(session::stale()),
         };
         let Some(ticket) = self.tickets.find(scope, &id, staff).await? else {
@@ -383,4 +470,71 @@ impl Desk {
         }
         self.read(scope, staff, &ticket.id, 0).await
     }
+}
+
+/// Whether a role is pinned as a ticket-channel staff role, either by the
+/// active template configuration or by any channel ticket not yet removed.
+/// Used by verification and role setup to reserve these roles.
+pub(super) async fn staff_role_reserved(
+    pool: &AnyPool,
+    server: &torero::ids::ServerId,
+    role: &torero::ids::MatadorId,
+) -> sqlx::Result<bool> {
+    let raw =
+        sqlx::query_scalar::<_, String>("SELECT template FROM support_desks WHERE server_id=$1")
+            .bind(server.as_str())
+            .fetch_optional(pool)
+            .await?;
+    if let Some(raw) = raw {
+        let Ok(template) = serde_json::from_str::<Template>(&raw) else {
+            // Fail closed: an unreadable template can hide a reservation.
+            return Ok(true);
+        };
+        if template
+            .rooms
+            .as_ref()
+            .is_some_and(|config| &config.staff == role)
+        {
+            return Ok(true);
+        }
+    }
+    sqlx::query_scalar::<_, i64>(
+        "SELECT CAST(1 AS BIGINT) FROM ticket_channels WHERE server_id=$1 AND staff_role=$2 AND (state <> 'removed' OR exported IS NOT NULL) LIMIT 1",
+    )
+    .bind(server.as_str())
+    .bind(role.as_str())
+    .fetch_optional(pool)
+    .await
+    .map(|row| row.is_some())
+}
+
+/// All ticket staff roles pinned for a server, in one query batch: the active
+/// template configuration plus every channel ticket not yet removed. Pickers
+/// use this to avoid one query per role. A malformed template fails closed as
+/// an error rather than hiding a reservation.
+pub(super) async fn staff_roles_reserved(
+    pool: &AnyPool,
+    server: &torero::ids::ServerId,
+) -> sqlx::Result<std::collections::HashSet<String>> {
+    let mut reserved = std::collections::HashSet::new();
+    let raw =
+        sqlx::query_scalar::<_, String>("SELECT template FROM support_desks WHERE server_id=$1")
+            .bind(server.as_str())
+            .fetch_optional(pool)
+            .await?;
+    if let Some(raw) = raw {
+        let template = serde_json::from_str::<Template>(&raw)
+            .map_err(|_| sqlx::Error::Protocol("invalid desk template".into()))?;
+        if let Some(config) = template.rooms {
+            reserved.insert(config.staff.as_str().to_owned());
+        }
+    }
+    let rows = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT staff_role FROM ticket_channels WHERE server_id=$1 AND (state <> 'removed' OR exported IS NOT NULL)",
+    )
+    .bind(server.as_str())
+    .fetch_all(pool)
+    .await?;
+    reserved.extend(rows);
+    Ok(reserved)
 }

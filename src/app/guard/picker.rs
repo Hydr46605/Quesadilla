@@ -10,7 +10,7 @@ pub(super) fn channels(server: &ServerSnapshot) -> Vec<(MatadorId, String)> {
         .collect()
 }
 
-pub(super) fn menu(
+pub(crate) fn menu(
     mut reply: Reply,
     mut items: Vec<(MatadorId, String)>,
     hint: &str,

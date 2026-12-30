@@ -159,7 +159,57 @@ the same owner and current administrator checks as `/setup` apply to staff.
    archived requests. This does not grant access to `/config` or `/mod`.
    Revoking a delegation returns its open assignments to the queue.
 
-### Work with requests
+### Ticket channels
+
+Private channels are the opt-in intake for new servers. Open `/setup` in the
+destination channel, select **Ticket**, then **Private channels**: choose a
+real category and a dedicated staff role, configure and publish the panel
+there. The bot needs Manage channels and Manage roles (or Administrator),
+and the Server members toggle must stay on. Do not reuse the verification
+or automatic roles: the frozen staff role reads every ticket channel,
+including archives. Existing desk configurations keep working unchanged and
+are described in the legacy section below.
+
+Each request opens its own channel visible to the requester, the staff role
+and up to five invited participants. Staff manage it from the channel or the
+queue: priority, internal notes, transfer to another member holding the
+staff role, renaming, inviting or removing participants, and saved answers
+from published FAQ articles. Notes are stored separately, never posted in
+the channel and never included in any transcript. The requester can never
+use staff actions, even when holding the staff role.
+
+Closing leaves the requester and invited participants read-only.
+Reopening restores write access. Archiving removes their access. Each
+transition updates the channel permissions step by step and is never
+reported before its writes are confirmed. Interrupted or unknown outcomes keep a
+durable pending marker, explain the manual check and are never retried
+blindly; `/ticket` shows preparation, recovery and export status at any
+time, and staff can retry a failed permission update from there.
+
+Archiving keeps the private channel in place. With an archive category
+configured, the bot also creates one private archive entry channel for the
+staff role: it is a record, not a move. When text export is enabled, staff
+can export a plain transcript to the verified archive entry. Without a
+separate archive destination the export goes to the archived channel itself
+and deletion is never offered. The bot stores a copy of the exported text in
+its own database, which is kept even after a deletion. The transcript
+is bounded (at most twenty pages, one thousand messages, one MiB), requires
+a complete and consistent history and contains authors and text only.
+Attachments are never copied or exported. Nothing is sent unless the
+destination rules match the expected private staff archive immediately
+before upload. The export receipt is recorded and the transcript stays in
+the archive channel, so the staff role reservation is retained even if the
+source channel is later removed.
+
+Deleting a channel is explicit and admin-only. It requires a successful
+export to a distinct verified archive entry, and the source channel's live history must
+still match the export byte for byte. The bot never deletes automatically, never
+retries an unconfirmed deletion and fails closed with manual-cleanup
+guidance whenever verification is impossible. Deletion is permanent and
+attachments are not part of the export.
+
+### Work with requests (legacy desk)
+
 
 Use the panel or `/ticket` to start a private conversation. Subjects are
 limited to 64 characters and messages to 800. Forms and confirmations

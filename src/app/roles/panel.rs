@@ -80,8 +80,8 @@ impl Roles {
                         return Ok(back(ui::note(
                             tr("Choose another role", "Scegli un altro ruolo"),
                             tr(
-                                "Use a standard role without moderation or channel overrides. Optional roles must have zero permissions.",
-                                "Scegli un ruolo senza permessi di moderazione o eccezioni nei canali. Per i ruoli facoltativi non attivare alcun permesso.",
+                                "Use a standard role without moderation or channel overrides. Optional roles must have zero permissions. For community channel access open Setup, then Verification.",
+                                "Scegli un ruolo senza permessi di moderazione o eccezioni nei canali. Per i ruoli facoltativi non attivare alcun permesso. Per l'accesso ai canali della community apri Configurazione, poi Verifica.",
                             ),
                         )));
                     };
@@ -184,7 +184,10 @@ impl Roles {
                 }
                 Some(Review::Configure(v, rule, enable)) if manage && v == rev => {
                     if enable {
-                        if crate::app::guard::reserved(&self.pool, id, &rule.role).await? {
+                        if crate::app::guard::reserved(&self.pool, id, &rule.role).await?
+                            || crate::app::tickets::staff_role_reserved(&self.pool, id, &rule.role)
+                                .await?
+                        {
                             return Ok(session::denied());
                         }
                         if !rule.current(&server, id)

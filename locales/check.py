@@ -17,8 +17,8 @@ def vocabulary():
         source = path.read_text(encoding="utf-8")
         for literal in re.findall(r'\btr\(\s*("(?:[^"\\]|\\.)*")', source):
             keys.add(json.loads(literal))
-        # The role permission table supplies both strings to tr at runtime.
-        if path.name == "roles.rs":
+        # The permission tables supply both strings to tr at runtime.
+        if path.name == "roles.rs" or path == APP / "guard" / "verify" / "access.rs":
             keys.update(re.findall(r'Mask::[A-Z_]+,\s*"([^"]+)",', source))
     return keys
 
