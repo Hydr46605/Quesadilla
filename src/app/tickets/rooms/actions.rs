@@ -60,7 +60,7 @@ impl Desk {
             .await?
         else {
             return Ok(match rooms.active(scope).await? {
-                Some(room) => panel::active_notice(&room),
+                Some(room) => panel::active_notice(&self.settings, &room),
                 None => view::conflict(),
             });
         };
@@ -85,7 +85,7 @@ impl Desk {
             Ok(Ok(Outcome::Created(channel))) => {
                 if let Some(mut room) = rooms.find(scope, nonce).await? {
                     room.channel = Some(channel);
-                    return Ok(panel::active_notice(&room));
+                    return Ok(panel::active_notice(&self.settings, &room));
                 }
                 Ok(panel::active_notice_pending())
             }
@@ -123,7 +123,7 @@ impl Desk {
             let channel = MatadorId::parse(channel);
             let panel = MatadorId::parse(panel);
             if let (Ok(channel), Ok(panel)) = (channel, panel) {
-                let payload = panel::panel(&current);
+                let payload = panel::panel(&self.settings, &current);
                 let _ = self
                     .client
                     .channel(&channel)
@@ -198,7 +198,13 @@ impl Desk {
             "close" if (owner || staff) && idle && room.open() => {
                 self.room_close_form(ctx, scope, &room).await
             }
-            "reopen" if (owner || staff) && idle && room.state == "closed" => {
+            "reopen"
+                if staff
+                    && !owner
+                    && idle
+                    && room.state == "closed"
+                    && room.delete_after.is_none_or(|at| at > session::now()) =>
+            {
                 self.room_transition(scope, &room, "reopen", "open", None)
                     .await
             }
@@ -228,6 +234,16 @@ impl Desk {
         if !rooms.assign(scope, room, assignee).await? {
             return Ok(session::stale());
         }
+        self.settings.logbook.ticket(
+            &scope.server,
+            Some(&scope.person),
+            room.number,
+            if assignee.is_some() {
+                crate::app::logbook::TicketEvent::Claimed
+            } else {
+                crate::app::logbook::TicketEvent::Released
+            },
+        );
         self.refresh_panel(scope, room).await;
         let text = if assignee.is_some() {
             tr("Ticket claimed.", "Ticket preso in carico.")
@@ -297,6 +313,40 @@ impl Desk {
         )))
     }
 
+    /// The automatic-removal decision for a confirmed transition. Arming
+    /// requires the frozen ticket config to still match the current template
+    /// exactly and the approving owner to still own the server; anything less
+    /// leaves the channel indefinite. Reopening and manual archive always
+    /// cancel the clock.
+    async fn close_expiry(&self, scope: &Scope, room: &Room, target: &str) -> super::store::Expiry {
+        use super::store::Expiry;
+        if target != "closed" {
+            return Expiry::Clear;
+        }
+        let Some(retention) = &room.config.retention else {
+            return Expiry::Clear;
+        };
+        if retention.hours <= 0 {
+            return Expiry::Clear;
+        }
+        let Ok(template) = self.tickets.template(scope).await else {
+            return Expiry::Clear;
+        };
+        if template.rooms.as_ref() != Some(&room.config) {
+            return Expiry::Clear;
+        }
+        let owner_ok = self
+            .settings
+            .admins
+            .directory
+            .server(&scope.server)
+            .is_some_and(|server| server.owner_id() == Some(&retention.owner));
+        if !owner_ok {
+            return Expiry::Clear;
+        }
+        Expiry::Arm(retention.hours)
+    }
+
     /// The write half of a transition: the reservation is already held at
     /// `reserved`. A failed overwrite is never reported as success; the retry
     /// control carries the reserved revision.
@@ -349,11 +399,28 @@ impl Desk {
             )));
         }
         if !rooms
-            .finish(scope, room, transition, target, reserved)
+            .finish(
+                scope,
+                room,
+                transition,
+                target,
+                reserved,
+                self.close_expiry(scope, room, target).await,
+            )
             .await?
         {
             return Ok(session::stale());
         }
+        self.settings.logbook.ticket(
+            &scope.server,
+            Some(&scope.person),
+            room.number,
+            match target {
+                "open" => crate::app::logbook::TicketEvent::Reopened,
+                "closed" => crate::app::logbook::TicketEvent::Closed,
+                _ => crate::app::logbook::TicketEvent::Archived,
+            },
+        );
         if target == "archived"
             && let Ok(Some(archived)) = rooms.find(scope, &room.id).await
         {
@@ -528,23 +595,45 @@ impl Desk {
             return Ok(session::stale());
         }
         let nonce = ctx.interaction_id();
-        Ok(ui::private(
-            torero::components::Card::new()
-                .title(tr("Close ticket?", "Chiudere il ticket?"))
-                .text(tr(
-                    "The conversation becomes read-only for the requester.",
-                    "La conversazione diventa di sola lettura per chi l'ha aperta.",
-                ))
-                .field(tr("Reason", "Motivo"), session::display(reason)),
-        )
-        .with_button(ui::button(
-            &format!("desk:confirm:{nonce}"),
-            tr("Close", "Chiudi"),
-        ))
-        .with_button(ui::button(
-            &format!("desk:cancel:{nonce}"),
-            tr("Cancel", "Annulla"),
-        )))
+        let mut card = torero::components::Card::new()
+            .title(tr("Close ticket?", "Chiudere il ticket?"))
+            .text(tr(
+                "The conversation becomes read-only for the requester.",
+                "La conversazione diventa di sola lettura per chi l'ha aperta.",
+            ))
+            .field(tr("Reason", "Motivo"), session::display(reason));
+        if let Some(retention) = room.config.retention.clone()
+            && matches!(
+                self.close_expiry(scope, &room, "closed").await,
+                super::store::Expiry::Arm(_)
+            )
+        {
+            card = card.field(
+                tr("Automatic removal", "Rimozione automatica"),
+                format!(
+                    "{} · {}",
+                    match retention.hours {
+                        1 => tr("1 hour after closing", "1 ora dopo la chiusura"),
+                        24 => tr("1 day after closing", "1 giorno dopo la chiusura"),
+                        168 => tr("7 days after closing", "7 giorni dopo la chiusura"),
+                        _ => tr("After closing", "Dopo la chiusura"),
+                    },
+                    tr(
+                        "Text only; attachments are lost.",
+                        "Solo testo; gli allegati vanno persi.",
+                    ),
+                ),
+            );
+        }
+        Ok(ui::private(card)
+            .with_button(ui::button(
+                &format!("desk:confirm:{nonce}"),
+                tr("Close", "Chiudi"),
+            ))
+            .with_button(ui::button(
+                &format!("desk:cancel:{nonce}"),
+                tr("Cancel", "Annulla"),
+            )))
     }
 
     /// Confirmed close or archive, re-checked against the channel binding,
@@ -582,7 +671,7 @@ impl Desk {
             return Ok(session::stale());
         };
         let staff = self.room_staff(scope, &room).await;
-        Ok(panel::controls(&room, staff))
+        Ok(panel::controls(&self.settings, &room, staff))
     }
 
     /// Abandon a stale reservation after manual verification. Never creates or

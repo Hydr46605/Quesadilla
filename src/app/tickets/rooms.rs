@@ -3,6 +3,7 @@ pub mod archive;
 pub mod delivery;
 pub mod panel;
 pub mod queue;
+pub mod retention;
 pub mod setup;
 pub mod store;
 pub mod tools;
@@ -30,6 +31,17 @@ pub struct RoomConfig {
     pub archive_category: Option<MatadorId>,
     #[serde(default)]
     pub transcript: bool,
+    #[serde(default)]
+    pub retention: Option<Retention>,
+}
+
+/// Owner-approved automatic removal of closed ticket channels. The approval
+/// interaction id proves the owner saw the warning when enabling it.
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+pub struct Retention {
+    pub owner: MatadorId,
+    pub approval: MatadorId,
+    pub hours: i64,
 }
 
 pub fn valid_prefix(value: &str) -> bool {
@@ -62,7 +74,8 @@ impl super::Desk {
                     | &"disable"
                     | &"destination"
                     | &"noarchive"
-                    | &"mode",
+                    | &"mode"
+                    | &"retention",
             )
         );
         if setup_route {

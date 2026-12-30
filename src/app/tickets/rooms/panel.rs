@@ -6,6 +6,21 @@ use super::Room;
 use crate::app::language::tr;
 use crate::app::session::{self, display};
 use crate::app::ui;
+use crate::config::ServerSettings;
+
+/// State art for the first card only, with the wider feature art as the
+/// fallback for installs pre-dating the scene artwork.
+fn state_art<'a>(settings: &'a ServerSettings, room: &Room) -> Option<&'a str> {
+    match room.state.as_str() {
+        "closed" => settings.ticket_closed_scene(),
+        "archived" | "removed" => settings.ticket_archive_scene(),
+        _ => settings.ticket_open_scene(),
+    }
+}
+
+fn illustrated_header(settings: &ServerSettings, room: &Room) -> Card {
+    ui::illustrated(header(room), state_art(settings, room)).expect("validated ticket artwork")
+}
 
 fn state_label(room: &Room) -> &'static str {
     match room.state.as_str() {
@@ -57,6 +72,10 @@ fn conversation(room: &Room) -> Card {
             "Reply here. Staff and invited participants can read the conversation.",
             "Rispondi qui. Lo staff e i partecipanti invitati possono leggere la conversazione.",
         ),
+        "closed" if room.delete_after.is_some() => tr(
+            "This ticket is closed. The conversation is read-only and the channel will be removed automatically after verified export.",
+            "Questo ticket è chiuso. La conversazione è in sola lettura e il canale sarà rimosso automaticamente dopo l'esportazione verificata.",
+        ),
         "closed" => tr(
             "This ticket is closed. The conversation is read-only until it is reopened.",
             "Questo ticket è chiuso. La conversazione è in sola lettura finché non viene riaperto.",
@@ -78,9 +97,9 @@ fn conversation(room: &Room) -> Card {
 /// The persistent in-channel panel. Never includes internal notes or
 /// interaction-scoped secrets; buttons carry the ticket revision. Archived
 /// panels clear every button explicitly so the edit cannot keep stale ones.
-pub fn panel(room: &Room) -> MessagePayload {
+pub fn panel(settings: &ServerSettings, room: &Room) -> MessagePayload {
     let mut payload = MessagePayload::default()
-        .with_card(header(room))
+        .with_card(illustrated_header(settings, room))
         .without_previews();
     let mut actionable = false;
     if room.open() && room.pending.is_none() {
@@ -101,16 +120,14 @@ pub fn panel(room: &Room) -> MessagePayload {
                 tr("Manage", "Gestisci"),
             ));
     } else if room.state == "closed" && room.pending.is_none() {
+        // The shared panel never decides who may reopen or archive: it only
+        // offers the staff controls entry point and the route authorizes
+        // against fresh evidence every time.
         actionable = true;
-        payload = payload
-            .with_button(ui::button(
-                &format!("desk:room:reopen:{}:{}", room.id, room.revision),
-                tr("Reopen", "Riapri"),
-            ))
-            .with_button(ui::button(
-                &format!("desk:room:archive:{}:{}", room.id, room.revision),
-                tr("Archive", "Archivia"),
-            ));
+        payload = payload.with_button(ui::button(
+            &format!("desk:room:manage:{}:{}", room.id, room.revision),
+            tr("Staff controls", "Controlli staff"),
+        ));
     }
     if room.state == "archived" && room.pending.is_none() {
         // Only staff can read an archived channel, so the Manage control is
@@ -152,8 +169,8 @@ pub fn reference(room: &Room) -> String {
 
 /// Private recovery view shown by /ticket inside the ticket channel or to the
 /// requester elsewhere. Carries the same scoped controls as the panel.
-pub fn controls(room: &Room, staff: bool) -> Reply {
-    let mut reply = ui::private(header(room)).without_previews();
+pub fn controls(settings: &ServerSettings, room: &Room, staff: bool) -> Reply {
+    let mut reply = ui::private(illustrated_header(settings, room)).without_previews();
     if room.open() && room.pending.is_none() {
         if staff && room.assigned.is_none() {
             reply = reply.with_button(ui::button(
@@ -171,11 +188,13 @@ pub fn controls(room: &Room, staff: bool) -> Reply {
                 tr("Manage", "Gestisci"),
             ));
     } else if room.state == "closed" && room.pending.is_none() {
-        reply = reply.with_button(ui::button(
-            &format!("desk:room:reopen:{}:{}", room.id, room.revision),
-            tr("Reopen", "Riapri"),
-        ));
         if staff {
+            if room.delete_after.is_none_or(|at| at > session::now()) {
+                reply = reply.with_button(ui::button(
+                    &format!("desk:room:reopen:{}:{}", room.id, room.revision),
+                    tr("Reopen", "Riapri"),
+                ));
+            }
             reply = reply
                 .with_button(ui::button(
                     &format!("desk:room:archive:{}:{}", room.id, room.revision),
@@ -223,29 +242,37 @@ pub fn active_notice_pending() -> Reply {
     .with_button(ui::button("desk", tr("My tickets", "I miei ticket")))
 }
 
-pub fn active_notice(room: &Room) -> Reply {
+pub fn active_notice(settings: &ServerSettings, room: &Room) -> Reply {
     if room.channel.is_none() {
         return active_notice_pending();
     }
-    ui::note(
-        tr("Your ticket is open", "Il tuo ticket è aperto"),
-        &format!(
-            "{} · {}",
-            reference(room),
-            tr(
-                "Write in the ticket channel to reach staff.",
-                "Scrivi nel canale del ticket per contattare lo staff.",
-            )
-        ),
+    let card = ui::illustrated(
+        Card::new()
+            .title(tr("Your ticket is open", "Il tuo ticket è aperto"))
+            .text(format!(
+                "{} · {}",
+                reference(room),
+                tr(
+                    "Write in the ticket channel to reach staff.",
+                    "Scrivi nel canale del ticket per contattare lo staff.",
+                )
+            )),
+        settings.ticket_open_scene(),
     )
-    .with_button(ui::button("desk", tr("My tickets", "I miei ticket")))
+    .expect("validated ticket artwork");
+    ui::private(card).with_button(ui::button("desk", tr("My tickets", "I miei ticket")))
 }
 
 /// `/ticket` inside the ticket channel rebuilds the controls even when the
 /// stored panel message is missing or stale. Nothing about the request —
 /// subject, body or controls — is shown to people who are neither the
 /// requester nor staff, and an archived ticket denies the requester too.
-pub fn recovery(scope: &session::Scope, room: &Room, staff: bool) -> Reply {
+pub fn recovery(
+    settings: &ServerSettings,
+    scope: &session::Scope,
+    room: &Room,
+    staff: bool,
+) -> Reply {
     let owner = room.requester == scope.person.as_str();
     if !owner && !staff {
         return ui::note(
@@ -269,7 +296,7 @@ pub fn recovery(scope: &session::Scope, room: &Room, staff: bool) -> Reply {
         "Ticket controls for this channel.",
         "Controlli del ticket per questo canale.",
     );
-    controls(room, staff && !owner)
+    controls(settings, room, staff && !owner)
         .with_card(
             Card::new()
                 .title(tr("Ticket channel", "Canale del ticket"))

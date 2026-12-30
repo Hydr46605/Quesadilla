@@ -66,9 +66,19 @@ impl Navigation {
             reply
         }
     }
+
+    /// Explicit disposable private navigation. A missing queue degrades to
+    /// the plain reply: a fresh private page never edits the shared source.
+    pub(super) fn private_page(&self, ctx: &Context, reply: Reply) -> Reply {
+        if self.0.get().is_none() {
+            return reply;
+        }
+        self.show(ctx, reply)
+    }
 }
 
 async fn retire_pages(client: Client, mut queue: mpsc::Receiver<Page>) {
+    let mut jobs = tokio::task::JoinSet::new();
     let mut active = HashMap::<Viewer, Answer>::new();
     let mut sweep = interval(Duration::from_secs(15));
     loop {
@@ -77,7 +87,11 @@ async fn retire_pages(client: Client, mut queue: mpsc::Receiver<Page>) {
                 active.retain(|_, a| a.created.elapsed() < LIFETIME);
                 continue;
             }
-            next = queue.recv() => match next {
+            finished = jobs.join_next(), if !jobs.is_empty() => {
+                drop(finished);
+                continue;
+            }
+            next = queue.recv(), if jobs.len() < 8 => match next {
                 Some(page) => page,
                 None => break,
             }
@@ -95,10 +109,15 @@ async fn retire_pages(client: Client, mut queue: mpsc::Receiver<Page>) {
         }
         // Give Torero's answer priority. A failed withdrawal leaves only a
         // dismissible private page; it must never stall the next interaction.
-        sleep_until(created + Duration::from_millis(500)).await;
-        let withdraw = client.withdraw_interaction_answer(&old.id, &old.token);
-        if !matches!(timeout(Duration::from_secs(2), withdraw).await, Ok(Ok(()))) {
-            tracing::debug!("previous private navigation page could not be withdrawn");
-        }
+        // Retirements run concurrently under a fixed bound so one slow
+        // withdrawal never blocks the pages behind it.
+        let client = client.clone();
+        jobs.spawn(async move {
+            sleep_until(created + Duration::from_millis(500)).await;
+            let withdraw = client.withdraw_interaction_answer(&old.id, &old.token);
+            if !matches!(timeout(Duration::from_secs(2), withdraw).await, Ok(Ok(()))) {
+                tracing::debug!("previous private navigation page could not be withdrawn");
+            }
+        });
     }
 }

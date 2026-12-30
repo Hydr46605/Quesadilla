@@ -83,7 +83,7 @@ async fn observe(
     }
     tx.commit().await?;
     if arrivals >= limit {
-        logs.send(server, Event::Raid, None, None, "anti-raid.pause");
+        logs.send_count(server, Event::Raid, "anti-raid.pause", arrivals, limit);
     }
     Ok(arrivals >= limit)
 }
@@ -203,7 +203,7 @@ impl Guard {
         if can(Power::Lock) {
             reply = reply.with_button(ui::button("guard:lock", "Lockdown"))
         }
-        Ok(self.settings.navigation.show(ctx, reply))
+        Ok(self.settings.navigation.private_page(ctx, reply))
     }
 
     pub(super) async fn save_raid(

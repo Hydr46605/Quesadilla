@@ -75,6 +75,11 @@ pub struct EnvironmentValues<'a> {
     pub backup_picture: Option<&'a str>,
     pub arrival_picture: Option<&'a str>,
     pub guard_picture: Option<&'a str>,
+    pub verified_picture: Option<&'a str>,
+    pub ticket_open_picture: Option<&'a str>,
+    pub ticket_desk_picture: Option<&'a str>,
+    pub ticket_closed_picture: Option<&'a str>,
+    pub ticket_archive_picture: Option<&'a str>,
     pub lastfm_key: Option<&'a str>,
     pub help_picture: Option<&'a str>,
     pub ping_picture: Option<&'a str>,
@@ -165,6 +170,11 @@ impl AppConfig {
         let backup_picture = image(server::BACKUP, config_admins.is_some())?;
         let arrival_picture = image(server::ARRIVAL, config_admins.is_some())?;
         let guard_picture = image(server::GUARD, config_admins.is_some())?;
+        let verified_picture = image(server::VERIFIED, config_admins.is_some())?;
+        let ticket_open_picture = image(server::TICKET_OPEN, config_admins.is_some())?;
+        let ticket_desk_picture = image(server::TICKET_DESK, config_admins.is_some())?;
+        let ticket_closed_picture = image(server::TICKET_CLOSED, config_admins.is_some())?;
+        let ticket_archive_picture = image(server::TICKET_ARCHIVE, config_admins.is_some())?;
         let lastfm_key = setting(server::LASTFM, file)?;
         let help_picture = image(HELP_PICTURE, true)?;
         let ping_picture = image(PING_PICTURE, true)?;
@@ -197,6 +207,11 @@ impl AppConfig {
             backup_picture: backup_picture.as_deref(),
             arrival_picture: arrival_picture.as_deref(),
             guard_picture: guard_picture.as_deref(),
+            verified_picture: verified_picture.as_deref(),
+            ticket_open_picture: ticket_open_picture.as_deref(),
+            ticket_desk_picture: ticket_desk_picture.as_deref(),
+            ticket_closed_picture: ticket_closed_picture.as_deref(),
+            ticket_archive_picture: ticket_archive_picture.as_deref(),
             lastfm_key: lastfm_key.as_deref(),
             help_picture: help_picture.as_deref(),
             ping_picture: ping_picture.as_deref(),

@@ -414,10 +414,18 @@ async fn channel_lifecycle(store: Store) {
         "requester overwrite must deny sending when closed"
     );
 
-    // Reopen clears the assignment and the reason, and restores write access.
-    let reopened = route(
+    // The requester can never reopen a closed channel; staff can, and the
+    // successful reopen clears the assignment, the reason and restores write
+    // access.
+    let denied = route(
         &router,
         inside(event(22, "desk:room:reopen:6:4", "42"), "900"),
+    )
+    .await;
+    assert!(!denied.to_string().contains("reopened"), "{denied}");
+    let reopened = route(
+        &router,
+        inside(event(22, "desk:room:reopen:6:4", "25"), "900"),
     )
     .await;
     assert!(reopened.to_string().contains("reopened"), "{reopened}");
@@ -1751,5 +1759,182 @@ async fn source_mode_export_uses_archived_requester_deny_and_never_deletes() {
             .iter()
             .all(|r| r.method.as_str() != "DELETE" || !r.url.path().ends_with("/channels/900")),
         "no channel delete may ever be attempted"
+    );
+}
+
+fn ready_owner() -> String {
+    ready_archive().replace(r#"name":"Fixture"#, r#"name":"Fixture","owner_id":"20"#)
+}
+
+async fn fed_router_owner(
+    store: &Store,
+    api: &MockServer,
+) -> (Router, tokio::sync::mpsc::Sender<String>, ServerCache) {
+    let app = config(Some(&api.uri()));
+    let settings = Arc::new(config(None).servers.unwrap());
+    let directory = settings.admins.directory.clone();
+    let updates = feed_with_control(directory.clone(), &ready_owner()).await;
+    let mut router = Router::new();
+    tickets::register(
+        &mut router,
+        settings,
+        store.pool(),
+        Client::with_origin(app.base_url, app.token).unwrap(),
+    )
+    .unwrap();
+    (router, updates, directory)
+}
+
+async fn schedule_of(store: &Store, id: &str) -> (Option<i64>, Option<i64>) {
+    sqlx::query_as::<_, (Option<i64>, Option<i64>)>(
+        "SELECT delete_after,cleanup_next FROM ticket_channels WHERE ticket_id=$1",
+    )
+    .bind(id)
+    .fetch_one(&store.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn retention_setup_close_arms_and_staff_reopen_cancels() {
+    let api = MockServer::start().await;
+    mount_creation(&api).await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v1/channels/900/overwrites/42"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/servers/10/members/25"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(member_roles("25", &["60"])))
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/servers/10/members/42"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(member_roles("42", &[])))
+        .mount(&api)
+        .await;
+
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let (router, _updates, _directory) = fed_router_owner(&store, &api).await;
+
+    // Setup with archive destination, transcript export, then arm a one-hour
+    // deletion timer as the authenticated owner.
+    route(&router, event(1, "desk:room:setup", "20")).await;
+    let categories = route(&router, event(2, "desk:room:begin", "20")).await;
+    let cat_menu = categories["menus"][0]["id"].as_str().unwrap().to_owned();
+    let roles = route(&router, menu(3, &cat_menu, "20", "50")).await;
+    let role_menu = roles["menus"][0]["id"].as_str().unwrap().to_owned();
+    let summary = route(&router, menu(4, &role_menu, "20", "60")).await;
+    assert!(summary.to_string().contains("desk:confirm:4"), "{summary}");
+    let picker = route(&router, event(5, "desk:room:destination:4:0", "20")).await;
+    let dest_menu = picker["menus"][0]["id"].as_str().unwrap().to_owned();
+    let picked = route(&router, menu(6, &dest_menu, "20", "70")).await;
+    assert!(picked.to_string().contains("Archive"), "{picked}");
+    let toggled = route(&router, event(7, "desk:room:mode:6", "20")).await;
+    assert!(
+        toggled.to_string().contains("Text export enabled"),
+        "{toggled}"
+    );
+    let armed = route(&router, event(8, "desk:room:retention:7:1", "20")).await;
+    let armed_text = armed.to_string();
+    assert!(armed_text.contains("1 hour after closing"), "{armed_text}");
+    assert!(
+        armed_text.contains("deleted after verified text export"),
+        "armed summary must carry the loss warning: {armed_text}"
+    );
+    let confirmed = route(&router, event(9, "desk:confirm:8", "20")).await;
+    assert!(
+        confirmed.to_string().contains("Ticket channels active"),
+        "{confirmed}"
+    );
+    let template: String =
+        sqlx::query_scalar("SELECT template FROM support_desks WHERE server_id=10")
+            .fetch_one(&store.pool())
+            .await
+            .unwrap();
+    assert!(template.contains("\"hours\":1"), "{template}");
+
+    // Open and close: the row is armed for deletion one hour out.
+    let opened = open_ticket(&router, 10).await;
+    assert!(opened.to_string().contains("<#900>"), "{opened}");
+    let close_form = route(
+        &router,
+        inside(event(11, "desk:room:close:10:1", "25"), "900"),
+    )
+    .await;
+    assert!(close_form.get("form").is_some(), "{close_form}");
+    let mut reason = event(12, "desk:submit:11", "25");
+    reason["channel_id"] = json!("900");
+    reason["options"] = json!({"reason":"done"});
+    let confirm = route(&router, reason).await;
+    let confirm_text = confirm.to_string();
+    assert!(
+        confirm_text.contains("Automatic removal") && confirm_text.contains("attachments are lost"),
+        "armed close confirmation must disclose the timer: {confirm_text}"
+    );
+    route(&router, inside(event(13, "desk:confirm:12", "25"), "900")).await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let (state, _, _, _) = room_row(&store, "10").await;
+            if state == "closed" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (delete_after, cleanup_next) = schedule_of(&store, "10").await;
+    let delete_after = delete_after.expect("close must arm the deletion timer");
+    let now = crate::app::session::now();
+    assert!(
+        (delete_after - now - 3600).abs() < 30,
+        "timer must be one hour out: {delete_after} vs {now}"
+    );
+    assert_eq!(
+        cleanup_next,
+        Some(delete_after),
+        "sweep key must track the deadline"
+    );
+
+    // The requester cannot reopen; staff can, and reopening disarms the timer.
+    let revision = rev(&store, "10").await;
+    let denied = route(
+        &router,
+        inside(
+            event(14, &format!("desk:room:reopen:10:{revision}"), "42"),
+            "900",
+        ),
+    )
+    .await;
+    assert!(
+        denied.to_string().contains("Access unavailable"),
+        "{denied}"
+    );
+    let reopened = route(
+        &router,
+        inside(
+            event(15, &format!("desk:room:reopen:10:{revision}"), "25"),
+            "900",
+        ),
+    )
+    .await;
+    assert!(reopened.to_string().contains("open"), "{reopened}");
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let (state, _, _, _) = room_row(&store, "10").await;
+            if state == "open" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        schedule_of(&store, "10").await,
+        (None, None),
+        "reopening must cancel the deletion schedule"
     );
 }

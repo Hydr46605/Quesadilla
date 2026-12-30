@@ -233,7 +233,7 @@ pub(super) async fn destination_verified(
         let mut rules = vec![everyone, staff, bot_rule];
         if !entry {
             for person in people {
-                rules.push(delivery::member_rule(&person, "archived")?);
+                rules.push(delivery::member_rule(&person, &room.state)?);
             }
         }
         Some(rules)
@@ -399,14 +399,20 @@ impl Desk {
 }
 
 /// Edit the persistent panel in place from the freshest row. Never re-sends.
-async fn refresh_panel_now(client: &torero::Client, rooms: &Rooms, scope: &Scope, room: &Room) {
+async fn refresh_panel_now(
+    client: &torero::Client,
+    settings: &crate::config::ServerSettings,
+    rooms: &Rooms,
+    scope: &Scope,
+    room: &Room,
+) {
     if let (Some(source), Some(panel)) = (&room.channel, &room.panel)
         && let (Ok(source), Ok(panel)) = (MatadorId::parse(source), MatadorId::parse(panel))
         && let Ok(Some(current)) = rooms.find(scope, &room.id).await
     {
         let _ = client
             .channel(&source)
-            .edit_message(&panel, &super::panel::panel(&current))
+            .edit_message(&panel, &super::panel::panel(settings, &current))
             .await;
     }
 }
@@ -415,18 +421,18 @@ async fn refresh_panel_now(client: &torero::Client, rooms: &Rooms, scope: &Scope
 /// the unique recording compare-and-swap. Returns true only when the export
 /// is durably recorded. A pre-write failure releases the lock; any ambiguous
 /// outcome keeps pending='export' for manual verification.
-struct ExportJob {
-    pool: AnyPool,
-    client: torero::Client,
-    settings: Arc<ServerSettings>,
-    scope: Scope,
-    room: Room,
-    destination: MatadorId,
-    entry: bool,
-    reserved: i64,
+pub(super) struct ExportJob {
+    pub(super) pool: AnyPool,
+    pub(super) client: torero::Client,
+    pub(super) settings: Arc<ServerSettings>,
+    pub(super) scope: Scope,
+    pub(super) room: Room,
+    pub(super) destination: MatadorId,
+    pub(super) entry: bool,
+    pub(super) reserved: i64,
 }
 
-async fn export_run(job: ExportJob) -> bool {
+pub(super) async fn export_run(job: ExportJob) -> bool {
     let ExportJob {
         pool,
         client,
@@ -456,7 +462,7 @@ async fn export_run(job: ExportJob) -> bool {
         // Nothing was ever written, so the lock is released and a later
         // explicit export may try again.
         let _ = rooms.export_clear(&scope, &room, reserved).await;
-        refresh_panel_now(&client, &rooms, &scope, &room).await;
+        refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
         return false;
     };
     // The history read can be long; the destination evidence is re-read
@@ -464,7 +470,7 @@ async fn export_run(job: ExportJob) -> bool {
     // staff role stops the export before anything is sent.
     if !destination_verified(&settings, &pool, &scope, &room, &destination, entry).await {
         let _ = rooms.export_clear(&scope, &room, reserved).await;
-        refresh_panel_now(&client, &rooms, &scope, &room).await;
+        refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
         return false;
     }
     let file = client
@@ -507,7 +513,7 @@ async fn export_run(job: ExportJob) -> bool {
     }
     // The interactive reply may already be sent; the durable panel reflects
     // the recorded export either way.
-    refresh_panel_now(&client, &rooms, &scope, &room).await;
+    refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
     true
 }
 
@@ -591,8 +597,73 @@ impl Desk {
         if room.state != "archived" || room.pending.is_some() {
             return Ok(session::denied());
         }
+        match self
+            .delete_verified(scope, &room, DeleteOrigin::Manual)
+            .await?
+        {
+            DeleteOutcome::Deleted => Ok(ui::note(
+                tr("Channel deleted", "Canale eliminato"),
+                tr(
+                    "The transcript remains available in the archive channel.",
+                    "La trascrizione resta disponibile nel canale archivio.",
+                ),
+            )),
+            DeleteOutcome::NoExport => Ok(fail_closed(tr(
+                "No verified export exists. Remove the channel manually if needed.",
+                "Non esiste un'esportazione verificata. Rimuovi manualmente il canale se necessario.",
+            ))),
+            DeleteOutcome::BadEntry => Ok(fail_closed(tr(
+                "The transcript must live in the persisted distinct archive channel. Clean up the source channel manually instead.",
+                "La trascrizione deve trovarsi nel canale archivio distinto registrato. Pulisci manualmente il canale di origine.",
+            ))),
+            DeleteOutcome::ParseFailure => Ok(session::stale()),
+            DeleteOutcome::NoBot => Ok(fail_closed(tr(
+                "The bot identity is unknown, so the archive receipt cannot be verified. Clean up manually.",
+                "L'identità del bot è sconosciuta, quindi la ricevuta archivio non può essere verificata. Pulisci manualmente.",
+            ))),
+            DeleteOutcome::EvidenceLost | DeleteOutcome::ReceiptFailed => Ok(fail_closed(tr(
+                "The archive receipt could not be verified. Nothing was deleted; clean up manually if needed.",
+                "La ricevuta archivio non ha potuto essere verificata. Non è stato eliminato nulla; pulisci manualmente se necessario.",
+            ))),
+            DeleteOutcome::HistoryUnreadable => Ok(fail_closed(tr(
+                "The history cannot be verified completely. Remove the channel manually instead.",
+                "La cronologia non può essere verificata completamente. Rimuovi manualmente il canale.",
+            ))),
+            DeleteOutcome::HistoryChanged => Ok(fail_closed(tr(
+                "The channel history changed since the export, so nothing was deleted. Review the channel and clean up manually.",
+                "La cronologia del canale è cambiata dall'esportazione, quindi non è stato eliminato nulla. Controlla il canale e pulisci manualmente.",
+            ))),
+            DeleteOutcome::RaceLost => Ok(session::stale()),
+            DeleteOutcome::Ambiguous => Ok(fail_closed(tr(
+                "The deletion was not confirmed. The channel state is unknown: verify it manually. The transcript is safe in the archive.",
+                "L'eliminazione non è stata confermata. Lo stato del canale è sconosciuto: verificalo manualmente. La trascrizione è al sicuro nell'archivio.",
+            ))),
+            DeleteOutcome::FinishLost => Ok(fail_closed(tr(
+                "The channel was deleted but the record update was lost. The archive copy is complete; verify the ticket row manually.",
+                "Il canale è stato eliminato ma l'aggiornamento del record è andato perso. La copia archivio è completa; verifica manualmente la riga del ticket.",
+            ))),
+        }
+    }
+
+    /// Shared destructive core of channel deletion, used by the interactive
+    /// admin path and the unattended retention sweep. Every fact is
+    /// re-verified before the destructive write: the archive receipt must be
+    /// fetchable around its exact id in the persisted destination with the
+    /// bot as author, and the re-read history must equal the stored export
+    /// byte-for-byte. The delete lock is taken before the SDK delete so a
+    /// double confirmation cannot race, and an unconfirmed deletion is never
+    /// retried. Scheduled deletions additionally re-validate the owner, the
+    /// current policy and both channels' access rules immediately before the
+    /// reservation, which itself requires the expiry still due, the schedule
+    /// still armed and the template unchanged.
+    pub(in crate::app) async fn delete_verified(
+        &self,
+        scope: &Scope,
+        room: &Room,
+        origin: DeleteOrigin,
+    ) -> sqlx::Result<DeleteOutcome> {
         let saved = Rooms(self.tickets.0.clone())
-            .transcript_text(scope, &room)
+            .transcript_text(scope, room)
             .await?;
         let (Some(saved), Some(entry), Some(receipt), Some(destination)) = (
             saved,
@@ -600,19 +671,13 @@ impl Desk {
             room.exported.clone(),
             room.export_destination.clone(),
         ) else {
-            return Ok(fail_closed(tr(
-                "No verified export exists. Remove the channel manually if needed.",
-                "Non esiste un'esportazione verificata. Rimuovi manualmente il canale se necessario.",
-            )));
+            return Ok(DeleteOutcome::NoExport);
         };
         if entry != destination
             || Some(entry.as_str()) == room.channel.as_deref()
             || !entry.chars().all(|c| c.is_ascii_digit())
         {
-            return Ok(fail_closed(tr(
-                "The transcript must live in the persisted distinct archive channel. Clean up the source channel manually instead.",
-                "La trascrizione deve trovarsi nel canale archivio distinto registrato. Pulisci manualmente il canale di origine.",
-            )));
+            return Ok(DeleteOutcome::BadEntry);
         }
         let (Some(channel), Ok(archive), Ok(receipt_id)) = (
             room.channel
@@ -621,14 +686,29 @@ impl Desk {
             MatadorId::parse(&entry),
             MatadorId::parse(&receipt),
         ) else {
-            return Ok(session::stale());
+            return Ok(DeleteOutcome::ParseFailure);
         };
         let Some(bot) = self.settings.admins.directory.bot_id() else {
-            return Ok(fail_closed(tr(
-                "The bot identity is unknown, so the archive receipt cannot be verified. Clean up manually.",
-                "L'identità del bot è sconosciuta, quindi la ricevuta archivio non può essere verificata. Pulisci manualmente.",
-            )));
+            return Ok(DeleteOutcome::NoBot);
         };
+        let mut scheduled_revision = None;
+        if matches!(origin, DeleteOrigin::Scheduled) {
+            // Immediately before the destructive reservation: owner, policy
+            // and the exact source rules are re-validated, and the archive
+            // entry must still carry its private staff-archive overwrites.
+            // Drift anywhere stops the deletion.
+            let evidence =
+                super::retention::evidence_kind(&self.settings, &self.tickets.0, scope, room).await;
+            let super::retention::Evidence::Valid(revision) = evidence else {
+                return Ok(DeleteOutcome::EvidenceLost);
+            };
+            if !destination_verified(&self.settings, &self.tickets.0, scope, room, &archive, true)
+                .await
+            {
+                return Ok(DeleteOutcome::EvidenceLost);
+            }
+            scheduled_revision = Some(revision);
+        }
         // The recorded transcript receipt must still be fetchable in the
         // persisted destination, written by this bot.
         let around = self
@@ -645,49 +725,97 @@ impl Desk {
             })
             .unwrap_or(false);
         if !verified {
-            return Ok(fail_closed(tr(
-                "The archive receipt could not be verified. Nothing was deleted; clean up manually if needed.",
-                "La ricevuta archivio non ha potuto essere verificata. Non è stato eliminato nulla; pulisci manualmente se necessario.",
-            )));
+            return Ok(DeleteOutcome::ReceiptFailed);
         }
-        let Transcript::Text(current) = self.transcript(&room, &channel).await else {
-            return Ok(fail_closed(tr(
-                "The history cannot be verified completely. Remove the channel manually instead.",
-                "La cronologia non può essere verificata completamente. Rimuovi manualmente il canale.",
-            )));
+        let Transcript::Text(current) = self.transcript(room, &channel).await else {
+            return Ok(DeleteOutcome::HistoryUnreadable);
         };
         if current != saved {
-            return Ok(fail_closed(tr(
-                "The channel history changed since the export, so nothing was deleted. Review the channel and clean up manually.",
-                "La cronologia del canale è cambiata dall'esportazione, quindi non è stato eliminato nulla. Controlla il canale e pulisci manualmente.",
-            )));
+            return Ok(DeleteOutcome::HistoryChanged);
+        }
+        if matches!(origin, DeleteOrigin::Scheduled) {
+            // History pagination can outlive the first evidence check. Prove
+            // owner, policy and both channel rule sets again immediately
+            // before taking the destructive reservation.
+            let evidence =
+                super::retention::evidence_kind(&self.settings, &self.tickets.0, scope, room).await;
+            let super::retention::Evidence::Valid(revision) = evidence else {
+                return Ok(DeleteOutcome::EvidenceLost);
+            };
+            if !destination_verified(&self.settings, &self.tickets.0, scope, room, &archive, true)
+                .await
+            {
+                return Ok(DeleteOutcome::EvidenceLost);
+            }
+            scheduled_revision = Some(revision);
         }
         let rooms = Rooms(self.tickets.0.clone());
-        let Some(reserved) = rooms.delete_reserve(scope, &room).await? else {
-            return Ok(session::stale());
+        let reserved = match &origin {
+            DeleteOrigin::Manual => rooms.delete_reserve(scope, room).await?,
+            DeleteOrigin::Scheduled => {
+                let Some(revision) = scheduled_revision else {
+                    return Ok(DeleteOutcome::EvidenceLost);
+                };
+                rooms
+                    .delete_reserve_scheduled(
+                        scope.server.as_str(),
+                        &room.id,
+                        room.revision,
+                        revision,
+                        session::now(),
+                    )
+                    .await?
+            }
+        };
+        let Some(reserved) = reserved else {
+            return Ok(DeleteOutcome::RaceLost);
         };
         if self.client.channel(&channel).delete().await.is_err() {
             // Ambiguous destructive outcome: the lock stays held, the ticket
             // shows manual verification needed, and nothing retries blindly.
-            return Ok(fail_closed(tr(
-                "The deletion was not confirmed. The channel state is unknown: verify it manually. The transcript is safe in the archive.",
-                "L'eliminazione non è stata confermata. Lo stato del canale è sconosciuto: verificalo manualmente. La trascrizione è al sicuro nell'archivio.",
-            )));
+            return Ok(DeleteOutcome::Ambiguous);
         }
-        if !rooms.delete_finish(scope, &room, reserved).await? {
-            return Ok(fail_closed(tr(
-                "The channel was deleted but the record update was lost. The archive copy is complete; verify the ticket row manually.",
-                "Il canale è stato eliminato ma l'aggiornamento del record è andato perso. La copia archivio è completa; verifica manualmente la riga del ticket.",
-            )));
+        if !rooms.delete_finish(scope, room, reserved).await? {
+            return Ok(DeleteOutcome::FinishLost);
         }
-        Ok(ui::note(
-            tr("Channel deleted", "Canale eliminato"),
-            tr(
-                "The transcript remains available in the archive channel.",
-                "La trascrizione resta disponibile nel canale archivio.",
-            ),
-        ))
+        let actor = match &origin {
+            DeleteOrigin::Manual => Some(&scope.person),
+            DeleteOrigin::Scheduled => None,
+        };
+        self.settings.logbook.ticket(
+            &scope.server,
+            actor,
+            room.number,
+            crate::app::logbook::TicketEvent::Deleted,
+        );
+        Ok(DeleteOutcome::Deleted)
     }
+}
+
+/// What kind of deletion flow runs the shared destructive core. There is no
+/// boolean authority bypass: the scheduled mode must prove the template
+/// revision it was approved under inside its reserve compare-and-swap.
+pub(in crate::app) enum DeleteOrigin {
+    Manual,
+    Scheduled,
+}
+
+/// Fine-grained result of the shared deletion core. The interactive path
+/// maps each to its exact staff-facing message; the sweep disarms on any
+/// evidence failure and never retries an ambiguous outcome.
+pub(in crate::app) enum DeleteOutcome {
+    Deleted,
+    NoExport,
+    BadEntry,
+    ParseFailure,
+    NoBot,
+    EvidenceLost,
+    ReceiptFailed,
+    HistoryUnreadable,
+    HistoryChanged,
+    RaceLost,
+    Ambiguous,
+    FinishLost,
 }
 
 #[cfg(test)]
@@ -877,6 +1005,7 @@ mod tests {
                 prefix: "ticket".into(),
                 archive_category: None,
                 transcript: true,
+                retention: None,
             },
             template_revision: 1,
             staff_role: "60".into(),
@@ -892,6 +1021,8 @@ mod tests {
             archive_channel: None,
             exported: None,
             export_destination: None,
+            delete_after: None,
+            cleanup_next: None,
         };
         let lines = vec![(949, "25".into(), "a\nb\r\n\"q\"".to_owned())];
         let text = render_transcript(&room, &lines).unwrap();
@@ -921,6 +1052,7 @@ mod tests {
                 prefix: "ticket".into(),
                 archive_category: None,
                 transcript: true,
+                retention: None,
             },
             template_revision: 1,
             staff_role: "60".into(),
@@ -936,6 +1068,8 @@ mod tests {
             archive_channel: Some("950".into()),
             exported: Some("911".into()),
             export_destination: Some("950".into()),
+            delete_after: None,
+            cleanup_next: None,
         };
         let status = crate::app::tickets::rooms::tools::export_status(&room).unwrap();
         assert!(

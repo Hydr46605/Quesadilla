@@ -231,11 +231,21 @@ impl Delivery {
             let _ = rooms.uncertain(&scope, &ticket).await;
             return Outcome::Pending;
         }
+        self.settings.logbook.ticket(
+            &scope.server,
+            Some(&scope.person),
+            number,
+            crate::app::logbook::TicketEvent::Opened,
+        );
         // The channel exists and is stored; the panel post is best-effort. A
         // failed or unreceipted post leaves panel_id NULL and /ticket in the
         // channel rebuilds the controls, so it is never retried blindly here.
         if let Ok(Some(room)) = rooms.find(&scope, &ticket).await
-            && let Ok(Some(message)) = self.client.channel(&id).send(&panel::panel(&room)).await
+            && let Ok(Some(message)) = self
+                .client
+                .channel(&id)
+                .send(&panel::panel(&self.settings, &room))
+                .await
         {
             let _ = rooms.set_panel(&scope, &ticket, message.id.as_str()).await;
         }

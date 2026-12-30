@@ -19,6 +19,7 @@ pub struct RoomSetup {
     pub prefix: Option<String>,
     pub archive_category: Option<MatadorId>,
     pub transcript: bool,
+    pub hours: i64,
     pub revision: i64,
 }
 
@@ -98,6 +99,11 @@ impl Desk {
                         .as_ref()
                         .and_then(|c| c.archive_category.clone()),
                     transcript: template.rooms.as_ref().is_some_and(|c| c.transcript),
+                    hours: template
+                        .rooms
+                        .as_ref()
+                        .and_then(|c| c.retention.as_ref())
+                        .map_or(0, |r| r.hours),
                     revision: template.revision,
                 };
                 if !self
@@ -246,6 +252,43 @@ impl Desk {
                 let next = ctx.interaction_id().as_str().to_owned();
                 Ok(self.room_destination(scope, &next, page))
             }
+            ["retention", nonce, hours] => {
+                let Ok(hours) = hours.parse::<i64>() else {
+                    return Ok(session::stale());
+                };
+                if !matches!(hours, 0 | 1 | 24 | 168) {
+                    return Ok(session::stale());
+                }
+                let Some(setup) = self.pending.take(scope, nonce).await else {
+                    return Ok(session::stale());
+                };
+                let Prompt::RoomSetup(mut picked) = setup else {
+                    return Ok(session::stale());
+                };
+                if hours > 0 {
+                    picked.hours = hours;
+                    if let Some(reason) = self.retention_block_reason(scope, &picked) {
+                        return Ok(back(ui::note(
+                            tr(
+                                "Automatic removal unavailable",
+                                "Rimozione automatica non disponibile",
+                            ),
+                            reason,
+                        )));
+                    }
+                } else {
+                    picked.hours = 0;
+                }
+                let done = picked.clone();
+                if !self
+                    .pending
+                    .offer(scope, ctx, Prompt::RoomSetup(picked))
+                    .await
+                {
+                    return Ok(session::stale());
+                }
+                Ok(self.room_summary(scope, &done, ctx.interaction_id().as_str()))
+            }
             ["noarchive", nonce] | ["mode", nonce] => {
                 let Some(setup) = self.pending.take(scope, nonce).await else {
                     return Ok(session::stale());
@@ -255,8 +298,12 @@ impl Desk {
                 };
                 if args[0] == "noarchive" {
                     picked.archive_category = None;
+                    picked.hours = 0;
                 } else {
                     picked.transcript = !picked.transcript;
+                    if !picked.transcript {
+                        picked.hours = 0;
+                    }
                 }
                 let done = picked.clone();
                 if !self
@@ -328,19 +375,22 @@ impl Desk {
                 tr("Not configured", "Non configurato"),
             );
         }
-        let mut reply = ui::private(card)
-            .with_button(ui::primary(
-                "desk:room:begin",
-                if template.rooms.is_some() {
-                    tr("Change setup", "Modifica configurazione")
-                } else {
-                    tr("Configure", "Configura")
-                },
-            ))
-            .with_button(ui::button(
-                "desk:settings",
-                tr("Ticket settings", "Impostazioni ticket"),
-            ));
+        let mut reply = ui::private(
+            ui::illustrated(card, self.settings.ticket_desk_scene())
+                .expect("validated ticket artwork"),
+        )
+        .with_button(ui::primary(
+            "desk:room:begin",
+            if template.rooms.is_some() {
+                tr("Change setup", "Modifica configurazione")
+            } else {
+                tr("Configure", "Configura")
+            },
+        ))
+        .with_button(ui::button(
+            "desk:settings",
+            tr("Ticket settings", "Impostazioni ticket"),
+        ));
         if template.rooms.is_some() {
             reply = reply.with_button(ui::button(
                 "desk:room:disable",
@@ -396,12 +446,13 @@ impl Desk {
                 ),
             ));
         }
-        let reply = ui::note(
+        let reply = ui::scene(
             tr("Ticket destination", "Destinazione dei ticket"),
             tr(
                 "New ticket channels are created inside this category.",
                 "I nuovi canali ticket vengono creati in questa categoria.",
             ),
+            self.settings.ticket_desk_scene(),
         );
         picker::menu(
             reply,
@@ -423,12 +474,13 @@ impl Desk {
                 ),
             ));
         }
-        let reply = ui::note(
+        let reply = ui::scene(
             tr("Archive destination", "Destinazione dell'archivio"),
             tr(
                 "Creates a private archive entry channel here. The original channel is not moved.",
                 "Crea qui un canale archivio privato. Il canale originale non viene spostato.",
             ),
+            self.settings.ticket_desk_scene(),
         );
         picker::menu(
             reply,
@@ -453,12 +505,13 @@ impl Desk {
                 ),
             ));
         }
-        let reply = ui::note(
+        let reply = ui::scene(
             tr("Staff role", "Ruolo staff"),
             tr(
                 "Members with this role read every ticket channel, including archives. Do not reuse the verification or automatic roles.",
                 "Chi ha questo ruolo legge ogni canale ticket, archivio incluso. Non riusare i ruoli di verifica o automatici.",
             ),
+            self.settings.ticket_desk_scene(),
         );
         picker::menu(
             reply,
@@ -514,8 +567,37 @@ impl Desk {
                 } else {
                     tr("Retain only", "Solo conservazione")
                 },
+            )
+            .field(
+                tr("Automatic removal", "Rimozione automatica"),
+                match setup.hours {
+                    1 => tr("1 hour after closing", "1 ora dopo la chiusura").to_owned(),
+                    24 => tr("1 day after closing", "1 giorno dopo la chiusura").to_owned(),
+                    168 => tr("7 days after closing", "7 giorni dopo la chiusura").to_owned(),
+                    _ => tr("Off (kept indefinitely)", "Disattiva (conservati sempre)").to_owned(),
+                },
             );
-        let mut reply = ui::private(card);
+        if setup.hours > 0 {
+            card = card.field(
+                tr("Warning", "Avviso"),
+                tr(
+                    "Only new tickets. The source channel will be deleted after verified text export. Attachments will be lost.",
+                    "Solo i nuovi ticket. Il canale di origine sarà eliminato dopo l'esportazione testuale verificata. Gli allegati andranno persi.",
+                ),
+            );
+        } else {
+            card = card.field(
+                tr("Requirements", "Requisiti"),
+                tr(
+                    "Automatic removal is owner-only and needs transcripts plus a separate archive category.",
+                    "La rimozione automatica è riservata a chi possiede il server e richiede trascrizioni e una categoria archivio separata.",
+                ),
+            );
+        }
+        let mut reply = ui::private(
+            ui::illustrated(card, self.settings.ticket_desk_scene())
+                .expect("validated ticket artwork"),
+        );
         if setup.category.is_some() && setup.staff.is_some() {
             reply = reply.with_button(ui::primary(
                 &format!("desk:confirm:{nonce}"),
@@ -552,6 +634,25 @@ impl Desk {
                 &format!("desk:cancel:{nonce}"),
                 tr("Cancel", "Annulla"),
             ));
+        if self.retention_block_reason(scope, setup).is_none() {
+            reply = reply
+                .with_button(ui::button(
+                    &format!("desk:room:retention:{nonce}:0"),
+                    tr("Removal: off", "Rimozione: disattiva"),
+                ))
+                .with_button(ui::button(
+                    &format!("desk:room:retention:{nonce}:1"),
+                    tr("Removal: 1 hour", "Rimozione: 1 ora"),
+                ))
+                .with_button(ui::button(
+                    &format!("desk:room:retention:{nonce}:24"),
+                    tr("Removal: 1 day", "Rimozione: 1 giorno"),
+                ))
+                .with_button(ui::button(
+                    &format!("desk:room:retention:{nonce}:168"),
+                    tr("Removal: 7 days", "Rimozione: 7 giorni"),
+                ));
+        }
         if setup.archive_category.is_some() {
             reply = reply.with_button(ui::button(
                 &format!("desk:room:noarchive:{nonce}"),
@@ -561,9 +662,58 @@ impl Desk {
         reply
     }
 
+    /// Why retention cannot be enabled on this draft, or None when every
+    /// requirement holds: the person must be the server owner, transcripts
+    /// must be active and a separate real archive category must be chosen.
+    fn retention_block_reason(&self, scope: &Scope, setup: &RoomSetup) -> Option<&'static str> {
+        let owner = self
+            .settings
+            .admins
+            .directory
+            .server(&scope.server)
+            .is_some_and(|server| server.owner_id() == Some(&scope.person));
+        if !owner {
+            return Some(tr(
+                "Only the server owner can schedule automatic removal.",
+                "Solo chi possiede il server può programmare la rimozione automatica.",
+            ));
+        }
+        if !setup.transcript {
+            return Some(tr(
+                "Automatic removal requires the verified text export. Enable transcripts first.",
+                "La rimozione automatica richiede l'esportazione testuale verificata. Attiva prima le trascrizioni.",
+            ));
+        }
+        let distinct = match (&setup.archive_category, &setup.category) {
+            (Some(archive), Some(category)) if archive != category => self
+                .settings
+                .admins
+                .directory
+                .server(&scope.server)
+                .is_some_and(|server| {
+                    server
+                        .channel_description(archive)
+                        .is_some_and(|desc| desc.kind == "category")
+                }),
+            _ => false,
+        };
+        if !distinct {
+            return Some(tr(
+                "Automatic removal requires a separate archive category, so the verified transcript outlives the source channel.",
+                "La rimozione automatica richiede una categoria archivio separata, così la trascrizione verificata sopravvive al canale di origine.",
+            ));
+        }
+        None
+    }
+
     /// Persist a confirmed configuration after revalidating every selection
     /// against the live directory, role exclusivity and template revision.
-    pub async fn save_room_setup(&self, scope: &Scope, setup: RoomSetup) -> sqlx::Result<Reply> {
+    pub async fn save_room_setup(
+        &self,
+        scope: &Scope,
+        setup: RoomSetup,
+        approval: MatadorId,
+    ) -> sqlx::Result<Reply> {
         if !scope.admin {
             return Ok(session::denied());
         }
@@ -574,13 +724,55 @@ impl Desk {
         let (Some(category), Some(staff)) = (setup.category, setup.staff) else {
             return Ok(session::stale());
         };
-        let config = RoomConfig {
+        let mut config = RoomConfig {
             category,
             staff,
             prefix: setup.prefix.unwrap_or_else(|| "ticket".into()),
             archive_category: setup.archive_category.clone(),
             transcript: setup.transcript,
+            retention: None,
         };
+        // Retention is revalidated at confirmation time: owner, transcripts
+        // and a distinct archive category must all still hold. The approval
+        // interaction is reused only when the policy, the duration and the
+        // owner are all unchanged; any edit requires a fresh explicit opt-in.
+        if setup.hours > 0 {
+            let draft = RoomSetup {
+                category: Some(config.category.clone()),
+                staff: Some(config.staff.clone()),
+                prefix: Some(config.prefix.clone()),
+                archive_category: config.archive_category.clone(),
+                transcript: config.transcript,
+                hours: setup.hours,
+                revision: setup.revision,
+            };
+            if let Some(reason) = self.retention_block_reason(scope, &draft) {
+                return Ok(back(ui::note(
+                    tr(
+                        "Automatic removal unavailable",
+                        "Rimozione automatica non disponibile",
+                    ),
+                    reason,
+                )));
+            }
+            {
+                let previous = template.rooms.as_ref().and_then(|old| {
+                    let mut stripped = old.clone();
+                    let retention = stripped.retention.take()?;
+                    let mut candidate = config.clone();
+                    candidate.retention = None;
+                    (stripped == candidate
+                        && retention.hours == setup.hours
+                        && retention.owner == scope.person)
+                        .then_some(retention)
+                });
+                config.retention = Some(super::Retention {
+                    owner: scope.person.clone(),
+                    approval: previous.map_or(approval, |kept| kept.approval),
+                    hours: setup.hours,
+                });
+            }
+        }
         if let Some(archive) = &config.archive_category {
             let valid = match self.settings.admins.directory.server(&scope.server) {
                 Some(server) => server

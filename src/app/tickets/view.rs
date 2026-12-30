@@ -156,7 +156,10 @@ impl Desk {
             }
         }
         Ok(reply
-            .with_card(card)
+            .with_card(
+                ui::illustrated(card, self.settings.ticket_desk_scene())
+                    .expect("validated ticket artwork"),
+            )
             .with_button(ui::button("desk:summary", tr("Refresh", "Aggiorna"))))
     }
 
@@ -186,7 +189,7 @@ impl Desk {
             .field(tr("Additional operators","Operatori aggiunti"),template.agents.len().to_string())
             .footer(tr("Open settings in the destination channel. Changes do not edit old posts.","Apri le impostazioni nel canale di destinazione. I pannelli già pubblicati non cambiano."));
         Ok(ui::private(
-            ui::illustrated(header, self.settings.ticket_art.as_deref())
+            ui::illustrated(header, self.settings.ticket_desk_scene())
                 .expect("validated ticket picture"),
         )
         .with_card(panel)
@@ -272,7 +275,12 @@ impl Desk {
                 tr("No requests here.", "Nessuna richiesta qui."),
             );
         }
-        let mut reply = ui::private(card);
+        let art = if closed {
+            self.settings.ticket_closed_scene()
+        } else {
+            self.settings.ticket_open_scene()
+        };
+        let mut reply = ui::private(ui::illustrated(card, art).expect("validated ticket artwork"));
         if !closed && !queue && enabled {
             reply = reply.with_button(ui::primary("desk:topics", tr("New ticket", "Nuovo ticket")));
         }
@@ -382,7 +390,13 @@ impl Desk {
         if let Some(person) = &ticket.assigned {
             header = header.field(tr("Staff", "Staff"), person);
         }
-        let mut reply = ui::private(header);
+        let art = if ticket.closed {
+            self.settings.ticket_closed_scene()
+        } else {
+            self.settings.ticket_open_scene()
+        };
+        let mut reply =
+            ui::private(ui::illustrated(header, art).expect("validated ticket artwork"));
         for (actor, event, body, time) in rows.iter().take(4).rev() {
             let label = if actor == scope.person.as_str() {
                 tr("You", "Tu")

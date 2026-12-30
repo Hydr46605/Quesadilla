@@ -867,13 +867,17 @@ impl Desk {
     /// destructive deletion only to administrators.
     pub fn room_manage_view(&self, scope: &Scope, room: &Room) -> Reply {
         let permits = scope.admin || room.assigned.as_deref() == Some(scope.person.as_str());
-        let mut reply = ui::note(
-            &format!("#{} {}", room.number, session::display(&room.subject)),
-            tr(
-                "Staff actions for this ticket channel. Notes stay private to staff.",
-                "Azioni dello staff per questo canale ticket. Le note restano private allo staff.",
-            ),
-        );
+        let card = ui::illustrated(
+            Card::new()
+                .title(format!("#{} {}", room.number, session::display(&room.subject)))
+                .text(tr(
+                    "Staff actions for this ticket channel. Notes stay private to staff.",
+                    "Azioni dello staff per questo canale ticket. Le note restano private allo staff.",
+                )),
+            self.settings.ticket_desk_scene(),
+        )
+        .expect("validated ticket artwork");
+        let mut reply = ui::private(card);
         if room.open() && room.pending.is_none() {
             if room.assigned.is_none() {
                 reply = reply.with_button(ui::button(
@@ -917,6 +921,39 @@ impl Desk {
                 &format!("desk:room:notes:{}:{}", room.id, room.revision),
                 tr("Notes", "Note"),
             ));
+            if room.state == "closed" && room.pending.is_none() {
+                if room.delete_after.is_some()
+                    && let Some(retention) = &room.config.retention
+                {
+                    let delay = match retention.hours {
+                        1 => tr("1 hour after closing", "1 ora dopo la chiusura"),
+                        24 => tr("1 day after closing", "1 giorno dopo la chiusura"),
+                        168 => tr("7 days after closing", "7 giorni dopo la chiusura"),
+                        _ => tr("After closing", "Dopo la chiusura"),
+                    };
+                    reply = reply.with_card(
+                        Card::new()
+                            .title(tr("Automatic removal", "Rimozione automatica"))
+                            .text(format!(
+                                "{} · {}",
+                                delay,
+                                tr(
+                                    "Text only; attachments are lost.",
+                                    "Solo testo; gli allegati vanno persi.",
+                                ),
+                            )),
+                    );
+                }
+                if room
+                    .delete_after
+                    .is_none_or(|at| at > crate::app::session::now())
+                {
+                    reply = reply.with_button(ui::button(
+                        &format!("desk:room:reopen:{}:{}", room.id, room.revision),
+                        tr("Reopen", "Riapri"),
+                    ));
+                }
+            }
         }
         if room.state == "archived" {
             if let Some(status) = export_status(room) {

@@ -124,7 +124,7 @@ impl Languages {
         self.0.set(pool).expect("one settings pool per listener");
     }
 
-    async fn lookup(&self, server: Option<&ServerId>) -> Language {
+    pub(in crate::app) async fn lookup(&self, server: Option<&ServerId>) -> Language {
         let (Some(pool), Some(id)) = (self.0.get(), server) else {
             return Language::English;
         };

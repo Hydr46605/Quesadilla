@@ -26,6 +26,8 @@ pub struct Room {
     pub archive_channel: Option<String>,
     pub exported: Option<String>,
     pub export_destination: Option<String>,
+    pub delete_after: Option<i64>,
+    pub cleanup_next: Option<i64>,
 }
 
 impl Room {
@@ -61,6 +63,8 @@ struct Row {
     archive_channel: Option<String>,
     exported: Option<String>,
     export_destination: Option<String>,
+    delete_after: Option<i64>,
+    cleanup_next: Option<i64>,
 }
 
 fn row(
@@ -85,6 +89,8 @@ fn row(
         archive_channel,
         exported,
         export_destination,
+        delete_after,
+        cleanup_next,
     }: Row,
 ) -> Option<Room> {
     let parsed: serde_json::Value = serde_json::from_str(&settings).ok()?;
@@ -112,16 +118,28 @@ fn row(
         archive_channel,
         exported,
         export_destination,
+        delete_after,
+        cleanup_next,
     })
 }
 
 macro_rules! select {
     ($tail:literal) => {
-        concat!("SELECT ticket_id AS id,requester,case_number AS number,subject,body,topic,settings,staff_role,channel_id AS channel,panel_id AS panel,assigned,state,pending,reason,revision,updated_at AS updated,priority,archive_channel,exported,export_destination FROM ticket_channels ", $tail)
+        concat!("SELECT ticket_id AS id,requester,case_number AS number,subject,body,topic,settings,staff_role,channel_id AS channel,panel_id AS panel,assigned,state,pending,reason,revision,updated_at AS updated,priority,archive_channel,exported,export_destination,delete_after,cleanup_next FROM ticket_channels ", $tail)
     };
 }
 
 pub struct Rooms(pub AnyPool);
+
+/// What a confirmed transition does to the automatic-removal schedule.
+/// `Arm` starts the clock at close, `Clear` cancels it (reopen or manual
+/// archive), `Keep` preserves it for the timed archive step only.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Expiry {
+    Arm(i64),
+    Clear,
+    Keep,
+}
 
 /// The requester-supplied fields frozen into a new channel ticket.
 pub struct Request<'a> {
@@ -356,6 +374,7 @@ impl Rooms {
         let changed = sqlx::query_scalar::<_, i64>(
             "UPDATE ticket_channels SET pending=$1,reason=COALESCE($2,reason),revision=revision+1,updated_at=$3
              WHERE server_id=$4 AND ticket_id=$5 AND revision=$6 AND pending IS NULL
+             AND ($1<>'reopen' OR (state='closed' AND (delete_after IS NULL OR delete_after>$3)))
              RETURNING revision",
         )
         .bind(transition)
@@ -410,20 +429,39 @@ impl Rooms {
         transition: &str,
         state: &str,
         revision: i64,
+        expiry: Expiry,
     ) -> Result<bool> {
+        let now = session::now();
         let changed = sqlx::query(
             "UPDATE ticket_channels SET state=$1,pending=NULL,
              assigned=CASE WHEN $1='open' THEN NULL ELSE assigned END,
              reason=CASE WHEN $1='open' THEN NULL ELSE reason END,
+             delete_after=CASE
+                WHEN $7='arm' THEN $2+$8
+                WHEN $7='keep' THEN delete_after
+                ELSE NULL END,
+             cleanup_next=CASE
+                WHEN $7='arm' THEN $2+$8
+                WHEN $7='keep' THEN cleanup_next
+                ELSE NULL END,
              revision=revision+1,updated_at=$2
              WHERE server_id=$3 AND ticket_id=$4 AND pending=$5 AND revision=$6",
         )
         .bind(state)
-        .bind(session::now())
+        .bind(now)
         .bind(scope.server.as_str())
         .bind(&room.id)
         .bind(transition)
         .bind(revision)
+        .bind(match expiry {
+            Expiry::Arm(_) => "arm",
+            Expiry::Keep => "keep",
+            Expiry::Clear => "clear",
+        })
+        .bind(match expiry {
+            Expiry::Arm(hours) => hours * 3600,
+            _ => 0,
+        })
         .execute(&self.0)
         .await?;
         Ok(changed.rows_affected() == 1)
@@ -637,12 +675,72 @@ impl Rooms {
         Ok(reserved)
     }
 
+    /// Timed-archive reserve for the retention sweep: like a manual archive
+    /// lock, but additionally requiring the expiry still due, the schedule
+    /// still armed and the desk template unchanged since approval.
+    pub async fn pend_scheduled_archive(
+        &self,
+        server: &str,
+        ticket: &str,
+        revision: i64,
+        template_revision: i64,
+        now: i64,
+    ) -> Result<Option<i64>> {
+        let reserved = sqlx::query_scalar::<_, i64>(
+            "UPDATE ticket_channels SET pending='archive',revision=revision+1,updated_at=$1
+             WHERE server_id=$2 AND ticket_id=$3 AND revision=$4 AND state='closed' AND pending IS NULL
+             AND delete_after IS NOT NULL AND delete_after<=$5 AND cleanup_next IS NOT NULL
+             AND COALESCE((SELECT revision FROM support_desks WHERE server_id=$2),-1)=$6
+             RETURNING revision",
+        )
+        .bind(now)
+        .bind(server)
+        .bind(ticket)
+        .bind(revision)
+        .bind(now)
+        .bind(template_revision)
+        .fetch_optional(&self.0)
+        .await?;
+        Ok(reserved)
+    }
+
+    /// Scheduled deletion reserve: everything the manual reserve checks, plus
+    /// the expiry must still be due, the schedule still armed and the support
+    /// desk template unchanged since the ticket policy was approved. Any
+    /// config edit, disarm or manual action in between loses the race.
+    pub async fn delete_reserve_scheduled(
+        &self,
+        server: &str,
+        ticket: &str,
+        revision: i64,
+        template_revision: i64,
+        now: i64,
+    ) -> Result<Option<i64>> {
+        let reserved = sqlx::query_scalar::<_, i64>(
+            "UPDATE ticket_channels SET pending='delete',revision=revision+1,updated_at=$1
+             WHERE server_id=$2 AND ticket_id=$3 AND revision=$4 AND state='archived' AND pending IS NULL
+             AND exported IS NOT NULL
+             AND delete_after IS NOT NULL AND delete_after<=$5 AND cleanup_next IS NOT NULL
+             AND COALESCE((SELECT revision FROM support_desks WHERE server_id=$2),-1)=$6
+             RETURNING revision",
+        )
+        .bind(now)
+        .bind(server)
+        .bind(ticket)
+        .bind(revision)
+        .bind(now)
+        .bind(template_revision)
+        .fetch_optional(&self.0)
+        .await?;
+        Ok(reserved)
+    }
+
     /// Mark the source removed only under the matching delete reservation.
     /// The row keeps its transcript and receipt so the staff role stays
     /// reserved for exported archives.
     pub async fn delete_finish(&self, scope: &Scope, room: &Room, revision: i64) -> Result<bool> {
         let changed = sqlx::query(
-            "UPDATE ticket_channels SET state='removed',channel_id=NULL,panel_id=NULL,pending=NULL,revision=revision+1,updated_at=$1
+            "UPDATE ticket_channels SET state='removed',channel_id=NULL,panel_id=NULL,pending=NULL,delete_after=NULL,cleanup_next=NULL,revision=revision+1,updated_at=$1
              WHERE server_id=$2 AND ticket_id=$3 AND revision=$4 AND pending='delete'",
         )
         .bind(session::now())
@@ -703,6 +801,66 @@ impl Rooms {
         }
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// Cancel every pending automatic-removal schedule for the server when
+    /// retention is disabled or reconfigured. Never re-arms: even re-enabling
+    /// the same policy leaves existing tickets unscheduled.
+    pub async fn cancel_schedules(&self, server: &str, tx: &mut sqlx::AnyConnection) -> Result<()> {
+        sqlx::query(
+            "UPDATE ticket_channels SET delete_after=NULL,cleanup_next=NULL
+             WHERE server_id=$1 AND cleanup_next IS NOT NULL",
+        )
+        .bind(server)
+        .execute(&mut *tx)
+        .await?;
+        Ok(())
+    }
+
+    /// One server page of due tickets for the retention sweep, oldest first.
+    /// Rows already locked by a transition or without a source channel never
+    /// enter the unattended pipeline.
+    pub async fn due(&self, now: i64) -> Result<Vec<(String, String, String)>> {
+        sqlx::query_as::<_, (String, String, String)>(
+            "SELECT server_id,ticket_id,channel_id FROM ticket_channels
+             WHERE cleanup_next<=$1 AND delete_after<=$1 AND pending IS NULL
+             AND state IN ('closed','archived') AND channel_id IS NOT NULL
+             ORDER BY cleanup_next,server_id,ticket_id LIMIT 8",
+        )
+        .bind(now)
+        .fetch_all(&self.0)
+        .await
+    }
+
+    /// Compare-and-swap lease on one due ticket: moves cleanup_next forward so
+    /// a second sweeper or a restart cannot pick the same work concurrently.
+    pub async fn lease(&self, server: &str, ticket: &str, revision: i64, now: i64) -> Result<bool> {
+        let changed = sqlx::query(
+            "UPDATE ticket_channels SET cleanup_next=$1
+             WHERE server_id=$2 AND ticket_id=$3 AND revision=$4 AND delete_after<=$5 AND cleanup_next<=$5 AND pending IS NULL",
+        )
+        .bind(now + 120)
+        .bind(server)
+        .bind(ticket)
+        .bind(revision)
+        .bind(now)
+        .execute(&self.0)
+        .await?;
+        Ok(changed.rows_affected() == 1)
+    }
+
+    /// Disarm one ticket without touching anything else, used when the policy
+    /// or ownership evidence no longer matches the approved schedule.
+    pub async fn disarm(&self, server: &str, ticket: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE ticket_channels SET delete_after=NULL,cleanup_next=NULL
+             WHERE server_id=$1 AND ticket_id=$2",
+        )
+        .bind(server)
+        .bind(ticket)
+        .execute(&self.0)
+        .await?;
+        Ok(())
     }
 
     pub async fn abandon(&self, scope: &Scope, room: &Room) -> Result<bool> {

@@ -109,7 +109,7 @@ async fn verification_reviews_channel_grants_and_pauses_on_drift_after_restart()
                 gated(&mut socket, 1, "1024").await;
                 let stale =
                     answer(&http, &mut socket, event(11, "verify:begin:1", "42", "0")).await;
-                assert_eq!(stale["cards"][0]["title"], "Refresh required");
+                assert!(stale.to_string().contains("Verification paused"));
                 let paused =
                     answer(&http, &mut socket, event(12, "verify:settings", "20", "1")).await;
                 assert!(paused.to_string().contains("Verification paused"));
@@ -120,7 +120,8 @@ async fn verification_reviews_channel_grants_and_pauses_on_drift_after_restart()
                     answer(&http, &mut socket, event(14, "guard:apply:13", "20", "1")).await;
                 assert_eq!(saved["menus"][0]["id"], "verify:channel:2:0");
                 let old = answer(&http, &mut socket, event(15, "verify:begin:1", "42", "0")).await;
-                assert_eq!(old["cards"][0]["title"], "Refresh required");
+                assert_eq!(old["private"], true);
+                assert_eq!(old["buttons"][0]["id"], "verify:begin:2");
                 return Ok(());
             }
             let denied = answer(&http, &mut socket, event(1, "verify:guide", "42", "0")).await;
@@ -398,12 +399,15 @@ async fn log_routes_keep_membership_and_staff_events_separate_across_restart() {
     {
         let body = request.body_json::<Value>().unwrap();
         assert!(!body.to_string().contains("PRIVATE REASON"));
+        // Localized context lines, never raw operation codes or free text.
+        let text = body["cards"][0]["text"].as_str().unwrap();
+        assert!(!text.contains("member.join") && !text.contains("warn.grant"));
         assert_eq!(
-            body["cards"][0]["text"],
+            text,
             if request.url.path().contains("/32/") {
-                "member.join"
+                "Joined the server."
             } else {
-                "warn"
+                "One warning recorded."
             }
         );
     }
@@ -591,6 +595,8 @@ async fn verification_rechecks_roles_and_only_publishes_the_confirmed_panel() {
         assert_eq!(challenge["private"], true);
         assert_ne!(challenge["update"], true);
         assert_eq!(challenge["cards"][0]["picture"], "u-code");
+        let again = answer(&http, &mut socket, event(16, "verify:begin:1", "42", "0")).await;
+        assert_eq!(again["buttons"][0]["id"], "verify:type:6");
         let other = answer(&http, &mut socket, event(7, "verify:type:6", "43", "0")).await;
         assert!(other.get("form").is_none());
         let form = answer(&http, &mut socket, event(8, "verify:type:6", "42", "0")).await;
@@ -604,7 +610,8 @@ async fn verification_rechecks_roles_and_only_publishes_the_confirmed_panel() {
             .await
             .unwrap();
         let stale = answer(&http, &mut socket, event(9, "verify:begin:1", "42", "0")).await;
-        assert_eq!(stale["cards"][0]["title"], "Refresh required");
+        assert!(stale.to_string().contains("Verification paused"));
+        assert!(stale["cards"][0].get("picture").is_none());
         Ok(())
     };
     timeout(
@@ -996,8 +1003,8 @@ async fn verification_zero_base_review_pages_then_applies_only_at_the_end() {
             "overwrites":[{"member":false,"target":"11","allow":"0","deny":"7514120"}]
         }));
         s["channels"].as_array_mut().unwrap().push(json!({
-            "id":"74","name":"neutral","kind":"text",
-            "overwrites":[{"member":false,"target":"10","allow":"1024","deny":"0"}]
+            "id":"74","name":"visible","kind":"text",
+            "overwrites":[{"member":false,"target":"11","allow":"328720","deny":"0"}]
         }));
         socket
             .send(Message::text(
@@ -1010,6 +1017,32 @@ async fn verification_zero_base_review_pages_then_applies_only_at_the_end() {
         assert!(
             !text.contains("guard:apply"),
             "page one must not apply: {text}"
+        );
+        // Identical rules group into a single field: page one has five grant
+        // channels with the same allow/deny/visibility, so exactly one field
+        // lists all five names instead of five repeated fields.
+        let fields = first["cards"][0]["fields"].as_array().unwrap();
+        let grouped: Vec<_> = fields
+            .iter()
+            .filter(|field| {
+                field["name"]
+                    .as_str()
+                    .is_some_and(|name| name.contains("grant-0"))
+            })
+            .collect();
+        assert_eq!(grouped.len(), 1, "one grouped field: {text}");
+        let names = grouped[0]["name"].as_str().unwrap();
+        for i in 0..5 {
+            assert!(
+                names.contains(&format!("grant-{i}")),
+                "grouped names: {names}"
+            );
+        }
+        assert!(
+            grouped[0]["value"]
+                .as_str()
+                .is_some_and(|v| v.contains("Allow")),
+            "group renders the allow line"
         );
         let next = first["buttons"]
             .as_array()
@@ -1047,6 +1080,49 @@ async fn verification_zero_base_review_pages_then_applies_only_at_the_end() {
             text.contains('\u{2212}'),
             "deny rules render with the marker: {text}"
         );
+        // Page three mixes three distinct rules: the remaining grants, the
+        // deny-only channel and the everyone-neutral channel stay separate.
+        let fields = third["cards"][0]["fields"].as_array().unwrap();
+        let grants: Vec<_> = fields
+            .iter()
+            .filter(|field| {
+                field["name"]
+                    .as_str()
+                    .is_some_and(|name| name.contains("grant-"))
+            })
+            .collect();
+        assert_eq!(grants.len(), 1, "grant group stays collapsed: {text}");
+        for separate in ["denied", "visible"] {
+            assert!(
+                fields.iter().any(|field| {
+                    field["name"]
+                        .as_str()
+                        .is_some_and(|name| name.contains(separate))
+                }),
+                "{separate} keeps its own group: {text}"
+            );
+        }
+        let visible = fields
+            .iter()
+            .find(|field| {
+                field["name"]
+                    .as_str()
+                    .is_some_and(|name| name.contains("visible"))
+            })
+            .unwrap();
+        let visible_value = visible["value"].as_str().unwrap();
+        assert!(
+            visible_value.contains("Allow")
+                && !visible_value.contains('\u{2212}')
+                && visible_value.contains("@everyone"),
+            "identical allow with open visibility stays separate and asks the owner to check: {visible_value}"
+        );
+        assert!(
+            third["cards"][0]["footer"]
+                .as_str()
+                .is_some_and(|footer| footer.contains("3/3")),
+            "page position is visible: {text}"
+        );
         Ok(())
     };
     timeout(
@@ -1057,4 +1133,156 @@ async fn verification_zero_base_review_pages_then_applies_only_at_the_end() {
     .unwrap()
     .unwrap();
     remove_fixture(&file).await;
+}
+
+/// The ticket root command, the faq command and a rapid burst of navigation
+/// clicks all flow through the same retirement queue: every superseded page
+/// is withdrawn exactly once, concurrently, well inside the interaction
+/// budget. A serialized head-of-line queue could never finish twelve
+/// withdrawals inside the scenario timeout.
+#[tokio::test]
+async fn navigation_burst_covers_ticket_root_and_faq_without_dropping_withdrawals() {
+    let http = MockServer::start().await;
+    let file = format!(
+        "navigation-burst-{}-{}.sqlite3",
+        std::process::id(),
+        http.address().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let database = format!("sqlite://{file}?mode=rwc");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&http)
+        .await;
+    let run = async {
+        let mut socket = start(&listener).await;
+        let home = answer(&http, &mut socket, event(1, "ticket", "20", "1")).await;
+        assert_eq!(home["private"], true, "ticket root: {home}");
+        let settings = answer(&http, &mut socket, event(2, "desk:settings", "20", "1")).await;
+        assert_eq!(settings["private"], true, "settings: {settings}");
+        let faq = answer(&http, &mut socket, event(3, "faq", "20", "1")).await;
+        assert_eq!(faq["private"], true, "faq: {faq}");
+        // Ten further navigation clicks in rapid succession: more pages than
+        // the retirement concurrency bound, so every page must still retire.
+        let routes = ["about", "desk:settings", "setup"];
+        for id in 4u32..=13 {
+            let page = answer(
+                &http,
+                &mut socket,
+                event(id, routes[(id as usize) % routes.len()], "20", "1"),
+            )
+            .await;
+            assert_eq!(page["private"], true, "page {id}: {page}");
+        }
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        Ok(())
+    };
+    timeout(
+        TIMEOUT,
+        run_with_settings(&http, &listener, None, run, Some(("10:20", &database))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    remove_fixture(&file).await;
+    let requests = http.received_requests().await.unwrap();
+    let mut withdrawn: Vec<&str> = requests
+        .iter()
+        .filter(|r| r.method.as_str() == "DELETE")
+        .map(|r| r.url.path())
+        .collect();
+    withdrawn.sort();
+    // Every superseded page retires exactly once; the final page stays.
+    let mut expected: Vec<String> = (1u32..=12)
+        .map(|id| format!("/api/v1/interactions/{id}/fixture"))
+        .collect();
+    expected.sort();
+    assert_eq!(
+        withdrawn.len(),
+        expected.len(),
+        "withdrawn {withdrawn:?} vs expected {expected:?}"
+    );
+    for id in 1u32..=12 {
+        let path = format!("/api/v1/interactions/{id}/fixture");
+        assert!(
+            withdrawn.iter().filter(|p| **p == path).count() == 1,
+            "interaction {id} withdrawn exactly once: {withdrawn:?}"
+        );
+    }
+    assert!(
+        !withdrawn.iter().any(|p| p.contains("/13/")),
+        "the final page is never withdrawn: {withdrawn:?}"
+    );
+}
+
+/// Disposable private navigation through the ticket setup flow retires only
+/// the viewer's own previous page. Terminal answers — denials, receipts,
+/// forms, shared panels — are never withdrawn.
+#[tokio::test]
+async fn ticket_setup_navigation_retires_private_pages_but_never_terminal_answers() {
+    let http = MockServer::start().await;
+    let file = format!(
+        "ticket-navigation-{}-{}.sqlite3",
+        std::process::id(),
+        http.address().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let database = format!("sqlite://{file}?mode=rwc");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    for id in ["1", "2", "3"] {
+        Mock::given(method("DELETE"))
+            .and(path(format!("/api/v1/interactions/{id}/fixture")))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&http)
+            .await;
+    }
+    let run = async {
+        let mut socket = start(&listener).await;
+        // setup -> ticket settings -> a terminal denial in between -> room
+        // setup -> back to ticket settings, all as the same viewer.
+        let setup = answer(&http, &mut socket, event(1, "setup", "20", "1")).await;
+        assert_eq!(setup["private"], true);
+        let settings = answer(&http, &mut socket, event(2, "desk:settings", "20", "1")).await;
+        assert_eq!(settings["private"], true, "settings: {settings}");
+        // A terminal answer between the pages: private, but never tracked,
+        // so it is never withdrawn by what follows.
+        let denied = answer(&http, &mut socket, event(9, "desk:room:bogus", "20", "1")).await;
+        assert_eq!(denied["private"], true);
+        let rooms = answer(&http, &mut socket, event(3, "desk:room:begin", "20", "1")).await;
+        assert_eq!(rooms["private"], true, "rooms: {rooms}");
+        let back = answer(&http, &mut socket, event(4, "desk:settings", "20", "1")).await;
+        assert_eq!(back["private"], true);
+        // Wait for the retirements to settle before the listener stops.
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        Ok(())
+    };
+    timeout(
+        TIMEOUT,
+        run_with_settings(&http, &listener, None, run, Some(("10:20", &database))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    remove_fixture(&file).await;
+    let requests = http.received_requests().await.unwrap();
+    let withdrawn: Vec<&str> = requests
+        .iter()
+        .filter(|r| r.method.as_str() == "DELETE")
+        .map(|r| r.url.path())
+        .collect();
+    assert_eq!(
+        withdrawn.len(),
+        3,
+        "exactly the three replaced pages: {withdrawn:?}"
+    );
+    assert!(
+        !withdrawn.iter().any(|p| p.contains("/9/")),
+        "terminal answer never withdrawn: {withdrawn:?}"
+    );
+    assert!(
+        !withdrawn.iter().any(|p| p.contains("/4/")),
+        "last page stays: {withdrawn:?}"
+    );
 }

@@ -299,6 +299,58 @@ pub(in crate::app::guard) struct Page {
     offset: usize,
 }
 
+/// One group of page rules sharing the exact same grant shape, in
+/// first-seen order. Channels are display names; missing or ambiguous ones
+/// carry the ID instead.
+struct RuleGroup {
+    allow: u64,
+    deny: u64,
+    hidden: Option<bool>,
+    channels: Vec<String>,
+}
+
+impl RuleGroup {
+    fn key(&self) -> (u64, u64, Option<bool>) {
+        (self.allow, self.deny, self.hidden)
+    }
+
+    fn text(&self) -> String {
+        let mut lines = Vec::new();
+        if self.allow != 0 {
+            lines.push(format!(
+                "{}: {}",
+                tr("Allow", "Consenti"),
+                permissions(self.allow)
+            ));
+        }
+        if self.deny != 0 {
+            lines.push(format!(
+                "{}: {}",
+                tr("Deny", "Nega"),
+                permissions(self.deny)
+            ));
+        }
+        match self.hidden {
+            Some(true) => lines.push(format!(
+                "@everyone: − {}",
+                permissions(Mask::VIEW_CHANNELS.bits())
+            )),
+            Some(false) => lines.push(
+                tr(
+                    "Check visibility for @everyone.",
+                    "Controlla la visibilità per @everyone.",
+                )
+                .into(),
+            ),
+            None => {}
+        }
+        lines.join(
+            "
+",
+        )
+    }
+}
+
 impl Guard {
     pub(super) async fn next_rules(&self, ctx: &Context, scope: &Scope, id: &str) -> Result<Reply> {
         if ctx.kind() != Some(InteractionKind::Button) {
@@ -323,51 +375,98 @@ impl Guard {
         offset: usize,
     ) -> Reply {
         const SIZE: usize = 5;
-        let (Some(server), Some(role)) = (self.snapshot(scope), &policy.role) else {
+        let (Some(server), Some(_)) = (self.snapshot(scope), &policy.role) else {
             return session::stale();
         };
-        let mut card = Card::new()
-            .title(tr("Verification role", "Ruolo di verifica"))
-            .text(role_name(&server, role))
-            .field(title(), policy.access.summary());
         let rules = &policy.access.rules;
-        for rule in rules.iter().skip(offset).take(SIZE) {
-            let name = server
-                .channel_description(&rule.channel)
-                .map(|c| {
-                    format!(
-                        "#{} · ",
-                        session::display(&c.name)
-                            .chars()
-                            .take(40)
-                            .collect::<String>()
-                    )
-                })
-                .unwrap_or_default();
-            let mut flags = format!("+ {}", permissions(rule.allow));
-            if rule.deny != 0 {
-                flags.push_str(&format!("\n− {}", permissions(rule.deny)));
-            }
-            if rule.allow & Mask::VIEW_CHANNELS.bits() != 0 {
-                if hidden(&server, scope, &rule.channel) {
-                    flags.push_str(&format!(
-                        "\n@everyone: − {}",
-                        permissions(Mask::VIEW_CHANNELS.bits())
-                    ));
-                } else {
-                    flags.push_str(tr(
-                        "\nCheck visibility for @everyone.",
-                        "\nControlla la visibilità per @everyone.",
-                    ));
+        let page: Vec<&Rule> = rules.iter().skip(offset).take(SIZE).collect();
+        // Names repeat across the page only when ambiguous; those carry the
+        // numeric ID. Missing evidence never shows a fabricated name.
+        // Duplicates are judged across the whole server, not just this page:
+        // a name repeated anywhere can never stand alone without its ID.
+        let mut counts = std::collections::HashMap::<String, usize>::new();
+        if let Some(ids) = server.channel_ids() {
+            for id in ids {
+                if let Some(c) = server.channel_description(id) {
+                    *counts.entry(session::display(&c.name)).or_default() += 1;
                 }
             }
-            card = card.field(format!("{name}{}", rule.channel), flags);
         }
-        if !rules.is_empty() || policy.access.base != 0 {
-            card = card.footer(tr(
-                "Anyone who passes can get these permissions. Check staff channels. Changing rules requires a new review.",
-                "Chi supera la verifica può ottenere questi permessi. Controlla i canali dello staff. Se cambi le regole, riconferma il ruolo.",
+        let raw: Vec<Option<String>> = page
+            .iter()
+            .map(|rule| {
+                server
+                    .channel_description(&rule.channel)
+                    .map(|c| session::display(&c.name))
+            })
+            .collect();
+        let mut groups: Vec<RuleGroup> = Vec::new();
+        for (rule, name) in page.iter().zip(&raw) {
+            let label = match name {
+                Some(name)
+                    if counts.get(name) == Some(&1)
+                        && !name.trim().is_empty()
+                        && name.len() <= 24 =>
+                {
+                    format!("#{name}")
+                }
+                Some(name) if !name.trim().is_empty() => format!("#{name} · {}", rule.channel),
+                _ => format!("ID {}", rule.channel),
+            };
+            let hidden_for_all = (rule.allow & Mask::VIEW_CHANNELS.bits() != 0)
+                .then(|| hidden(&server, scope, &rule.channel));
+            let key = (rule.allow, rule.deny, hidden_for_all);
+            match groups.iter_mut().find(|group| group.key() == key) {
+                Some(group) => group.channels.push(label),
+                None => groups.push(RuleGroup {
+                    allow: rule.allow,
+                    deny: rule.deny,
+                    hidden: hidden_for_all,
+                    channels: vec![label],
+                }),
+            }
+        }
+        let mut card = Card::new()
+            .title(tr("Verification role", "Ruolo di verifica"))
+            .text(format!(
+                "{}: {}",
+                tr("After verification", "Dopo la verifica"),
+                session::display(&policy.name)
             ));
+        if policy.access.base == 0 && rules.is_empty() {
+            card = card.field(
+                title(),
+                tr(
+                    "No additional permissions or channel rules.",
+                    "Nessun permesso o regola di canale aggiuntiva.",
+                ),
+            );
+        } else {
+            card = card.field(
+                tr("Server permissions", "Permessi del server"),
+                permissions(policy.access.base),
+            );
+            for group in &groups {
+                card = card.field(group.channels.join(", "), group.text());
+            }
+            let pages = rules.len().div_ceil(SIZE).max(1);
+            card = card.footer(format!(
+                "{}: {} · {} {}/{}",
+                tr("Channel rules", "Regole dei canali"),
+                rules.len(),
+                tr("Page", "Pagina"),
+                offset / SIZE + 1,
+                pages
+            ));
+        }
+        if (!rules.is_empty() || policy.access.base != 0) && offset + SIZE >= rules.len() {
+            card = card.field(
+                tr("Caution", "Attenzione"),
+                tr(
+                    "Verified members gain these permissions. Keep staff channels private.",
+                    "Chi supera la verifica ottiene questi permessi. Mantieni privati i canali dello staff.",
+                ),
+            );
         }
         let reply = ui::private(
             ui::illustrated(card, self.settings.roles_art.as_deref())
@@ -401,6 +500,6 @@ impl Guard {
             )
             .await
         };
-        self.settings.navigation.show(ctx, reply)
+        self.settings.navigation.private_page(ctx, reply)
     }
 }

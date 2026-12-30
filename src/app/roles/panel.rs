@@ -229,7 +229,7 @@ impl Roles {
                     "Il proprietario configurato deve avere il permesso di gestire i ruoli in questo canale.",
                 ),
             ),
-            ["settings"] => self.settings.navigation.show(
+            ["settings"] => self.settings.navigation.private_page(
                 ctx,
                 settings(&policy, &server, id, self.settings.roles_art.as_deref()),
             ),

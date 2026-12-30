@@ -79,6 +79,51 @@ pub(super) fn outcome(result: torero::Result<()>) -> &'static str {
     }
 }
 
+/// Localized label for a recorded operation so the security log never shows
+/// raw internal codes. Falls back to the operation text for forward compat.
+pub(super) fn operation_label(op: &str) -> String {
+    let key = op.split(':').next().unwrap_or(op);
+    match key {
+        "anti-raid" => tr("Anti-raid pause", "Pausa anti-raid").into(),
+        "log.channels" => tr("Log channels", "Canali di log").into(),
+        "raid.threshold" => tr("Anti-raid threshold", "Soglia anti-raid").into(),
+        "verify.role" => tr("Verification role", "Ruolo di verifica").into(),
+        "verify.answer" => tr("Verification answer", "Risposta di verifica").into(),
+        "verify.publish" => tr("Verification panel", "Pannello di verifica").into(),
+        "verify" => tr("Verification", "Verifica").into(),
+        "lock" => tr("Lockdown", "Lockdown").into(),
+        "unlock" => tr("Lockdown lifted", "Lockdown revocato").into(),
+        "kick" => tr("Kick", "Espulsione").into(),
+        "ban" => tr("Ban", "Ban").into(),
+        "unban" => tr("Unban", "Revoca ban").into(),
+        "warn" => tr("Warning issued", "Avviso assegnato").into(),
+        "warn.revoke" => tr("Warning revoked", "Avviso revocato").into(),
+        _ if key.starts_with("mass.") => format!(
+            "{} · {}",
+            tr("Batch action", "Azione multipla"),
+            match key.trim_start_matches("mass.") {
+                "kick" => tr("Kick", "Espulsione"),
+                "ban" => tr("Ban", "Ban"),
+                "unban" => tr("Unban", "Revoca ban"),
+                "grant" => tr("Role granted", "Ruolo assegnato"),
+                "revoke" => tr("Role revoked", "Ruolo revocato"),
+                other => other,
+            }
+        ),
+        _ if key.starts_with("grant.") => format!(
+            "{} · {}",
+            tr("Power granted", "Potere assegnato"),
+            key.trim_start_matches("grant.")
+        ),
+        _ if key.starts_with("revoke.") => format!(
+            "{} · {}",
+            tr("Power revoked", "Potere revocato"),
+            key.trim_start_matches("revoke.")
+        ),
+        _ => op.to_owned(),
+    }
+}
+
 pub(super) fn label(state: &str) -> &'static str {
     match state {
         "ok" => tr("Confirmed", "Confermato"),
@@ -110,7 +155,7 @@ impl Guard {
         for (actor, op, target, reason, state, at) in rows.iter().take(5) {
             let reason = session::display(reason);
             card = card.field(
-                format!("{op} · {}", label(state)),
+                format!("{} · {}", operation_label(op), label(state)),
                 format!("{actor} → {target} · {}\n{reason}", session::age(*at)),
             );
         }

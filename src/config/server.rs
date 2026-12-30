@@ -32,6 +32,11 @@ pub(super) const FAQ: &str = "MATADOR_FAQ_PICTURE";
 pub(super) const BACKUP: &str = "MATADOR_BACKUP_PICTURE";
 pub(super) const ARRIVAL: &str = "MATADOR_ARRIVAL_PICTURE";
 pub(super) const GUARD: &str = "MATADOR_GUARD_PICTURE";
+pub(super) const VERIFIED: &str = "MATADOR_VERIFIED_PICTURE";
+pub(super) const TICKET_OPEN: &str = "MATADOR_TICKET_OPEN_PICTURE";
+pub(super) const TICKET_DESK: &str = "MATADOR_TICKET_DESK_PICTURE";
+pub(super) const TICKET_CLOSED: &str = "MATADOR_TICKET_CLOSED_PICTURE";
+pub(super) const TICKET_ARCHIVE: &str = "MATADOR_TICKET_ARCHIVE_PICTURE";
 pub(super) const LASTFM: &str = "LASTFM_API_KEY";
 
 #[derive(Clone)]
@@ -98,6 +103,11 @@ pub struct ServerSettings {
     pub(crate) backup_art: Option<String>,
     pub(crate) arrival_art: Option<String>,
     pub(crate) guard_art: Option<String>,
+    pub(crate) verified_art: Option<String>,
+    pub(crate) ticket_open_art: Option<String>,
+    pub(crate) ticket_desk_art: Option<String>,
+    pub(crate) ticket_closed_art: Option<String>,
+    pub(crate) ticket_archive_art: Option<String>,
     pub(crate) navigation: Navigation,
     pub(crate) logbook: Logbook,
     pub(crate) lastfm_key: Option<String>,
@@ -136,6 +146,11 @@ impl ServerSettings {
                 || input.backup_picture.is_some()
                 || input.arrival_picture.is_some()
                 || input.guard_picture.is_some()
+                || input.verified_picture.is_some()
+                || input.ticket_open_picture.is_some()
+                || input.ticket_desk_picture.is_some()
+                || input.ticket_closed_picture.is_some()
+                || input.ticket_archive_picture.is_some()
             {
                 return Err(invalid(
                     ADMINS,
@@ -190,11 +205,45 @@ impl ServerSettings {
             backup_art: picture(BACKUP, input.backup_picture)?,
             arrival_art: picture(ARRIVAL, input.arrival_picture)?,
             guard_art: picture(GUARD, input.guard_picture)?,
+            verified_art: picture(VERIFIED, input.verified_picture)?,
+            ticket_open_art: picture(TICKET_OPEN, input.ticket_open_picture)?,
+            ticket_desk_art: picture(TICKET_DESK, input.ticket_desk_picture)?,
+            ticket_closed_art: picture(TICKET_CLOSED, input.ticket_closed_picture)?,
+            ticket_archive_art: picture(TICKET_ARCHIVE, input.ticket_archive_picture)?,
             navigation: Navigation::default(),
             logbook: Logbook::default(),
             lastfm_key: lastfm_key.map(str::to_owned),
             publishers: Announcers::default(),
         }))
+    }
+
+    /// Installs pre-dating the scene artwork fall back to the wider feature art.
+    pub(crate) fn verified_scene(&self) -> Option<&str> {
+        self.verified_art.as_deref().or(self.arrival_art.as_deref())
+    }
+
+    pub(crate) fn ticket_open_scene(&self) -> Option<&str> {
+        self.ticket_open_art
+            .as_deref()
+            .or(self.ticket_art.as_deref())
+    }
+
+    pub(crate) fn ticket_desk_scene(&self) -> Option<&str> {
+        self.ticket_desk_art
+            .as_deref()
+            .or(self.ticket_art.as_deref())
+    }
+
+    pub(crate) fn ticket_closed_scene(&self) -> Option<&str> {
+        self.ticket_closed_art
+            .as_deref()
+            .or(self.ticket_art.as_deref())
+    }
+
+    pub(crate) fn ticket_archive_scene(&self) -> Option<&str> {
+        self.ticket_archive_art
+            .as_deref()
+            .or(self.ticket_art.as_deref())
     }
 
     pub fn storage(&self) -> &'static str {
@@ -274,5 +323,54 @@ fn invalid(name: &'static str, reason: &str) -> QuesadillaError {
     QuesadillaError::InvalidConfiguration {
         name,
         reason: reason.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::EnvironmentValues;
+
+    fn settings(input: EnvironmentValues<'_>) -> ServerSettings {
+        ServerSettings::parse(&input, Some(64))
+            .expect("valid settings")
+            .expect("admins configured")
+    }
+
+    #[test]
+    fn scene_art_falls_back_to_the_wider_feature_art_for_older_installs() {
+        let input = EnvironmentValues {
+            config_admins: Some("10:20"),
+            arrival_picture: Some("arrival-key"),
+            ticket_picture: Some("ticket-key"),
+            ..Default::default()
+        };
+        let parsed = settings(input);
+        assert_eq!(parsed.verified_scene(), Some("arrival-key"));
+        assert_eq!(parsed.ticket_open_scene(), Some("ticket-key"));
+        assert_eq!(parsed.ticket_desk_scene(), Some("ticket-key"));
+        assert_eq!(parsed.ticket_closed_scene(), Some("ticket-key"));
+        assert_eq!(parsed.ticket_archive_scene(), Some("ticket-key"));
+    }
+
+    #[test]
+    fn scene_art_prefers_the_dedicated_scene_when_installed() {
+        let input = EnvironmentValues {
+            config_admins: Some("10:20"),
+            arrival_picture: Some("arrival-key"),
+            verified_picture: Some("verified-key"),
+            ticket_picture: Some("ticket-key"),
+            ticket_open_picture: Some("open-key"),
+            ticket_desk_picture: Some("desk-key"),
+            ticket_closed_picture: Some("closed-key"),
+            ticket_archive_picture: Some("archive-key"),
+            ..Default::default()
+        };
+        let parsed = settings(input);
+        assert_eq!(parsed.verified_scene(), Some("verified-key"));
+        assert_eq!(parsed.ticket_open_scene(), Some("open-key"));
+        assert_eq!(parsed.ticket_desk_scene(), Some("desk-key"));
+        assert_eq!(parsed.ticket_closed_scene(), Some("closed-key"));
+        assert_eq!(parsed.ticket_archive_scene(), Some("archive-key"));
     }
 }

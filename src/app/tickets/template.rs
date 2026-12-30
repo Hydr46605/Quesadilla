@@ -138,6 +138,20 @@ impl Tickets {
         let body = serde_json::to_string(template)
             .map_err(|_| sqlx::Error::Protocol("invalid support desk".into()))?;
         let mut tx = self.0.begin().await?;
+        // The previous room config decides whether existing automatic-removal
+        // schedules survive: any difference resets the owner approval, so
+        // every pending schedule for the server is cancelled in the same
+        // transaction and never re-armed, even if the policy returns later.
+        let previous = sqlx::query_scalar::<_, String>(
+            "SELECT template FROM support_desks WHERE server_id=$1",
+        )
+        .bind(scope.server.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let previous_rooms = previous
+            .as_deref()
+            .and_then(|json| serde_json::from_str::<Template>(json).ok())
+            .and_then(|old| old.rooms);
         let result = if template.revision == 0 {
             sqlx::query("INSERT INTO support_desks(server_id,template,revision) VALUES ($1,$2,1) ON CONFLICT DO NOTHING")
                 .bind(scope.server.as_str()).bind(body).execute(&mut *tx).await?
@@ -165,6 +179,11 @@ impl Tickets {
                         .await?;
                 }
             }
+        }
+        if previous_rooms != template.rooms {
+            super::rooms::Rooms(self.0.clone())
+                .cancel_schedules(scope.server.as_str(), &mut tx)
+                .await?;
         }
         tx.commit().await?;
         Ok(true)

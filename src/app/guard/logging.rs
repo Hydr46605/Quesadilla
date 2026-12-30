@@ -50,7 +50,7 @@ impl Guard {
                     return Ok(session::stale());
                 };
                 let saved=sqlx::query_as::<_,(i64,i64,String)>(
-                    "SELECT revision,events,owner_id FROM log_channels WHERE server_id=$1 AND channel_id=$2")
+                    "SELECT revision,events + ticket_events * 8192,owner_id FROM log_channels WHERE server_id=$1 AND channel_id=$2")
                     .bind(scope.server.as_str()).bind(id).fetch_optional(&self.pool).await?;
                 let (revision, selected, owner) = saved.unwrap_or_default();
                 Route {
@@ -121,7 +121,7 @@ impl Guard {
                 tr("Save changes", "Salva modifiche"),
             ))
             .with_button(ui::button("guard:routes:0", tr("Cancel", "Annulla")));
-        Ok(self.settings.navigation.show(ctx, reply))
+        Ok(self.settings.navigation.private_page(ctx, reply))
     }
 
     async fn log_channels(
@@ -132,7 +132,7 @@ impl Guard {
         page: usize,
     ) -> Result<Reply> {
         let rows=sqlx::query_as::<_,(String,i64)>(
-            "SELECT channel_id,events FROM log_channels WHERE server_id=$1 AND owner_id=$2 AND events<>0 ORDER BY channel_id")
+            "SELECT channel_id,events + ticket_events * 8192 FROM log_channels WHERE server_id=$1 AND owner_id=$2 AND (events<>0 OR ticket_events<>0) ORDER BY channel_id")
             .bind(scope.server.as_str()).bind(scope.person.as_str()).fetch_all(&self.pool).await?;
         let mut card=Card::new().title(title()).text(tr(
             "Choose a staff channel, then select its events. Save an empty selection to stop delivery.",
@@ -182,21 +182,23 @@ impl Guard {
                 SETUP,
                 tr("Back to setup", "Torna alla configurazione"),
             ));
-        Ok(self.settings.navigation.show(ctx, reply))
+        Ok(self.settings.navigation.private_page(ctx, reply))
     }
 
     async fn save_route(&self, ctx: &Context, scope: &Scope, route: Route) -> Result<Reply> {
         let mut tx = self.pool.begin().await?;
         let changed = sqlx::query(
-            "INSERT INTO log_channels(server_id,channel_id,owner_id,events,revision,changed_at)
-            VALUES($1,$2,$3,$4,1,$5) ON CONFLICT(server_id,channel_id) DO UPDATE SET
-            owner_id=excluded.owner_id,events=excluded.events,revision=log_channels.revision+1,
-            changed_at=excluded.changed_at WHERE log_channels.revision=$6",
+            "INSERT INTO log_channels(server_id,channel_id,owner_id,events,ticket_events,revision,changed_at)
+            VALUES($1,$2,$3,$4,$5,1,$6) ON CONFLICT(server_id,channel_id) DO UPDATE SET
+            owner_id=excluded.owner_id,events=excluded.events,ticket_events=excluded.ticket_events,
+            revision=log_channels.revision+1,
+            changed_at=excluded.changed_at WHERE log_channels.revision=$7",
         )
         .bind(scope.server.as_str())
         .bind(route.channel.as_str())
         .bind(scope.person.as_str())
-        .bind(route.selected)
+        .bind(route.selected & 8191)
+        .bind((route.selected >> 13) & 1)
         .bind(logbook::timestamp())
         .bind(route.revision)
         .execute(&mut *tx)
@@ -227,6 +229,6 @@ impl Guard {
             SETUP,
             tr("Back to setup", "Torna alla configurazione"),
         ));
-        Ok(self.settings.navigation.show(ctx, reply))
+        Ok(self.settings.navigation.private_page(ctx, reply))
     }
 }

@@ -5,6 +5,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.16.0] - 2026-12-30
+
+### Verification recovery and review
+
+- A stale verification panel no longer strands a member on **Refresh
+  required**. Pressing an older panel opens the current private panel;
+  pressing **Verify** again resumes the active private image while its
+  two-minute budget is still valid. Expired or consumed challenges offer a
+  direct new image instead of requiring the member to restart the command.
+- Upload failures and paused configuration explain the state with a retry
+  control. Staff powers still pause verification; no check was weakened.
+- The owner review groups channel rules with identical grants, keeps
+  different visibility or deny rules separate, disambiguates repeated
+  channel names and shows page counts. The caution about staff channels is
+  on the final review page. A confirmed role grant uses the new open-gate
+  scene.
+
+### Ticket channel lifecycle
+
+- Closed channel tickets are read-only for the requester and invited
+  participants. Only a staff member other than the requester can reopen
+  one. Reopening clears the assignment and close reason and restores write
+  access after the permission writes confirm.
+- Owners can explicitly opt new tickets into automatic removal after one
+  hour, one day or seven days. The default remains indefinite retention,
+  and existing tickets are never scheduled by upgrading.
+- Automatic removal starts only after a confirmed close. Reopening or a
+  manual archive cancels the clock. Configuration changes cancel pending
+  schedules in the same transaction; editing panel text alone does not.
+- At the deadline a single bounded worker revalidates the owner, approved
+  room configuration, staff role, source channel and archive destination.
+  It archives privately, exports the bounded text transcript to the
+  separate archive entry, verifies the receipt and compares the complete
+  history again before deleting the source channel. Any policy drift,
+  missing evidence or changed history disarms the schedule; ambiguous
+  writes stay locked for manual verification and are never retried.
+- The close confirmation and staff tools disclose the delay, the verified
+  text-export requirement and the loss of attachments. Migration 0021 adds
+  only nullable scheduling fields and an index.
+
+### Logs, navigation and artwork
+
+- Migration 0020 adds an opt-in ticket lifecycle category for log channels:
+  opened, claimed, released, closed, reopened, archived and deleted. Events
+  are emitted only after confirmed state changes and carry the ticket
+  number, never subjects, notes, reasons or message content.
+- Staff log cards use localized titles and bounded context instead of raw
+  operation codes. Batch actions are labelled, anti-raid alerts carry the
+  distinct join count and threshold, and unknown future operations remain
+  visible as text.
+- Disposable private browsing pages replace the viewer's previous page
+  concurrently across ticket, verification and log setup routes. Receipts,
+  forms, denials, stale notices and shared panels are never withdrawn.
+- Added monochrome pixel scenes for verification success, open tickets,
+  the staff desk, closed tickets and archives. Older installations fall
+  back to the existing arrival or ticket artwork until `--upload-art` adds
+  the new scenes.
+
 ## [2.15.0] - 2026-12-30
 
 ### Ticket channels

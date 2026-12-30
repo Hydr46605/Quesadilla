@@ -6,6 +6,7 @@ use torero::components::{Card, Form, FormField};
 
 use super::*;
 
+#[derive(Clone)]
 struct Challenge {
     channel: MatadorId,
     id: MatadorId,
@@ -61,7 +62,7 @@ impl Challenge {
         ));
         if self.images < 3 {
             reply = reply.with_button(ui::button(
-                &format!("verify:begin:{}", self.revision),
+                &format!("verify:refresh:{}", self.revision),
                 tr("New image", "Nuova immagine"),
             ));
         }
@@ -73,15 +74,41 @@ impl Challenge {
 }
 
 impl Challenges {
+    // An older card may still be visible after a wrong answer or a refresh.
+    async fn resume(&self, scope: &Scope, revision: i64) -> Option<Reply> {
+        let entries = self.0.lock().await;
+        let entry = entries.get(&(scope.server.clone(), scope.person.clone()))?;
+        if entry.channel != scope.channel
+            || entry.revision != revision
+            || entry.until <= Instant::now()
+        {
+            return None;
+        }
+        if entry.attempts == 0 {
+            return Some(wait());
+        }
+        entry.picture.as_ref().map(|_| entry.card())
+    }
+
     async fn start(&self, ctx: &Context, scope: &Scope, revision: i64, client: &Client) -> Reply {
         let key = (scope.server.clone(), scope.person.clone());
         let id = ctx.interaction_id();
         let now = Instant::now();
         let mut entries = self.0.lock().await;
         entries.retain(|_, entry| entry.until > now);
-        let (images, attempts, until) = if let Some(old) = entries.get(&key) {
+        let previous = entries.get(&key).cloned();
+        let (images, attempts, until) = if let Some(old) = &previous {
             if old.images >= 3 || old.attempts == 0 {
                 return wait();
+            }
+            if old.picture.is_none() && old.revision == revision && old.channel == scope.channel {
+                return ui::note(
+                    tr("Verification", "Verifica"),
+                    tr(
+                        "Give Matador a moment before trying again.",
+                        "Attendi un momento prima di riprovare.",
+                    ),
+                );
             }
             (old.images + 1, old.attempts, old.until)
         } else {
@@ -110,25 +137,54 @@ impl Challenges {
             },
         );
         drop(entries);
-        let Ok(Ok((code, bytes))) = tokio::task::spawn_blocking(image::generate).await else {
+        // A failed generation or upload restores the prior usable challenge.
+        // Server-side trouble must not consume the member's image budget.
+        let generated = tokio::task::spawn_blocking(image::generate).await;
+        let Ok(Ok((code, bytes))) = generated else {
+            let mut entries = self.0.lock().await;
+            if entries
+                .get(&key)
+                .is_some_and(|entry| entry.id == *id && entry.picture.is_none())
+            {
+                match previous.clone() {
+                    Some(old) => entries.insert(key.clone(), old),
+                    None => entries.remove(&key),
+                };
+            }
             return session::uncertain();
         };
-        let Ok(Ok(media)) = timeout(Duration::from_secs(2), client.upload_avatar(bytes)).await
-        else {
+        let media = timeout(Duration::from_secs(2), client.upload_avatar(bytes)).await;
+        let Ok(Ok(media)) = media else {
+            let mut entries = self.0.lock().await;
+            if entries
+                .get(&key)
+                .is_some_and(|entry| entry.id == *id && entry.picture.is_none())
+            {
+                match previous {
+                    Some(old) => entries.insert(key.clone(), old),
+                    None => entries.remove(&key),
+                };
+            }
+            drop(entries);
             return ui::note(
                 tr("Verification", "Verifica"),
-                tr(
-                    "Image unavailable. Try /verify again.",
-                    "Immagine non disponibile. Riprova con /verify.",
-                ),
-            );
+                tr("Image unavailable.", "Immagine non disponibile."),
+            )
+            .with_button(ui::button(
+                &format!("verify:begin:{revision}"),
+                tr("Retry", "Riprova"),
+            ));
         };
         let mut entries = self.0.lock().await;
         let Some(entry) = entries
             .get_mut(&key)
             .filter(|e| e.id == *id && e.until > Instant::now())
         else {
-            return session::stale();
+            drop(entries);
+            return self
+                .resume(scope, revision)
+                .await
+                .unwrap_or_else(|| retry(revision));
         };
         entry.code = code;
         entry.picture = Some(media.as_str().into());
@@ -180,6 +236,20 @@ impl Challenges {
     }
 }
 
+fn retry(revision: i64) -> Reply {
+    ui::note(
+        tr("Verification", "Verifica"),
+        tr(
+            "This code is no longer active.",
+            "Questo codice non è più attivo.",
+        ),
+    )
+    .with_button(ui::primary(
+        &format!("verify:begin:{revision}"),
+        tr("New image", "Nuova immagine"),
+    ))
+}
+
 impl Guard {
     pub(super) async fn solve(
         &self,
@@ -189,11 +259,23 @@ impl Guard {
         op: &str,
         nonce: &str,
     ) -> Result<Reply> {
+        let paused = || {
+            ui::note(
+                tr("Verification", "Verifica"),
+                tr(
+                    "Verification paused or role changed.",
+                    "Verifica in pausa o ruolo modificato.",
+                ),
+            )
+        };
         let Some(role) = &policy.role else {
-            return Ok(session::stale());
+            return Ok(paused());
         };
         if !self.valid_role(scope, &policy).await? {
-            return Ok(session::stale());
+            return Ok(paused().with_button(ui::button(
+                &format!("verify:begin:{}", policy.revision),
+                tr("Retry", "Riprova"),
+            )));
         }
         if frozen(&self.pool, &scope.server).await? {
             return Ok(raid::paused());
@@ -215,11 +297,23 @@ impl Guard {
             ));
         }
         match (op, ctx.kind()) {
-            ("begin", Some(InteractionKind::Button)) if nonce.parse() == Ok(policy.revision) => {
+            ("begin" | "refresh", Some(InteractionKind::Button))
+                if nonce.parse() == Ok(policy.revision) =>
+            {
+                if op == "begin"
+                    && let Some(reply) = self.challenges.resume(scope, policy.revision).await
+                {
+                    return Ok(reply);
+                }
                 return Ok(self
                     .challenges
                     .start(ctx, scope, policy.revision, &self.client)
                     .await);
+            }
+            ("begin" | "refresh", Some(InteractionKind::Button))
+                if nonce.parse::<i64>().is_ok() =>
+            {
+                return Ok(self.panel(scope, &policy).private());
             }
             ("type", Some(InteractionKind::Button)) | ("answer", Some(InteractionKind::Form)) => {}
             _ => return Ok(session::stale()),
@@ -245,7 +339,13 @@ impl Guard {
                 }
                 return Ok(reply);
             }
-            Answer::Invalid => return Ok(session::stale()),
+            Answer::Invalid => {
+                return Ok(self
+                    .challenges
+                    .resume(scope, policy.revision)
+                    .await
+                    .unwrap_or_else(|| retry(policy.revision)));
+            }
             Answer::Correct => {}
         }
         let event = ctx.interaction_id().as_str();
@@ -274,15 +374,27 @@ impl Guard {
             Event::Failed
         };
         self.settings.logbook.staff(scope, kind, Some(role), status);
-        let message = if status == "ok" {
-            tr("You're verified.", "Verifica completata.")
-        } else {
+        if status == "ok" {
+            return Ok(ui::scene(
+                tr("You're in!", "Ci sei!"),
+                &format!(
+                    "{}: {}",
+                    tr(
+                        "Verification complete. Role assigned",
+                        "Verifica completata. Ruolo assegnato"
+                    ),
+                    session::display(&policy.name)
+                ),
+                self.settings.verified_scene(),
+            ));
+        }
+        Ok(ui::note(
+            audit::label(status),
             tr(
                 "Ask staff to check my role permissions.",
                 "Chiedi allo staff di controllare i permessi del mio ruolo.",
-            )
-        };
-        Ok(ui::note(audit::label(status), message))
+            ),
+        ))
     }
 }
 
@@ -358,6 +470,10 @@ mod tests {
             state.respond(&correct, &scope, 7, "1").await,
             Answer::Invalid
         ));
+        let resumed = serde_json::to_value(state.resume(&scope, 7).await.unwrap()).unwrap();
+        assert_eq!(resumed["buttons"][0]["id"], "verify:type:3");
+        assert_eq!(resumed["buttons"][1]["id"], "verify:refresh:7");
+        assert!(state.resume(&scope, 8).await.is_none());
         assert!(matches!(
             state.respond(&correct, &scope, 7, "3").await,
             Answer::Correct
@@ -410,6 +526,11 @@ mod tests {
         ));
         state.0.lock().await.get_mut(&key).unwrap().attempts = 1;
         tokio::time::advance(Duration::from_secs(120)).await;
+        assert!(state.resume(&scope, 7).await.is_none());
+        assert_eq!(
+            serde_json::to_value(retry(7)).unwrap()["buttons"][0]["id"],
+            "verify:begin:7"
+        );
         assert!(matches!(
             state.respond(&submit("6", "TEST"), &scope, 7, "4").await,
             Answer::Invalid

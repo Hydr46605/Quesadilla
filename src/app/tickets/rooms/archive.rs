@@ -11,6 +11,7 @@ use super::delivery;
 use super::store::{Room, Rooms};
 use crate::app::language::tr;
 use crate::app::session::{self, Scope};
+use crate::app::ui;
 
 /// After a confirmed archive, create the optional private archive entry.
 /// Never a move: the original channel stays in place. The attempt is
@@ -130,6 +131,8 @@ pub async fn archive_entry(
             session::display(reason),
         );
     }
+    let card =
+        ui::illustrated(card, settings.ticket_archive_scene()).expect("validated ticket artwork");
     let payload = MessagePayload::default()
         .with_card(card)
         .with_card(
@@ -149,7 +152,7 @@ pub async fn archive_entry(
     {
         let _ = client
             .channel(&source)
-            .edit_message(&panel, &super::panel::panel(&current))
+            .edit_message(&panel, &super::panel::panel(&settings, &current))
             .await;
     }
 }

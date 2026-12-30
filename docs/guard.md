@@ -63,8 +63,10 @@ Migration 0017 starts with no destinations. No old events are replayed.
 Events include member joins and departures, warnings and revocations,
 kicks, bans, unbans, role adds and removals, successful and failed
 verification, raid alerts and threshold changes, lockdown and restore,
-and role-to-action grants and revocations. Moderation and role events
-cover actions taken through Quesadilla, not all activity in Matador.
+role-to-action grants and revocations, and ticket-channel lifecycle events.
+Ticket notifications are a separate opt-in and carry only the actor kind,
+ticket number and confirmed transition. Moderation and role events cover
+actions taken through Quesadilla, not all activity in Matador.
 
 Anyone with channel access can see numeric IDs. Choose a restricted
 channel and give the bot permission to post. Notifications omit reasons,
@@ -92,6 +94,11 @@ saves the route. The private security log remains separate.
    | `#welcome`, `#rules`, `#verification` | Allow viewing | No change |
    | `#general`, `#support` | Deny viewing | Allow viewing, history and posting |
    | Staff channels and logs | Deny viewing | No access |
+
+If a member presses an older panel or image control, Quesadilla resumes the
+active private challenge when it is still valid, opens the current panel when
+the configuration has changed, or offers a direct new image when the old code
+expired. A wrong answer does not force the member to restart the command.
 
 3. As owner, open **/setup > Verification > Channel access** for the guide.
    Choose **Verification role > Member**. Check the server permissions and

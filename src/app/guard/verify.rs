@@ -199,7 +199,7 @@ impl Guard {
                 return Ok(session::denied());
             }
             if arg == "guide" {
-                return Ok(access::guide());
+                return Ok(self.settings.navigation.private_page(ctx, access::guide()));
             }
             if let Some(id) = arg.strip_prefix("next:") {
                 return self.next_rules(ctx, scope, id).await;

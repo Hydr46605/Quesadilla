@@ -10,7 +10,7 @@ use crate::error::{QuesadillaError::Artwork, Result};
 
 const DIRECTORY: &str = ".quesadilla-art";
 const ICON_STRIP: &str = "MATADOR_ICONS_PICTURE_V3";
-const ARTWORK: [(&str, &[u8]); 18] = [
+const ARTWORK: [(&str, &[u8]); 23] = [
     (HELP_PICTURE, include_bytes!("../../assets/brand/help.gif")),
     (PING_PICTURE, include_bytes!("../../assets/brand/ping.gif")),
     (
@@ -64,6 +64,26 @@ const ARTWORK: [(&str, &[u8]); 18] = [
     (
         server::BACKUP,
         include_bytes!("../../assets/brand/backup.gif"),
+    ),
+    (
+        server::VERIFIED,
+        include_bytes!("../../assets/brand/verified.gif"),
+    ),
+    (
+        server::TICKET_OPEN,
+        include_bytes!("../../assets/brand/ticket-open.gif"),
+    ),
+    (
+        server::TICKET_DESK,
+        include_bytes!("../../assets/brand/ticket-desk.gif"),
+    ),
+    (
+        server::TICKET_CLOSED,
+        include_bytes!("../../assets/brand/ticket-closed.gif"),
+    ),
+    (
+        server::TICKET_ARCHIVE,
+        include_bytes!("../../assets/brand/ticket-archive.gif"),
     ),
 ];
 

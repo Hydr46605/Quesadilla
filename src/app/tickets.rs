@@ -96,7 +96,7 @@ impl Ticket {
         let owner = self.requester(scope);
         let assigned = self.assigned.as_deref() == Some(scope.person.as_str());
         if self.closed {
-            return matches!(action, Action::Reopen) && (owner || staff);
+            return matches!(action, Action::Reopen) && staff && !owner;
         }
         match action {
             Action::Claim => staff && !owner && self.assigned.is_none(),
@@ -127,6 +127,7 @@ pub(super) fn register(
         pending: Pending::new(),
         client,
     });
+    rooms::retention::start(Arc::downgrade(&service));
     let handler = lang.wrap(move |ctx: Context| {
         let service = service.clone();
         async move {
@@ -152,7 +153,54 @@ pub(super) fn register(
 }
 
 impl Desk {
+    /// Disposable private navigation pages retire the viewer's previous page.
+    /// Terminal answers — receipts, notes, forms, challenges, errors and
+    /// updates to shared panels — pass through untouched.
     async fn handle(&self, ctx: &Context, scope: &Scope) -> sqlx::Result<Reply> {
+        let reply = self.dispatch(ctx, scope).await?;
+        if Self::navigation(ctx, &reply) {
+            return Ok(self.settings.navigation.private_page(ctx, reply));
+        }
+        Ok(reply)
+    }
+
+    /// Explicit route-based classification, never payload introspection:
+    /// only the read-only browsing routes produce disposable pages.
+    fn navigation(ctx: &Context, reply: &Reply) -> bool {
+        // Terminal denials and stale notices are answers, not navigation
+        // pages: they must never replace the page the member still uses.
+        if !reply.is_private() || *reply == session::stale() || *reply == session::denied() {
+            return false;
+        }
+        let args = ctx.component_argument().unwrap_or_default();
+        let mut parts = args.split(':');
+        match parts.next().unwrap_or("") {
+            "" | "list" | "settings" | "summary" | "faq" | "answers" | "alerts" | "topics"
+            | "view" | "cancel" | "filter" => true,
+            // Editor screens are navigation; the confirmed publish is a receipt.
+            "edit" => parts.next().unwrap_or("") != "confirm",
+            "room" => matches!(
+                parts.next().unwrap_or(""),
+                "queue"
+                    | "manage"
+                    | "notes"
+                    | "notespage"
+                    | "setup"
+                    | "begin"
+                    | "cat"
+                    | "role"
+                    | "prefix"
+                    | "default"
+                    | "destination"
+                    | "noarchive"
+                    | "mode"
+                    | "retention"
+            ),
+            _ => false,
+        }
+    }
+
+    async fn dispatch(&self, ctx: &Context, scope: &Scope) -> sqlx::Result<Reply> {
         let admin = scope.admin;
         let template = self.tickets.template(scope).await?;
         let staff = admin || template.agent(scope);
@@ -198,10 +246,7 @@ impl Desk {
                 self.list(scope, staff, mode, *status == "closed", page)
                     .await
             }
-            ["settings"] if admin => Ok(self
-                .settings
-                .navigation
-                .show(ctx, self.settings_view(scope).await?)),
+            ["settings"] if admin => self.settings_view(scope).await,
             ["summary"] if staff => self.summary(scope).await,
             ["faq"] => self.articles(scope, None, None).await,
             ["faq", rest @ ..] if admin => self.manage_article(ctx, scope, rest).await,
@@ -310,7 +355,7 @@ impl Desk {
         if template.rooms.is_some()
             && let Some(room) = rooms::Rooms(self.tickets.0.clone()).active(scope).await?
         {
-            return Ok(rooms::panel::active_notice(&room));
+            return Ok(rooms::panel::active_notice(&self.settings, &room));
         }
         if let Some(open) = self
             .tickets
@@ -397,7 +442,9 @@ impl Desk {
                 return self.room_prefix_input(ctx, scope, setup).await;
             }
             Prompt::RoomSetup(setup) if !form => {
-                return self.save_room_setup(scope, setup).await;
+                return self
+                    .save_room_setup(scope, setup, ctx.interaction_id().clone())
+                    .await;
             }
             Prompt::RoomDisable(revision) if !form => {
                 return self.disable_rooms(scope, revision).await;

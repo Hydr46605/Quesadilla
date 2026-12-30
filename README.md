@@ -21,7 +21,7 @@ Run the standalone executable with a bot token. Basic tools and games need no da
 
 **Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
-**From source:** Use stable Rust from the Quesadilla root. Cargo downloads the pinned [Torero 1.11.0](https://crates.io/crates/torero/1.11.0) SDK. Neither command needs a token or a second checkout.
+**From source:** Use stable Rust from the Quesadilla root. Cargo downloads the pinned [Torero 1.12.0](https://crates.io/crates/torero/1.12.0) SDK. Neither command needs a token or a second checkout.
 
 ```sh
 cargo build --locked

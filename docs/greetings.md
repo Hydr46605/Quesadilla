@@ -178,13 +178,25 @@ from published FAQ articles. Notes are stored separately, never posted in
 the channel and never included in any transcript. The requester can never
 use staff actions, even when holding the staff role.
 
-Closing leaves the requester and invited participants read-only.
-Reopening restores write access. Archiving removes their access. Each
-transition updates the channel permissions step by step and is never
-reported before its writes are confirmed. Interrupted or unknown outcomes keep a
-durable pending marker, explain the manual check and are never retried
-blindly; `/ticket` shows preparation, recovery and export status at any
-time, and staff can retry a failed permission update from there.
+Closing leaves the requester and invited participants read-only. Only a
+staff member other than the requester can reopen a closed ticket; reopening
+restores write access. Archiving removes participant access. Each transition
+updates the channel permissions step by step and is never reported before its
+writes are confirmed. Interrupted or unknown outcomes keep a durable pending
+marker, explain the manual check and are never retried blindly; `/ticket`
+shows preparation, recovery and export status at any time, and staff can
+retry a failed permission update from there.
+
+Automatic removal is off by default and applies only to tickets opened after
+the owner explicitly chooses one hour, one day or seven days in the private
+channel setup. It also requires text export and a separate archive category.
+The clock starts on confirmed close; staff reopening or manual archiving
+cancels it. At the deadline the bot revalidates the owner, frozen
+configuration and exact channel rules, archives the ticket, verifies the text
+export receipt and compares the complete history again before deleting the
+source channel. Changed history, missing evidence or a policy change disarms
+the schedule. Existing tickets and legacy desk conversations are never
+deleted automatically.
 
 Archiving keeps the private channel in place. With an archive category
 configured, the bot also creates one private archive entry channel for the
@@ -201,12 +213,12 @@ before upload. The export receipt is recorded and the transcript stays in
 the archive channel, so the staff role reservation is retained even if the
 source channel is later removed.
 
-Deleting a channel is explicit and admin-only. It requires a successful
-export to a distinct verified archive entry, and the source channel's live history must
-still match the export byte for byte. The bot never deletes automatically, never
-retries an unconfirmed deletion and fails closed with manual-cleanup
-guidance whenever verification is impossible. Deletion is permanent and
-attachments are not part of the export.
+Manual deletion remains explicit and admin-only. It requires a successful
+export to a distinct verified archive entry, and the source channel's live
+history must still match the export byte for byte. The bot never retries an
+unconfirmed deletion and fails closed with manual-cleanup guidance whenever
+verification is impossible. Deletion is permanent and attachments are not
+part of the export.
 
 ### Work with requests (legacy desk)
 

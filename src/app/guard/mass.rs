@@ -326,7 +326,12 @@ impl Guard {
                     Power::Unban => Event::Unban,
                     _ => return Ok(session::stale()),
                 };
-                self.settings.logbook.staff(scope, kind, Some(id), "mass");
+                self.settings.logbook.staff_mass(
+                    scope,
+                    kind,
+                    id,
+                    batch.role.as_ref().map(|(role, _)| role),
+                );
             }
             lines.push(format!("{label} · {}", audit::label(status)));
             if status != "ok" {

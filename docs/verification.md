@@ -2,6 +2,34 @@
 
 Run the [local checks](../README.md#verification) first. Use a dedicated bot and disposable servers for tests that register commands or post messages.
 
+## 2.16.0 verification recovery and ticket retention
+
+- Run `cargo test --locked --lib guard::verify` and
+  `cargo test --locked --test runtime guard::verification` for challenge
+  resume, stale panels, paused roles, upload recovery and exact single-use
+  answer behavior.
+- Run `cargo test --locked --lib retention` and
+  `cargo test --locked --test runtime guard::ticket` for read-only closed
+  channels, staff-only reopen, schedule cancellation, restart leases,
+  evidence drift, byte-exact transcript comparison and one confirmed
+  deletion. These tests use loopback gateways and disposable SQLite
+  databases only.
+- Run `cargo test --locked --test runtime guard::navigation` and
+  `cargo test --locked --lib logbook` for private-page retirement and
+  ticket-log delivery. Check that logs contain ticket numbers, actor labels
+  and counts, never subjects, notes, reasons, codes or message content.
+- Migration 0020 adds one log bit column with default zero. Migration
+  0021 adds nullable schedule columns and a partial index;
+  upgrading does not schedule any existing ticket. Rehearse both on a copy
+  before production.
+- On a disposable server, configure transcripts and a separate archive
+  category before choosing automatic removal. Close a ticket as the
+  requester and confirm ordinary members cannot write. Reopen it as staff
+  before the deadline and confirm the schedule disappears. In a separate
+  test ticket, let the deadline pass and check the archive entry, receipt
+  and deletion. Change the owner or channel rules before another deadline
+  and confirm the schedule disarms without deleting anything.
+
 ## 2.15.0 ticket channels and verification fix
 
 - Run `cargo test --locked --lib rooms` for the synthetic channel lifecycle:

@@ -364,7 +364,7 @@ impl Panel {
             None,
         )
         .await;
-        Ok(self.settings.navigation.show(ctx, reply))
+        Ok(self.settings.navigation.private_page(ctx, reply))
     }
 
     async fn open_greeting(

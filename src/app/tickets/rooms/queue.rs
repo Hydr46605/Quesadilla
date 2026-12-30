@@ -98,10 +98,20 @@ impl Desk {
             "closed" => tr("Closed channel tickets", "Ticket nei canali chiusi"),
             _ => tr("Archived channel tickets", "Ticket nei canali archiviati"),
         };
-        let mut reply = ui::private(Card::new().title(title).text(tr(
-            "Open a ticket channel to act on it.",
-            "Apri il canale del ticket per intervenire.",
-        )));
+        let art = match state {
+            "closed" => self.settings.ticket_closed_scene(),
+            "archived" => self.settings.ticket_archive_scene(),
+            _ => self.settings.ticket_open_scene(),
+        };
+        let head = ui::illustrated(
+            Card::new().title(title).text(tr(
+                "Open a ticket channel to act on it.",
+                "Apri il canale del ticket per intervenire.",
+            )),
+            art,
+        )
+        .expect("validated ticket artwork");
+        let mut reply = ui::private(head);
         for room in rows.iter().take(5) {
             reply = reply.with_card(
                 Card::new()
@@ -180,7 +190,7 @@ impl Desk {
         let rooms = Rooms(self.tickets.0.clone());
         if let Some(room) = rooms.find_channel(scope, scope.channel.as_str()).await? {
             let room_staff = self.room_staff(scope, &room).await;
-            return Ok(panel::recovery(scope, &room, room_staff));
+            return Ok(panel::recovery(&self.settings, scope, &room, room_staff));
         }
         let mut reply = self.list(scope, staff, "mine", false, 0).await?;
         if let Some(active) = rooms.active(scope).await? {

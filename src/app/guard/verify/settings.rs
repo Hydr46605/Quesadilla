@@ -16,7 +16,7 @@ impl Guard {
         policy.role = Some(role.clone());
         if let Some(reason) = self.role_rejection(scope, server, &role).await? {
             let name = session::display(server.role_name(&role).unwrap_or(role.as_str()));
-            return Ok(ui::private(
+            let reply = ui::private(
                 Card::new()
                     .title(tr("Role unavailable", "Ruolo non utilizzabile"))
                     .text(format!("{name}: {reason}"))
@@ -27,7 +27,8 @@ impl Guard {
                 "utility-bot",
                 tr("Bot permissions", "Permessi del bot"),
             ))
-            .with_button(ui::button("verify:settings", tr("Back", "Indietro"))));
+            .with_button(ui::button("verify:settings", tr("Back", "Indietro")));
+            return Ok(self.settings.navigation.private_page(ctx, reply));
         }
         let Some(access) = Access::inspect(server, &role) else {
             return Ok(session::stale());
@@ -190,7 +191,7 @@ impl Guard {
                 publish: Some(Destination::Channel(id, name.clone())),
             };
             let reply = self.review(ctx, scope, Review::Verify(change), reply).await;
-            return Ok(self.settings.navigation.show(ctx, reply));
+            return Ok(self.settings.navigation.private_page(ctx, reply));
         }
         let role_title = tr("Verification role", "Ruolo di verifica");
         let channel_title = tr("Panel channel", "Canale del pannello");
@@ -333,7 +334,7 @@ impl Guard {
                 SETUP,
                 tr("Back to setup", "Torna alla configurazione"),
             ));
-        Ok(self.settings.navigation.show(ctx, reply))
+        Ok(self.settings.navigation.private_page(ctx, reply))
     }
 
     pub(super) async fn publish_panel(

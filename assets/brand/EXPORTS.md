@@ -36,6 +36,11 @@ design asset, not a fifth upload.
 | [Archive](backup.gif) | 5.76 s, a skyline of moving drawers | [PNG](backup.png) | `MATADOR_BACKUP_PICTURE` |
 | [Arrival](arrival.gif) | 5.76 s, a light on the porch | [PNG](arrival.png) | `MATADOR_ARRIVAL_PICTURE` |
 | [Guard](guard.gif) | 5.76 s, the night guard at the gate | [PNG](guard.png) | `MATADOR_GUARD_PICTURE` |
+| [Open gate](verified.gif) | 4.8 s, a wave through the open gate | [PNG](verified.png) | `MATADOR_VERIFIED_PICTURE` |
+| [Unfolded letter](ticket-open.gif) | 4.8 s, peeking over a new letter | [PNG](ticket-open.png) | `MATADOR_TICKET_OPEN_PICTURE` |
+| [Night desk](ticket-desk.gif) | 4.8 s, writing under the lamp | [PNG](ticket-desk.png) | `MATADOR_TICKET_DESK_PICTURE` |
+| [Sealed letter](ticket-closed.gif) | 4.8 s, resting by the lake | [PNG](ticket-closed.png) | `MATADOR_TICKET_CLOSED_PICTURE` |
+| [Filing shelves](ticket-archive.gif) | 4.8 s, one drawer open | [PNG](ticket-archive.png) | `MATADOR_TICKET_ARCHIVE_PICTURE` |
 
 Each PNG matches the first frame of its GIF. For a still card, upload
 the PNG with `--upload-image` and use the returned key for that scene.
@@ -45,7 +50,8 @@ Run `python assets/brand/mail.py` to render the support panel illustration.
 Run `python assets/brand/nightshift.py` for the roles, moderation, FAQ and archive scenes, the
 [6 s avatar](avatar.gif) and the [8 s profile banner](moonrise.gif).
 Run `python assets/brand/arrival.py` for Arrival and Guard.
-The bot embeds all seventeen card GIFs. Verification codes are separate PNGs generated at runtime.
+Run `python assets/brand/desk_scenes.py` for Open gate, Unfolded letter, Night desk, Sealed letter and Filing shelves.
+The bot embeds all twenty-two card GIFs. Verification codes are separate PNGs generated at runtime.
 The two profile loops are separate uploads, never installed by `--upload-art`.
 
 Run `python assets/brand/icons.py` after exporting the sprite sheet. It
@@ -54,6 +60,10 @@ produces fifteen 128 x 128 transparent server emoji and the 960 x 486
 as `.quesadilla-art/MATADOR_ICONS_PICTURE_V3`. The environment override
 is still `MATADOR_ICONS_PICTURE`. Only **Install icons** or **Save & add
 icons** uploads individual emoji.
+
+The `role-icons/` folder contains optional 128 x 128 transparent role badge
+sources and PNG renders for Member, Developer, Staff and Bots. They are
+community artwork only: `--upload-art` does not install them automatically.
 
 Keep all text in the native card. Supply existing keys, not paths or URLs.
 See [greetings](../../docs/greetings.md) for the fallback behavior.

@@ -211,6 +211,11 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         ("arrival", "ARRIVAL"),
         ("guard", "GUARD"),
         ("backup", "BACKUP"),
+        ("verified", "VERIFIED"),
+        ("ticket-open", "TICKET_OPEN"),
+        ("ticket-desk", "TICKET_DESK"),
+        ("ticket-closed", "TICKET_CLOSED"),
+        ("ticket-archive", "TICKET_ARCHIVE"),
     ] {
         let ext = if scene == "icons" { "png" } else { "gif" };
         let image = std::fs::read(format!("assets/brand/{scene}.{ext}")).unwrap();

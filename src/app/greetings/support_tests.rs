@@ -490,15 +490,22 @@ pub(super) async fn ticket_lifecycle(store: &Store, reopened: &Store) {
             .is_none()
     );
     assert_eq!(
-        route(&c, event(18, "desk:reopen:1:4", "42")).await["cards"][0]["title"],
+        route(&c, event(18, "desk:reopen:1:4", staff)).await["cards"][0]["title"],
         "Ticket not opened"
+    );
+    // The requester can never reopen, paused or not.
+    assert!(
+        !route(&c, event(181, "desk:reopen:1:4", "42"))
+            .await
+            .to_string()
+            .contains("Ticket reopened.")
     );
     assert_eq!(
         route(&c, event(19, "desk:intake:0", staff)).await["cards"][0]["title"],
         "Refresh required"
     );
     route(&c, event(20, "desk:intake:1", staff)).await;
-    let reopened = route(&c, event(21, "desk:reopen:1:4", "42")).await;
+    let reopened = route(&c, event(21, "desk:reopen:1:4", staff)).await;
     assert!(reopened.to_string().contains("Ticket reopened."));
     assert!(
         route(&c, event(22, "desk:view:1:1", "42"))
