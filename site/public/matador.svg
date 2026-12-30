@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 44 44">
+  <title>M bianca</title>
+  <defs>
+    <linearGradient id="bianco" gradientUnits="userSpaceOnUse" x1="0" y1="22.8" x2="0" y2="29.8">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".84"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bianco)" d="
+    M6.56 20.82H12.6V29.8H7.44A0.88 0.88 0 0 1 6.56 28.92Z
+    M12.6 14.12C15.72 14.77 18.45 16.41 20.57 18.61
+    A18.58 18.58 0 0 0 17.43 24.87C16.35 23.08 14.67 21.64 12.6 20.82Z
+    M31.4 14.12C24 15.65 18.73 22.76 18.73 29.8H25.22
+    C25.22 25.8 27.63 22.31 31.4 20.82Z
+    M31.4 20.82H37.44V28.92A0.88 0.88 0 0 1 36.56 29.8H31.4Z"/>
+</svg>

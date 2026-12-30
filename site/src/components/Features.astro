@@ -1,0 +1,98 @@
+---
+import type { ImageMetadata } from 'astro';
+import setupMotion from '../../../assets/brand/setup.gif';
+import ticketMotion from '../../../assets/brand/ticket.gif';
+import guardMotion from '../../../assets/brand/guard.gif';
+import moderationMotion from '../../../assets/brand/moderation.gif';
+import toolsMotion from '../../../assets/brand/tools.gif';
+import teaMotion from '../../../assets/brand/tea.gif';
+import setup from '../../../assets/brand/setup.png';
+import ticket from '../../../assets/brand/ticket.png';
+import guard from '../../../assets/brand/guard.png';
+import moderation from '../../../assets/brand/moderation.png';
+import tools from '../../../assets/brand/tools.png';
+import tea from '../../../assets/brand/tea.png';
+import { commands, topics } from '../commands';
+import Icon from './Icon.astro';
+import Text from './Text.astro';
+
+interface Props { it: boolean }
+const { it } = Astro.props;
+type Feature = [image: ImageMetadata, animation: ImageMetadata, italian: string, english: string];
+const features: Record<keyof typeof topics, Feature> = {
+  setup: [setup, setupMotion,
+    'Personalizza i saluti, assegna ruoli all’ingresso e lascia che i membri scelgano quelli facoltativi. Importa un modello Discord o salva la struttura del server.',
+    'Customize greetings, assign roles on arrival and let members choose optional roles. Import a Discord template or save the server layout.'],
+  support: [ticket, ticketMotion,
+    'Pubblica un pannello con categorie e domande. Lo staff può prendere in carico i ticket privati, lasciare note interne e riusare le risposte delle FAQ.',
+    'Publish a panel with categories and questions. Staff can claim private tickets, leave internal notes and reuse answers from the FAQ.'],
+  guard: [guard, guardMotion,
+    'Verifica gli ingressi con un CAPTCHA privato. Imposta le soglie anti-raid, delega le azioni ai ruoli dello staff e scegli gli eventi per ogni canale di log.',
+    'Verify newcomers with a private CAPTCHA. Set raid thresholds, delegate actions to staff roles and choose which events go to each log channel.'],
+  mod: [moderation, moderationMotion,
+    'Configura i filtri di Matador, invia avvisi privati e controlla i provvedimenti prima di confermarli. La pulizia dei messaggi salta quelli fissati.',
+    'Configure Matador filters, send private warnings and review moderation actions before confirming. Message cleanup skips pinned messages.'],
+  tools: [tools, toolsMotion,
+    'Controlla lo stato del bot, consulta il profilo di un membro e recupera gli ID del server e del canale senza uscire dalla chat.',
+    'Check the bot’s status, look up a member profile and find server and channel IDs without leaving chat.'],
+  fun: [tea, teaMotion,
+    'Dividi i giocatori in squadre equilibrate, tira un dado o sfida Quesadilla a sasso, carta, forbici. Per decidere chi inizia, lancia una moneta.',
+    'Split players into balanced teams, roll a die or challenge Quesadilla to rock, paper, scissors. Flip a coin to decide who goes first.'],
+};
+const groups = Object.keys(topics) as (keyof typeof topics)[];
+---
+<section class="paper" id="features">
+  <div class="wrap index">
+    <div class="title">
+      <h2><Text it={it} words={['Funzioni e comandi','Features and commands']}/><span>.</span></h2>
+      <a href="commands/"><Icon name="search"/><Text it={it} words={['Cerca un comando','Search commands']}/></a>
+    </div>
+    {groups.map(key => {
+      const [image, animation, italian, english] = features[key];
+      const names = commands.filter(([topic]) => topic===key).map(([,example])=>example.split(' ')[0].slice(1));
+      return <article>
+        <picture class="scene">
+          <source media="(prefers-reduced-motion: reduce)" srcset={image.src}/>
+          <img src={animation.src} alt="" width={animation.width} height={animation.height} loading="lazy"/>
+        </picture>
+        <div>
+          <h3><Text it={it} words={topics[key]}/></h3>
+          <p><Text it={it} words={[italian, english]}/></p>
+        </div>
+        <ul>{names.map(name=><li><a href={`commands/#${name}`}><span>/</span>{name}</a></li>)}</ul>
+      </article>
+    })}
+  </div>
+</section>
+<style>
+  .index {padding-block:clamp(64px,7vw,130px)}
+  .title {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:clamp(32px,4vw,76px)}
+  h2 {font-size:clamp(3rem,5.35vw,6rem)}
+  h2 span:last-child,li span {color:#bd1044}
+  .title a {display:inline-flex;gap:10px;align-items:center;min-height:44px;font-size:clamp(1rem,1.3vw,1.35rem);font-weight:580;letter-spacing:-.025em}
+  .title a:hover {color:#ad0f42}
+  article {display:grid;grid-template-columns:24% 1fr 30%;gap:4%;align-items:center;border-top:2px solid #dfd7cd;padding-block:clamp(32px,3vw,58px)}
+  .scene {display:block;background:#ffc2c9;overflow:hidden;border-radius:6px}
+  img {display:block;image-rendering:pixelated;width:100%;height:auto;aspect-ratio:2.25;object-fit:cover;mix-blend-mode:luminosity}
+  h3 {font-weight:560;font-size:clamp(2rem,2.76vw,3.4rem);line-height:1.07;letter-spacing:-.055em}
+  p {font-size:clamp(1rem,1.23vw,1.28rem);line-height:1.5;letter-spacing:-.015em;color:#454047;max-width:46ch;margin-top:12px}
+  ul {margin:0;padding:0;display:flex;flex-wrap:wrap;column-gap:clamp(16px,1.5vw,28px);list-style:none}
+  li a {display:inline-flex;align-items:center;min-height:44px;font-size:clamp(1.05rem,1.34vw,1.5rem);letter-spacing:-.025em;font-weight:570}
+  li span {font-weight:750;margin-right:1px}
+  li a:hover,li a:focus-visible {color:#ad0f42;text-decoration:underline;text-underline-offset:5px}
+  @media(max-width:1050px){
+    article {grid-template-columns:32% 1fr;gap:12px 5%}
+    .scene {grid-row:span 2}
+    img {aspect-ratio:1.8}
+    ul {grid-column:2}
+  }
+  @media(max-width:680px){
+    article {display:block;border:0;padding:0}
+    article+article {margin-top:44px}
+    img {aspect-ratio:3.25}
+    h3 {margin-top:22px;font-size:clamp(1.8rem,8vw,2.6rem)}
+    p,ul {margin-top:10px}
+    .title {gap:10px}
+    .title h2 {font-size:clamp(2.45rem,11vw,3.75rem);text-wrap:balance}
+  }
+</style>

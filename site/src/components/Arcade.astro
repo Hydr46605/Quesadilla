@@ -1,0 +1,27 @@
+---
+import utility from '../../../src/app/utility.rs?raw';
+interface Props { it: boolean }
+const { it } = Astro.props;
+const die = utility.match(/^fn die\([\s\S]*?^\}/m)?.[0];
+if (!die) throw new Error('Missing Rust source for /roll');
+---
+<div class="art">
+  <img class="portal" width="360" height="360" src={`${import.meta.env.BASE_URL.replace(/\/?$/, '/')}portal.png`} fetchpriority="high" alt=""/>
+  <svg class="still" viewBox="0 0 640 600" aria-hidden="true">
+    <path id="silhouette" fill="#fafafa" d="M94 222Q64 143 153 137L514 79Q614 62 578 155L407 489Q370 567 309 501Z"/>
+    <g fill="#090909" transform="rotate(-8 300 260)">
+      <rect x="234" y="203" width="37" height="81" rx="18"/>
+      <rect x="344" y="203" width="37" height="81" rx="18"/>
+    </g>
+  </svg>
+  <canvas width="640" height="600" data-code={die} aria-hidden="true"></canvas>
+  <button class="pet" hidden aria-label={it ? 'Saluta Quesadilla' : 'Say hi to Quesadilla'}></button>
+  <svg class="sky" viewBox="0 0 360 360" aria-hidden="true">
+    {[[43,66,.95],[293,32,.8],[65,34,.5],[324,74,1],[222,42,.4],[277,106,.65],[84,111,.6]].map(([x,y,scale])=>
+      <path transform={`translate(${x} ${y}) scale(${scale})`} fill="#fff7ef" d="M-1-8h2v5h2v2h4v2H3v2H1v5h-2V3h-2V1h-4v-2h4v-2h2Z"/>)}
+  </svg>
+</div>
+<script>
+  import { startArcade } from '../arcade';
+  startArcade();
+</script>

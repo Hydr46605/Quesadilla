@@ -1,0 +1,86 @@
+---
+import moon from '../../../assets/brand/moonrise.gif';
+import still from '../../../assets/brand/moonrise.png';
+import Icon from './Icon.astro';
+import Logo from './Logo.astro';
+import Pixel from './Pixel.astro';
+import Text from './Text.astro';
+
+interface Props { it: boolean; version: string }
+const { it, version } = Astro.props;
+---
+<footer>
+  <div class="wrap credits">
+    <div class="signature">
+      <a href="#top" class="brand" aria-label="Quesadilla"><Logo/></a>
+      <span>v{version}</span>
+    </div>
+    <div class="links">
+      <a href="https://hydr46605.github.io/Torero/">Torero <Icon name="out"/></a>
+      <a href="https://github.com/Hydr46605/Quesadilla">GitHub <Icon name="out"/></a>
+      <a class="host" href="https://altare.gg/"><Pixel name="heart"/> Hosted on Altare.gg</a>
+    </div>
+    <a class="lift" href="#top">
+      <Text it={it} words={['Torna su', 'Back to top']}/>
+      <svg width="48" height="68" viewBox="0 0 24 34" aria-hidden="true">
+        <path class="arrow" fill="currentColor" d="M11 0h2v2h2v2h2v2h-3V4h-4v2H7V4h2V2h2z"/>
+        <path fill="#ff4161" d="M2 12h2V9h16v3h2v21H2zm2 1v18h16V13h-2v-2H6v2z" fill-rule="evenodd"/>
+        <g class="cab">
+          <path fill="currentColor" d="M6 28h12v2H6zm0-8h4v-1h4v-1h4v3h-1v2h-1v2h-1v2h-3v-1h-1v-1h-1v-1H9v-1H8v-1H6z"/>
+          <path fill="var(--ink)" d="M11 21h1v2h-1zm3-1h1v2h-1z"/>
+        </g>
+      </svg>
+    </a>
+  </div>
+  <svg width="0" height="0" aria-hidden="true" class="palette">
+    <filter id="dusk" color-interpolation-filters="sRGB">
+      <feComponentTransfer>
+        <feFuncR type="table" tableValues=".063 .22 .53 .83 1 1 1"/>
+        <feFuncG type="table" tableValues=".055 .06 .06 .10 .28 .64 .973"/>
+        <feFuncB type="table" tableValues=".071 .13 .20 .27 .39 .64 .937"/>
+      </feComponentTransfer>
+    </filter>
+  </svg>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset={still.src}/>
+    <img loading="lazy" src={moon.src} width={moon.width} height={moon.height} alt=""/>
+  </picture>
+</footer>
+<style>
+  footer {padding-top:clamp(30px,4vw,84px);font-weight:540;letter-spacing:-.02em}
+  .credits,.signature,.links,a {display:flex;align-items:center}
+  .credits {justify-content:space-between;gap:24px}
+  .signature {gap:14px;align-items:baseline}
+  .signature span {font-size:.9rem;color:#c2b9bd;align-self:center}
+  .brand {width:clamp(165px,18vw,320px)}
+  .links {gap:clamp(16px,2.3vw,52px);flex-wrap:wrap}
+  a {min-height:44px;gap:7px;font-size:clamp(1rem,1.24vw,1.35rem)}
+  a:not(.brand):hover {color:#ff8297}
+  .links :global(svg) {width:17px}
+  .host :global(svg),.arrow {color:var(--pink)}
+  .lift {gap:14px}
+  .palette {position:absolute}
+  picture {display:block;margin-top:clamp(20px,2vw,44px);mask-image:linear-gradient(transparent,#000 14%)}
+  img {display:block;width:100%;height:auto;image-rendering:pixelated;filter:url(#dusk)}
+  @media (max-width:980px) {
+    .credits {display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+    .links {grid-row:2;grid-column:1/-1;row-gap:0}
+    .lift {grid-column:2;grid-row:1}
+    .brand {width:clamp(156px,32vw,248px)}
+  }
+  @media (max-width:590px) {
+    .signature {gap:9px}
+    .signature span {font-size:.82rem}
+    .links {column-gap:18px}
+    .lift :global(span) {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    .lift svg {width:42px;height:60px}
+    .host {flex-basis:100%}
+    img {aspect-ratio:1.9;object-fit:cover;object-position:58% center}
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    .cab,.arrow,.host :global(svg) {transition:transform .38s var(--ease)}
+    .lift:is(:hover,:focus-visible) .cab {transform:translateY(-5px)}
+    .lift:is(:hover,:focus-visible) .arrow {transform:translateY(-2px)}
+    .host:is(:hover,:focus-visible) :global(svg) {transform:scale(1.25)}
+  }
+</style>

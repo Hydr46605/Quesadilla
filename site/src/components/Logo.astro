@@ -1,0 +1,64 @@
+---
+import logo from '../../../assets/brand/wordmark-16x9.svg?raw';
+interface Props { wink?: boolean }
+const { wink = false } = Astro.props;
+const wordmark = logo.slice(logo.indexOf('<g transform'),logo.lastIndexOf('</svg>'))
+  .replaceAll(/ fill="[^"]+"/g,'')
+  .replace('id="anello"','class="ring"')
+  .replace('id="cursore"','class="pointer"')
+  .replace('M11-38H16','"/><path class="dot" transform="translate(689 0)" d="M11-38H16');
+---
+<svg viewBox="263 416 1394 220" fill="currentColor" aria-hidden="true" class="wordmark">
+  <g set:html={wordmark}/>
+  {wink && <g class="eyes" opacity="0">
+    <rect x="332" y="502" width="21" height="49" rx="10"/>
+    <g transform="translate(386.5 526.5)">
+      <rect class="wink" x="-10.5" y="-24.5" width="21" height="49" rx="10"/>
+    </g>
+  </g>}
+</svg>
+<script>
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('.brand')) {
+    const cursor = link.querySelector<SVGPathElement>('.pointer')!;
+    const dot = link.querySelector<SVGPathElement>('.dot')!;
+    const ring = link.querySelector<SVGPathElement>('.ring')!;
+    const eyes = link.querySelector<SVGGElement>('.eyes');
+    function bounce() {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches || cursor.getAnimations().length) return;
+      const duration = 1780;
+      const jump = (offset: number, x: number, y: number, scale: number, angle: number) => ({
+        offset, transform:`translate(${x}px,${y}px) scale(${scale}) rotate(${angle}deg)`,
+        easing:'cubic-bezier(.34,0,.32,1)',
+      });
+      cursor.animate([
+        jump(0,0,0,1,0),jump(.07,0,22,.83,-18),
+        jump(.19,239,-546,.76,36),jump(.28,912,-431,.59,10),
+        jump(.4,1878,-646,.78,-17),jump(.52,2885,-470,.57,-85),
+        jump(.65,2885,-470,.57,-85),jump(.78,1420,-643,.65,-140),
+        jump(.90,0,-200,.81,-32),jump(.96,0,16,1.07,4),jump(1,0,0,1,0)
+      ],duration);
+      dot.animate([{opacity:1},{opacity:1,offset:.48},{opacity:0,offset:.5},{opacity:0,offset:.66},{opacity:1,offset:.7},{opacity:1}],duration);
+      ring.animate([{transform:'scale(1)'},{transform:'scale(1)',offset:.9},{transform:'scale(1.09,.88)',offset:.96},{transform:'scale(1)'}],duration);
+      if (eyes) {
+        eyes.animate([
+          {offset:.16,opacity:0,transform:'translate(0,6px)'},
+          {offset:.23,opacity:1,transform:'translate(0,0)'},
+          {offset:.44,opacity:1,transform:'translate(9px,-6px)'},
+          {offset:.68,opacity:1,transform:'translate(9px,-6px)'},
+          {offset:.8,opacity:0,transform:'translate(0,0)'},
+        ],duration);
+        const open = 'scale(1)';
+        const closed = 'rotate(-10deg) scale(1.55,.29)';
+        eyes.querySelector('.wink')!.animate([
+          {offset:.45,transform:open},
+          {offset:.51,transform:closed},
+          {offset:.61,transform:closed},
+          {offset:.66,transform:open},
+        ],duration);
+      }
+    }
+    link.addEventListener('pointerenter',bounce);
+    link.addEventListener('focus',()=>{if(link.matches(':focus-visible')) bounce()});
+    link.addEventListener('click',bounce);
+  }
+</script>

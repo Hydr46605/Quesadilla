@@ -1,0 +1,9 @@
+---
+import Text from './Text.astro';
+interface Props { it: boolean }
+const { it } = Astro.props;
+---
+<a class="invite" href="https://matador.chat/authorize?client_id=130845550533672960&scope=bot%20commands&permissions=52224">
+  <img width="38" height="38" alt="" src={`${import.meta.env.BASE_URL.replace(/\/?$/, '/')}matador.svg`}/>
+  <Text it={it} words={['Aggiungi a Matador','Add to Matador']}/>
+</a>

@@ -1,0 +1,103 @@
+---
+import {commands,topics} from '../commands';
+import Chrome from './Chrome.astro';
+import Icon from './Icon.astro';
+import Text from './Text.astro';
+interface Props {it:boolean}
+const {it} = Astro.props;
+const labels = ['Cerca per comando o descrizione','Search commands and descriptions'];
+const label = labels[it?0:1];
+const all = ['Tutte le categorie','All categories'];
+---
+<Chrome it={it} catalog>
+  <section class="wrap catalog">
+    <h1><Text it={it} words={['Comandi','Commands']}/><span>.</span></h1>
+    <p><Text it={it} words={['Apri un comando per vedere un esempio. Sostituisci nomi e ID prima di usarlo su Matador.','Open a command to see an example. Replace names and IDs before using it on Matador.']}/></p>
+    <div class="filters" hidden>
+      <label class="search"><Icon name="search"/><input type="search" aria-label={label} data-label={labels[it?1:0]} placeholder={label} autocomplete="off"/></label>
+      <select aria-label={it?'Categoria':'Category'} data-label={it?'Category':'Categoria'}>
+        <option value="" data-translation={all[it?1:0]}>{all[it?0:1]}</option>
+        {Object.entries(topics).map(([key, names])=><option value={key} data-translation={names[it?1:0]}>{names[it?0:1]}</option>)}
+      </select>
+      <output aria-live="polite"></output>
+    </div>
+    <div class="entries">
+      {commands.map(([topic,example,italian,english])=>{
+        const name = example.split(' ')[0];
+        return <details id={name.slice(1)} data-topic={topic}>
+          <summary><strong>{name}</strong><span data-translation={topics[topic][it?1:0]}>{topics[topic][it?0:1]}</span><Icon name="plus"/></summary>
+          <p data-translation={it?english:italian}>{it?italian:english}</p>
+          <div class="example"><code>{example}</code><button hidden><Icon name="copy"/><span>{it?'Copia':'Copy'}</span></button></div>
+        </details>
+      })}
+    </div>
+    <p class="empty" hidden><Text it={it} words={['Nessun risultato. Prova un altro termine o cambia categoria.','No results. Try a different search or category.']}/></p>
+  </section>
+</Chrome>
+<script>
+  import { enableCopy } from '../copy';
+  const filters = document.querySelector<HTMLElement>('.filters')!;
+  const input = filters.querySelector('input')!;
+  const select = filters.querySelector('select')!;
+  const entries = document.querySelectorAll<HTMLDetailsElement>('.entries details');
+  filters.hidden = false;
+  function filter() {
+    const query = input.value.trim().toLowerCase();
+    let count = 0;
+    for (const entry of entries) {
+      const matches = [entry.querySelector('code'),entry.querySelector('p')].some(el=>el?.textContent?.toLowerCase().includes(query));
+      entry.hidden = !matches || (!!select.value && select.value!==entry.dataset.topic);
+      if (!entry.hidden) count++;
+    }
+    document.querySelector<HTMLElement>('.empty')!.hidden = count>0;
+    filters.querySelector('output')!.value = `${count} / ${entries.length}`;
+  }
+  filters.addEventListener('input',filter);
+  document.addEventListener('quesadilla:language',()=>{
+    input.placeholder=input.getAttribute('aria-label')!;
+    filter();
+  });
+  function reveal() {
+    const entry = document.getElementById(location.hash.slice(1));
+    if (!(entry instanceof HTMLDetailsElement) || !entry.dataset.topic) return;
+    input.value=select.value='';
+    filter();
+    entry.open=true;
+    entry.scrollIntoView({block:'center'});
+  }
+  window.addEventListener('hashchange',reveal);
+  filter();
+  reveal();
+  entries.forEach(enableCopy);
+</script>
+<style>
+  .catalog {padding:clamp(58px,7vw,140px) 0 100px;min-height:90svh;max-width:1120px}
+  h1 {font-size:clamp(2.6rem,10vw,8.5rem);margin:0 0 26px}
+  h1 span:last-child,.filters output,.entries details[open] strong {color:var(--pink)}
+  p {max-width:57ch;font-size:clamp(1.06rem,1.5vw,1.38rem);letter-spacing:-.02em;color:#e1dce0}
+  .filters {display:flex;align-items:center;gap:16px;margin:52px 0 28px}
+  .search {flex:1;display:flex;align-items:center;position:relative}
+  .search :global(svg) {position:absolute;left:16px}
+  .search input {padding-left:48px}
+  .search input::placeholder {color:#bfbac1}
+  select {min-height:50px;padding:8px 32px 8px 15px;border:1px solid #928b91;background:var(--ink);border-radius:9px}
+  output {min-width:72px;text-align:right;font-weight:580}
+  details {border-top:2px solid #373239;scroll-margin-top:32px}
+  summary {min-height:86px;gap:28px;line-height:1.15}
+  summary strong {margin-right:auto;font-weight:530;font-size:clamp(1.3rem,2.8vw,2.75rem);letter-spacing:-.04em}
+  summary:hover strong {color:#ffb6be}
+  summary span {color:#cbc4ca}
+  .example {margin:22px 0 32px;background:#272328;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-radius:10px}
+  code {font:1.04rem/1.5 Consolas,monospace;overflow-wrap:anywhere}
+  button {min-height:44px;display:flex;align-items:center;gap:9px;color:#ff94ad;flex:none}
+  @media(max-width:700px) {
+    .filters {flex-wrap:wrap;margin-top:28px}
+    .search {flex:1 0 100%}
+    .search input {padding-right:5px}
+    select {flex:1;padding:6px}
+    summary {gap:8px;min-height:66px}
+    summary span {font-size:.82rem}
+    .example {align-items:start;flex-direction:column}
+  }
+  @media(max-width:380px) {summary span {display:none}}
+</style>

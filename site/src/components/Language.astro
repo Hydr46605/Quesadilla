@@ -1,0 +1,116 @@
+---
+interface Props { it: boolean; base: string; catalog: boolean }
+const {it, base, catalog} = Astro.props;
+const current = it ? 'it' : 'en';
+const languages = [
+  {code:'it', label:'Italiano', path:base},
+  {code:'en', label:'English', path:`${base}en/`},
+];
+---
+<div class="language" role="group" aria-label={it ? 'Lingua' : 'Language'} data-label={it ? 'Language' : 'Lingua'}>
+  {languages.map(({code, label, path}) =>
+    <a lang={code} hreflang={code} aria-label={label} title={label} data-home={path}
+       data-path={`${path}${catalog ? 'commands/' : ''}`} tabindex={code===current ? -1 : 0}
+       href={code === current ? undefined : `${path}${catalog ? 'commands/' : ''}`}
+       aria-current={code === current ? 'true' : undefined}>
+      <svg aria-hidden="true" viewBox="0 0 44 36" width="44" height="36">
+        <path d="M7 2H37V5H41V23H37V26H19V29H15V32H11V26H7V23H3V5H7Z"/>
+      </svg>
+      <span>{code.toUpperCase()}</span>
+    </a>
+  )}
+</div>
+<script>
+  const links = document.querySelectorAll<HTMLAnchorElement>('.language a');
+  let alternate = document.querySelector<HTMLAnchorElement>('.language a[href]')!;
+  function syncLocation() {
+    alternate.search = location.search;
+    alternate.hash = location.hash;
+  }
+
+  // Each static page carries its other translation. Swap only the copy, never the live widgets.
+  function translate() {
+    const target = Array.from(links).find(link => link.dataset.path === location.pathname);
+    if (!target || target.lang === document.documentElement.lang) return;
+    document.documentElement.lang = target.lang;
+    document.querySelectorAll<HTMLElement>('[data-translation]').forEach(node => {
+      const previous = node.textContent!;
+      node.textContent = node.dataset.translation!;
+      node.dataset.translation = previous;
+    });
+    for (const [key, attribute] of [['label', 'aria-label'], ['content', 'content']]) {
+      document.querySelectorAll<HTMLElement>(`[data-${key}]`).forEach(node => {
+        const previous = node.getAttribute(attribute)!;
+        node.setAttribute(attribute, node.dataset[key]!);
+        node.dataset[key] = previous;
+      });
+    }
+    document.querySelectorAll<HTMLAnchorElement>('a[data-route]').forEach(link => {
+      link.href = target.dataset.home! + link.dataset.route!;
+    });
+    alternate = document.querySelector<HTMLAnchorElement>('.language [aria-current]')!;
+    alternate.removeAttribute('aria-current');
+    alternate.tabIndex = 0;
+    alternate.href = alternate.dataset.path!;
+    syncLocation();
+    target.removeAttribute('href');
+    target.tabIndex = -1;
+    target.setAttribute('aria-current','true');
+    document.dispatchEvent(new Event('quesadilla:language'));
+  }
+  for (const link of links) {
+    link.addEventListener('click', event => {
+      if (link !== alternate || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      history.pushState(null, '', link.href);
+      translate();
+    });
+  }
+  window.addEventListener('popstate', translate);
+  syncLocation();
+  window.addEventListener('hashchange', syncLocation);
+  document.querySelectorAll<HTMLDetailsElement>('.entries details').forEach(entry => {
+    entry.addEventListener('toggle', () => {
+      if (entry.open) alternate.hash = entry.id;
+      else if (alternate.hash === `#${entry.id}`) {
+        alternate.hash = document.querySelector('.entries details[open]:not([hidden])')?.id ?? '';
+      }
+    });
+  });
+</script>
+<style>
+  .language {
+    display: flex;
+    align-items: center;
+    isolation: isolate;
+  }
+  .language a {
+    transition: none;
+    position: relative;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    color: var(--paper);
+    font-size: 0.875rem;
+    font-weight: 720;
+    letter-spacing: -0.04em;
+  }
+  a + a { margin-left: -3px; }
+  svg {
+    position: absolute;
+    stroke: var(--pink);
+    stroke-width: 2;
+    fill: var(--ink);
+  }
+  a:last-child svg { transform: scaleX(-1); }
+  span { position: relative; top: -4px; }
+  .language [aria-current] { color: var(--ink); z-index: 1; }
+  [aria-current] svg { stroke: var(--paper); fill: var(--paper); }
+  [href] :is(svg, span) { translate: 0 5px; }
+  [href]:is(:hover, :focus-visible) svg { fill: #571827; }
+  @media (prefers-reduced-motion: no-preference) {
+    [href] :is(svg, span) { transition: translate .28s cubic-bezier(.22,1.8,.42,1); }
+    [href]:is(:hover, :focus-visible) :is(svg, span) { translate: 0 -3px; }
+    [href]:active :is(svg, span) { translate: 0 1px; }
+  }
+</style>

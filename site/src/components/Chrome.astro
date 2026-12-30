@@ -1,0 +1,84 @@
+---
+import geist from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url';
+import Logo from './Logo.astro';
+import Pixel from './Pixel.astro';
+import Language from './Language.astro';
+import Text from './Text.astro';
+import Invite from './Invite.astro';
+import Footer from './Footer.astro';
+import mark from '../../../assets/brand/mark-white.svg?raw';
+import manifest from '../../../Cargo.toml?raw';
+import Icon from './Icon.astro';
+import '../style.css';
+
+interface Props { it: boolean; catalog?: boolean }
+const {it, catalog = false} = Astro.props;
+const version = manifest.match(/^version = "(.+)"/m)![1];
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const home = it ? base : `${base}en/`;
+const commands = ['Comandi', 'Commands'] as const;
+const title = catalog ? commands.map(name => `${name} | Quesadilla`) : ['Quesadilla | Il bot per Matador', 'Quesadilla | A bot for Matador'];
+const description = ['Accogli chi arriva, gestisci ticket privati e proteggi il tuo server Matador con Quesadilla. Esplora i comandi e le guide.', 'Welcome new members, handle private tickets and protect your Matador server with Quesadilla. Browse commands and guides.'];
+---
+<!doctype html>
+<html lang={it ? 'it' : 'en'}>
+  <head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1"/>
+    <title data-translation={title[it?1:0]}>{title[it?0:1]}</title>
+    <meta name="description" content={description[it?0:1]} data-content={description[it?1:0]}/>
+    <meta name="theme-color" content="#0b0b0c"/>
+    <link rel="icon" href={`data:image/svg+xml,${encodeURIComponent(mark)}`}/>
+    <link rel="preload" as="font" href={geist} type="font/woff2" crossorigin/>
+  </head>
+  <body id="top">
+    <a class="skip" href="#main"><Text it={it} words={['Vai al contenuto','Skip to content']}/></a>
+    <header class="wrap">
+      <a href={catalog ? home : '#top'} data-route={catalog ? '' : undefined} class="brand" aria-label="Quesadilla">
+        <Logo wink/>
+      </a>
+      <nav id="nav" aria-label="Menu">
+        <a href={`${home}#features`} data-route="#features"><Pixel name="features"/><Text it={it} words={['Funzioni','Features']}/></a>
+        <a href={`${home}commands/`} data-route="commands/" aria-current={catalog ? 'page' : undefined}><Pixel name="commands"/><Text it={it} words={commands}/></a>
+        <a href={`${home}#guide`} data-route="#guide"><Pixel name="book"/><Text it={it} words={['Guida','Guide']}/></a>
+      </nav>
+      <div class="tools">
+        <Language it={it} base={base} catalog={catalog}/>
+        <Invite it={it}/>
+        <button class="menu" hidden aria-controls="nav" aria-expanded="false" aria-label="Menu"><Icon name="menu"/><Icon name="cross"/></button>
+      </div>
+    </header>
+    <main id="main"><slot/></main>
+    <Footer it={it} version={version}/>
+    <script>
+      const header = document.querySelector('header')!;
+      const menu = header.querySelector('button')!;
+      menu.hidden = false;
+      header.classList.add('enhanced');
+      function toggle(open: boolean) {
+        menu.setAttribute('aria-expanded', String(open));
+        header.classList.toggle('open',open);
+        if (open) {
+          header.querySelector<HTMLAnchorElement>('nav a')?.focus({ preventScroll: true });
+        }
+      }
+      menu.addEventListener('click',()=> toggle(!header.classList.contains('open')));
+      document.addEventListener('click',e=>{
+        if (!(e.target instanceof Node)) return;
+        if (!menu.contains(e.target)) toggle(false);
+      });
+      document.addEventListener('keydown',e=>{
+        if (e.key !== 'Escape') return;
+        if (header.classList.contains('open')) {
+          toggle(false);
+          menu.focus();
+        }
+      });
+      header.addEventListener('focusout',e=>{
+        if (e.relatedTarget instanceof Node && !header.contains(e.relatedTarget)) {
+          toggle(false);
+        }
+      });
+    </script>
+  </body>
+</html>

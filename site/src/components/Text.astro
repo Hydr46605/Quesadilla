@@ -1,0 +1,5 @@
+---
+interface Props { it: boolean; words: readonly [string, string] }
+const { it, words } = Astro.props;
+---
+<span data-translation={words[it ? 1 : 0]}>{words[it ? 0 : 1]}</span>

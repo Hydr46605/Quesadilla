@@ -4,6 +4,8 @@
 
 Quesadilla is a [Matador](https://matador.chat) bot built with [Torero](https://crates.io/crates/torero), the unofficial Rust SDK. Manage private support requests, moderate messages and set up greetings and announcements.
 
+**[Website](https://hydr46605.github.io/Quesadilla/en/) · [Commands](https://hydr46605.github.io/Quesadilla/en/commands/) · [First steps](https://hydr46605.github.io/Quesadilla/en/#guide) · [Italiano](https://hydr46605.github.io/Quesadilla/)**
+
 **[Run the bot](#run-the-bot) · [Post a notice](#post-a-notice) · [Add a command](#add-a-command) · [Configure](#configuration) · [Verify](#verification)**
 
 Run the standalone executable with a bot token. Basic tools and games need no database. Configuring server admins enables SQLite or PostgreSQL for greetings, roles, support, moderation and backups. Building your own bot? Start with the [fork guide](CONTRIBUTING.md#start-a-fork) or [follow a ping](#follow-a-ping).

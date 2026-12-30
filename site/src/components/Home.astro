@@ -1,0 +1,39 @@
+---
+import Chrome from './Chrome.astro';
+import Arcade from './Arcade.astro';
+import Icon from './Icon.astro';
+import Invite from './Invite.astro';
+import Pixel from './Pixel.astro';
+import Features from './Features.astro';
+import Guide from './Guide.astro';
+import Text from './Text.astro';
+import { commands } from '../commands';
+interface Props { it: boolean }
+const {it} = Astro.props;
+---
+<Chrome it={it}>
+  <section class="hero">
+    <div class="stage wrap">
+      <h1>
+        <span><Text it={it} words={['Gestisci','Run your']}/><br/><Text it={it} words={['il server','server']}/></span>
+        <span><Text it={it} words={['dalla','from']}/><br/><em>chat.</em></span>
+      </h1>
+      <Arcade it={it}/>
+      <div class="caption">
+        <p><Text it={it} words={['Quesadilla è il bot per Matador che accoglie i nuovi membri, gestisce i ticket e ti aiuta a moderare la chat.', 'Quesadilla is a Matador bot that welcomes new members, handles tickets and helps you moderate chat.']}/></p>
+        <button class="throw" hidden>
+          <Pixel name="die"/>
+          <span><Text it={it} words={['Prova','Try']}/> <b>/roll</b></span>
+          <output aria-live="polite"></output>
+        </button>
+        <a href="#features"><Text it={it} words={[`Tutti i ${commands.length} comandi`,`All ${commands.length} commands`]}/><Icon name="down"/></a>
+        <Invite it={it}/>
+      </div>
+    </div>
+    <svg class="threshold" viewBox="0 0 1600 82" preserveAspectRatio="none" aria-hidden="true">
+      <path fill="currentColor" d="M0 0h160v12h130v12h110v12h110v12h105v12h105v12h160V60h105V48h105V36h110V24h110V12h130V0h160v82H0Z"/>
+    </svg>
+  </section>
+  <Features it={it}/>
+  <Guide it={it}/>
+</Chrome>
