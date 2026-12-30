@@ -587,10 +587,10 @@ async fn picture_form(
         return Ok(session::stale());
     }
     let field = FormField::new(
-        ui::component("value"),
+        ui::component("picture"),
         tr(
-            "Matador image key or link, or none",
-            "Chiave o link immagine Matador, oppure none",
+            "Matador image/GIF key or link, or none",
+            "Chiave o link immagine/GIF Matador, oppure none",
         ),
         false,
     )
@@ -669,7 +669,7 @@ async fn picture_submit(
     let Some(mut draft) = recurring.pending.take(scope, nonce).await else {
         return Ok(session::stale());
     };
-    let value = ctx.text_option("value").unwrap_or_default().trim();
+    let value = ctx.text_option("picture").unwrap_or_default().trim();
     let picture = match value {
         "" | "none" => None,
         value => match artwork::media_key(value) {

@@ -1186,7 +1186,7 @@
   "Custom labels": "Etiquetas personalizadas",
   "Custom role labels": "Etiquetas personalizadas de roles",
   "Hex color #RRGGBB or none": "Color hexadecimal #RRGGBB o none",
-  "Matador image key or link, or none": "Clave o enlace de imagen de Matador, o none",
+  "Matador image/GIF key or link, or none": "Clave o enlace de imagen/GIF de Matador, o none",
   "One label per role, or default": "Una etiqueta por rol, o default",
   "Recurring post image": "Imagen del post recurrente",
   "Role panel image": "Imagen del panel de roles",

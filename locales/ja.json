@@ -1186,7 +1186,7 @@
   "Custom labels": "カスタムラベル",
   "Custom role labels": "カスタムロールラベル",
   "Hex color #RRGGBB or none": "十六進数の色 #RRGGBB または none",
-  "Matador image key or link, or none": "Matador イメージ キーまたはリンク、または none",
+  "Matador image/GIF key or link, or none": "Matador の画像/GIFキーまたはリンク、または none",
   "One label per role, or default": "ロールごとに 一つのラベル、または default",
   "Recurring post image": "定期投稿画像",
   "Role panel image": "ロールパネルのイメージ",

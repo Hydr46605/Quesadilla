@@ -57,7 +57,7 @@ or Administrator. A server can publish up to 50 panels and each panel can
 offer up to 25 roles. Several panels may coexist in one channel. Choose
 one mode: independent toggle buttons, a multi-select menu that aligns the
 member's listed roles with the selection, or one exclusive group. Title and
-text are collected first; custom labels, image and card color are optional
+text are collected first; custom labels, image/GIF and card color are optional
 follow-up controls in the review step.
 
 The review names administrative, moderation, invitation and direct
@@ -83,7 +83,7 @@ retried automatically.
 
 Open **Recurring posts** in `/setup`. Choose the destination, mention
 target and interval, then review the private preview before saving. Card
-color and image are optional follow-up controls in that preview. A post
+color and image/GIF are optional follow-up controls in that preview. A post
 can use no mention, one server role, `@here` or `@everyone`; arbitrary
 member mentions are not offered. Mass mentions require an explicit warning
 and confirmation. Intervals are whole numbers from 30 minutes to seven

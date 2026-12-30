@@ -1186,7 +1186,7 @@
   "Custom labels": "自定义标签",
   "Custom role labels": "自定义身份组标签",
   "Hex color #RRGGBB or none": "十六进制颜色 #RRGGBB 或 none",
-  "Matador image key or link, or none": "Matador 图像密钥或链接，或 none",
+  "Matador image/GIF key or link, or none": "Matador 图片/GIF 键或链接，或 none",
   "One label per role, or default": "每个身份组一个标签，或 default",
   "Recurring post image": "经常性帖子的图片",
   "Role panel image": "身份组面板图像",

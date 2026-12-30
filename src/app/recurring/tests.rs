@@ -340,7 +340,7 @@ async fn owner_can_complete_the_recurring_post_wizard() {
         "{picture_form}"
     );
     let mut empty_picture = interaction(9, "posts:picture:8");
-    empty_picture["options"] = json!({"value":""});
+    empty_picture["options"] = json!({"picture":""});
     let preview = route(&router, empty_picture).await;
     let confirm = preview["buttons"]
         .as_array()

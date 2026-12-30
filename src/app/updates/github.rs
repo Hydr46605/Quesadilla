@@ -8,9 +8,11 @@ use torero::messages::MessagePayload;
 use super::Release;
 
 const LIMIT: usize = 1024 * 1024;
-const MAX_SECTIONS: usize = 6;
-const MAX_SECTION_CHARS: usize = 1100;
-const MAX_TOTAL_CHARS: usize = 4200;
+const MAX_UPDATE_CARDS: usize = 8;
+const FIELD_VALUE_CHARS: usize = 560;
+const CARD_VISIBLE_CHARS: usize = 850;
+const FOOTER_RESERVE_CHARS: usize = 64;
+const CODE_FENCE_CHARS: usize = 8;
 
 #[derive(Clone)]
 pub(super) struct GitHub {
@@ -200,8 +202,42 @@ struct Section {
     blocks: Vec<String>,
 }
 
+#[derive(Debug)]
+struct Unit {
+    heading: String,
+    text: String,
+}
+
+fn plain_text(text: &str) -> String {
+    let mut output = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('[') {
+        output.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(close) = after.find("](") else {
+            output.push('[');
+            rest = after;
+            continue;
+        };
+        let label = &after[..close];
+        let tail = &after[close + 2..];
+        let Some(end) = tail.find(')') else {
+            output.push('[');
+            rest = after;
+            continue;
+        };
+        output.push_str(label);
+        rest = &tail[end + 1..];
+    }
+    output.push_str(rest);
+    output.replace("**", "").replace("__", "").replace('`', "")
+}
+
 fn clean_line(line: &str) -> String {
-    line.split_whitespace().collect::<Vec<_>>().join(" ")
+    plain_text(line)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Parse the release Markdown into sections and logical bullets. Continuation
@@ -214,6 +250,7 @@ fn sections(body: &str) -> Vec<Section> {
         blocks: Vec::new(),
     };
     let mut paragraph = Vec::<String>::new();
+    let mut code = Vec::<String>::new();
     let mut in_code = false;
 
     fn flush_paragraph(paragraph: &mut Vec<String>, current: &mut Section) {
@@ -231,10 +268,19 @@ fn sections(body: &str) -> Vec<Section> {
         let trimmed = line.trim();
         if trimmed.starts_with("```") {
             flush_paragraph(&mut paragraph, &mut current);
+            code.push(line.to_owned());
+            if in_code {
+                current.blocks.push(code.join("\n"));
+                code.clear();
+            }
             in_code = !in_code;
             continue;
         }
-        if in_code || trimmed.is_empty() {
+        if in_code {
+            code.push(line.to_owned());
+            continue;
+        }
+        if trimmed.is_empty() {
             flush_paragraph(&mut paragraph, &mut current);
             continue;
         }
@@ -271,78 +317,207 @@ fn sections(body: &str) -> Vec<Section> {
         paragraph.push(trimmed.to_owned());
     }
     flush_paragraph(&mut paragraph, &mut current);
+    if in_code && !code.is_empty() {
+        current.blocks.push(code.join("\n"));
+    }
     if !current.blocks.is_empty() {
         sections.push(current);
     }
     sections
 }
 
-fn fit_section(blocks: &[String], remaining: usize) -> (String, usize) {
-    let mut used = 0usize;
-    let mut accepted = Vec::new();
-    let mut omitted = 0usize;
-    for (index, block) in blocks.iter().enumerate() {
-        let cost = block.chars().count() + if accepted.is_empty() { 0 } else { 2 };
-        let limit = remaining.saturating_sub(used).min(MAX_SECTION_CHARS);
-        if cost <= limit {
-            accepted.push(block.clone());
-            used += cost;
+fn split_block(block: &str) -> Vec<String> {
+    let mut pieces = Vec::new();
+    let mut remaining = block.trim();
+    while remaining.chars().count() > FIELD_VALUE_CHARS {
+        let boundary = remaining
+            .char_indices()
+            .nth(FIELD_VALUE_CHARS)
+            .map_or(remaining.len(), |(index, _)| index);
+        let split = remaining[..boundary]
+            .rfind(char::is_whitespace)
+            .filter(|index| *index > 0)
+            .unwrap_or(boundary);
+        pieces.push(remaining[..split].trim_end().to_owned());
+        remaining = remaining[split..].trim_start();
+    }
+    if !remaining.is_empty() {
+        pieces.push(remaining.to_owned());
+    }
+    pieces
+}
+
+fn wrap_block(block: &str, continued_bullet: bool) -> String {
+    if block.contains('\n') {
+        return block.to_owned();
+    }
+    let bullet = continued_bullet || block.starts_with("- ") || block.starts_with("* ");
+    let continuation = if bullet { "  " } else { "" };
+    let mut lines = Vec::new();
+    let mut current = if continued_bullet {
+        continuation.to_owned()
+    } else {
+        String::new()
+    };
+    for word in block.split_whitespace() {
+        let addition = word.chars().count() + if current.trim().is_empty() { 0 } else { 1 };
+        if !current.trim().is_empty() && current.chars().count() + addition > 72 {
+            lines.push(std::mem::take(&mut current));
+            current.push_str(continuation);
+            current.push_str(word);
         } else {
-            omitted += blocks.len() - index;
-            break;
+            if !current.is_empty() && !current.ends_with(char::is_whitespace) {
+                current.push(' ');
+            }
+            current.push_str(word);
         }
     }
-    if omitted > 0 {
-        accepted.push(format!(
-            "+{omitted} more item(s) in the full release notes."
-        ));
+    if !current.trim().is_empty() {
+        lines.push(current);
     }
-    (accepted.join("\n\n"), omitted)
+    lines.join("\n")
+}
+
+fn section_heading(heading: &str, part: usize) -> String {
+    let text = if part == 0 {
+        heading.to_owned()
+    } else {
+        format!("{heading} (continued)")
+    };
+    text.chars().take(96).collect()
+}
+
+fn units(sections: Vec<Section>) -> Vec<Unit> {
+    let mut units = Vec::new();
+    for section in sections {
+        let mut part = 0usize;
+        let mut current = String::new();
+        for block in section.blocks {
+            let bullet = block.starts_with("- ") || block.starts_with("* ");
+            for (piece_index, piece) in split_block(&block).into_iter().enumerate() {
+                let piece = wrap_block(&piece, bullet && piece_index > 0);
+                let addition = piece.chars().count() + if current.is_empty() { 0 } else { 2 };
+                if !current.is_empty() && current.chars().count() + addition > FIELD_VALUE_CHARS {
+                    units.push(Unit {
+                        heading: section_heading(&section.heading, part),
+                        text: std::mem::take(&mut current),
+                    });
+                    part += 1;
+                }
+                if !current.is_empty() {
+                    current.push_str("\n\n");
+                }
+                current.push_str(&piece);
+            }
+        }
+        if !current.is_empty() {
+            units.push(Unit {
+                heading: section_heading(&section.heading, part),
+                text: current,
+            });
+        }
+    }
+    units
+}
+
+fn pack_units(units: Vec<Unit>, first_frame: usize, next_frame: usize) -> (Vec<Vec<Unit>>, usize) {
+    let mut queue = std::collections::VecDeque::from(units);
+    let mut cards = Vec::<Vec<Unit>>::new();
+    let mut current = Vec::<Unit>::new();
+    let mut used = 0usize;
+    let mut omitted = 0usize;
+    while let Some(unit) = queue.pop_front() {
+        if cards.len() == MAX_UPDATE_CARDS {
+            omitted += 1 + queue.len();
+            break;
+        }
+        let frame = if cards.is_empty() {
+            first_frame
+        } else {
+            next_frame
+        };
+        let budget = CARD_VISIBLE_CHARS.saturating_sub(frame);
+        let cost = unit.heading.chars().count() + unit.text.chars().count() + CODE_FENCE_CHARS;
+        if current.is_empty() || used + cost <= budget {
+            used += cost;
+            current.push(unit);
+            continue;
+        }
+        cards.push(std::mem::take(&mut current));
+        used = 0;
+        queue.push_front(unit);
+    }
+    if !current.is_empty() {
+        if cards.len() < MAX_UPDATE_CARDS {
+            cards.push(current);
+        } else {
+            omitted += current.len() + queue.len();
+        }
+    }
+    (cards, omitted)
+}
+
+fn code_block(text: &str) -> String {
+    if text.contains("```") {
+        text.to_owned()
+    } else {
+        format!("```\n{text}\n```")
+    }
 }
 
 /// Build one bounded announcement. The first content line is a stable machine
-/// marker; the card carries the human-facing English release notes. Long
-/// sections are never cut inside a bullet: omitted complete bullets are counted
-/// and the link is the authoritative full text.
+/// marker; the cards carry the human-facing English release notes. Long
+/// sections are split at whitespace when possible; oversized parts are
+/// counted and the link is the authoritative full text.
 pub(crate) fn release_payload(release: &Release) -> torero::Result<MessagePayload> {
     let version = release.tag.trim_start_matches('v');
     let title = format!("Quesadilla {version}");
-    let mut card = Card::new()
-        .title(title)
-        .text("Stable release notes from the Quesadilla project.")
-        .color("#8a7cff")?;
-    if !release.published_at.is_empty() {
-        card = card.field(
-            "Published",
-            release.published_at.chars().take(10).collect::<String>(),
-        );
-    }
-
+    let intro = "Stable release notes from the Quesadilla project.";
+    let continued_title = format!("{title} — continued");
     let parsed = sections(&release.body);
-    let section_count = parsed.len();
-    let mut total = 0usize;
-    let mut hidden_sections = 0usize;
-    for section in parsed.into_iter().take(MAX_SECTIONS) {
-        let remaining = MAX_TOTAL_CHARS.saturating_sub(total);
-        let (text, _) = fit_section(&section.blocks, remaining);
-        if text.trim().is_empty() {
-            hidden_sections += 1;
-            continue;
-        }
-        total += text.chars().count();
-        card = card.field(section.heading.chars().take(96).collect::<String>(), text);
+    let mut units = units(parsed);
+    if units.is_empty() {
+        units.push(Unit {
+            heading: "Highlights".into(),
+            text: "Release notes are available on GitHub.".into(),
+        });
     }
-    hidden_sections += section_count.saturating_sub(MAX_SECTIONS);
-    if hidden_sections > 0 {
-        card = card.footer(format!(
-            "{hidden_sections} additional section(s) are in the full GitHub release notes."
-        ));
+    let published = if release.published_at.is_empty() {
+        0
     } else {
-        card = card.footer("Full notes are available on GitHub.");
+        "Published".chars().count() + 10
+    };
+    let first_frame =
+        title.chars().count() + intro.chars().count() + published + FOOTER_RESERVE_CHARS;
+    let next_frame = continued_title.chars().count() + FOOTER_RESERVE_CHARS;
+    let (cards, omitted) = pack_units(units, first_frame, next_frame);
+    let mut payload = MessagePayload::new(format!("Quesadilla {}", release.tag)).without_previews();
+    let card_count = cards.len();
+    for (index, fields) in cards.into_iter().enumerate() {
+        let mut card = Card::new().color("#8a7cff")?;
+        if index == 0 {
+            card = card.title(title.clone()).text(intro);
+            if !release.published_at.is_empty() {
+                card = card.field(
+                    "Published",
+                    release.published_at.chars().take(10).collect::<String>(),
+                );
+            }
+        } else {
+            card = card.title(continued_title.clone());
+        }
+        for unit in fields {
+            card = card.field(unit.heading, code_block(&unit.text));
+        }
+        if index + 1 == card_count {
+            card = if omitted > 0 {
+                card.footer("The extract is abbreviated; full notes are on GitHub.")
+            } else {
+                card.footer("Full notes are available on GitHub.")
+            };
+        }
+        payload = payload.with_card(card);
     }
     let link = Button::link("Full release notes", &release.url)?;
-    Ok(MessagePayload::new(format!("Quesadilla {}", release.tag))
-        .without_previews()
-        .with_card(card)
-        .with_button(link))
+    Ok(payload.with_button(link))
 }

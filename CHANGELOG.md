@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.17.1] - 2026-12-30
+
+### Fixed
+
+- Bot update announcements are split into bounded cards that remain below
+  Matador's card-length validation instead of failing with HTTP 422. The
+  extract keeps complete bullets and sections in readable code-block text,
+  preserves existing code examples, wraps long lines and links the full
+  GitHub release.
+- Role-panel and recurring-post image forms now use the same `picture`
+  field convention as the other image editors. Copied Matador download
+  links are accepted with optional query text or a common image extension,
+  and the form label explicitly mentions GIFs.
+- Role-panel appearance controls remain available while a dangerous-role
+  acknowledgement is pending; publication still requires the same two
+  confirmations. The private review immediately previews the selected image
+  and color.
+
 ## [2.17.0] - 2026-12-30
 
 ### Recurring posts

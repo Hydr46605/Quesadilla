@@ -448,6 +448,10 @@ async fn owner_wizard_requires_two_confirmations_for_critical_roles() {
     assert!(risks.to_string().contains("Review role risks"), "{risks}");
     assert!(risks.to_string().contains("Administrator"), "{risks}");
     assert!(risks.to_string().contains("roles:panel:ack1:6"), "{risks}");
+    assert!(
+        risks.to_string().contains("roles:panel:picture-form:6"),
+        "{risks}"
+    );
     assert!(!risks.to_string().contains("channel-menu"), "{risks}");
 
     let final_warning = route(&router, interaction(7, "roles:panel:ack1:6", "20")).await;
@@ -502,8 +506,10 @@ async fn owner_wizard_requires_two_confirmations_for_critical_roles() {
         "{picture_form}"
     );
     let mut picture = interaction(12, "roles:panel:picture:11", "20");
-    picture["options"] = json!({"value":"u-panel"});
+    picture["options"] =
+        json!({"picture":"https://matador.chat/api/v1/media/panel.gif?download=1"});
     let channels = route(&router, picture).await;
+    assert_eq!(channels["cards"][0]["picture"], "u-panel", "{channels}");
     let color_button = channels["buttons"]
         .as_array()
         .unwrap()

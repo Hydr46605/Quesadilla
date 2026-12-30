@@ -177,8 +177,138 @@ fn release_payload_joins_wrapped_bullets_and_links_the_full_notes() {
     assert_eq!(body["cards"][0]["title"], "Quesadilla 2.0.0");
     let text = body["cards"][0]["fields"][1]["value"].as_str().unwrap();
     assert!(text.contains("First feature continues here."), "{text}");
+    assert!(text.starts_with("```\n- First feature"), "{text}");
     assert!(!text.contains("continues\nhere"), "{text}");
     assert_eq!(body["buttons"][0]["url"], releases[0].url);
+}
+
+#[test]
+fn release_payload_turns_markdown_links_into_readable_plain_text() {
+    let payload = github::release_payload(&release(
+        "### Links\n\n- See the [operator guide](https://example.com/docs) **today**.".into(),
+    ))
+    .unwrap();
+    let body = serde_json::to_value(&payload).unwrap();
+    let text = body.to_string();
+    assert!(text.contains("See the operator guide today."), "{text}");
+    assert!(!text.contains("https://example.com/docs"), "{text}");
+    assert!(!text.contains("**"), "{text}");
+}
+
+#[test]
+fn release_payload_preserves_existing_code_blocks() {
+    let payload = github::release_payload(&release(
+        "### Commands\n\n```sh\nquesadilla --check\n```\n\nUse the checked catalog.".into(),
+    ))
+    .unwrap();
+    let body = serde_json::to_value(&payload).unwrap();
+    let text = body.to_string();
+    assert!(text.contains("quesadilla --check"), "{text}");
+    assert!(text.contains("Use the checked catalog."), "{text}");
+}
+
+fn visible_card_len(card: &serde_json::Value) -> usize {
+    ["title", "text", "footer"]
+        .iter()
+        .filter_map(|key| card[key].as_str())
+        .map(|text| text.chars().count())
+        .sum::<usize>()
+        + card["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|field| {
+                field["name"]
+                    .as_str()
+                    .map_or(0, |text| text.chars().count())
+                    + field["value"]
+                        .as_str()
+                        .map_or(0, |text| text.chars().count())
+            })
+            .sum::<usize>()
+}
+
+fn release(body: String) -> super::Release {
+    super::Release {
+        tag: "v2.0.0".into(),
+        name: "Quesadilla v2.0.0".into(),
+        body,
+        url: "https://github.com/Hydr46605/Quesadilla/releases/tag/v2.0.0".into(),
+        published_at: "2026-12-29T08:00:50Z".into(),
+    }
+}
+
+#[test]
+fn long_release_notes_are_split_into_bounded_cards() {
+    let paragraph = "Starting Quesadilla no longer installs commands; run the explicit registration once before listening. ";
+    let body = format!(
+        "{}\n\n- First feature\n  continues here.\n\n- Second feature remains a complete bullet.",
+        paragraph.repeat(14)
+    );
+    let payload = github::release_payload(&release(body)).unwrap();
+    let body = serde_json::to_value(&payload).unwrap();
+    let cards = body["cards"].as_array().unwrap();
+    assert!(cards.len() > 1, "{body}");
+    assert!(cards.len() <= 8, "{body}");
+    for card in cards {
+        assert!(visible_card_len(card) <= 850, "{card}");
+        assert!(
+            serde_json::to_string(card).unwrap().chars().count() <= 1000,
+            "{card}"
+        );
+        for field in card["fields"].as_array().unwrap() {
+            assert!(
+                field["value"].as_str().unwrap().chars().count() <= 650,
+                "{field}"
+            );
+        }
+    }
+    let text = body.to_string();
+    assert!(text.contains("First feature continues here."), "{text}");
+    assert!(
+        text.contains("Second feature remains a complete bullet."),
+        "{text}"
+    );
+    assert!(!text.contains("more part(s)"), "{text}");
+}
+
+#[test]
+fn realistic_release_notes_fit_without_abbreviation() {
+    let section = "### Improvements\n\n- The interface keeps the complete explanation visible while remaining readable in the release channel.\n- Owners can verify the exact behavior from the linked GitHub release when they need implementation details.\n\n";
+    let payload = github::release_payload(&release(section.repeat(8))).unwrap();
+    let body = serde_json::to_value(&payload).unwrap();
+    let cards = body["cards"].as_array().unwrap();
+    assert!(cards.len() <= 8, "{body}");
+    assert!(!body.to_string().contains("abbreviated"), "{body}");
+}
+
+#[test]
+fn oversized_release_notes_are_bounded_and_link_to_the_full_text() {
+    let payload = github::release_payload(&release("lengthy ".repeat(1800))).unwrap();
+    let body = serde_json::to_value(&payload).unwrap();
+    let cards = body["cards"].as_array().unwrap();
+    assert_eq!(cards.len(), 8, "{body}");
+    for card in cards {
+        assert!(visible_card_len(card) <= 850, "{card}");
+    }
+    let footer = cards.last().unwrap()["footer"].as_str().unwrap();
+    assert!(footer.contains("abbreviated"), "{footer}");
+    assert_eq!(
+        body["buttons"][0]["url"],
+        "https://github.com/Hydr46605/Quesadilla/releases/tag/v2.0.0"
+    );
+}
+
+#[test]
+fn empty_release_notes_still_have_a_bounded_card() {
+    let payload = github::release_payload(&release(String::new())).unwrap();
+    let body = serde_json::to_value(&payload).unwrap();
+    assert_eq!(body["cards"].as_array().unwrap().len(), 1, "{body}");
+    assert!(
+        body.to_string()
+            .contains("Release notes are available on GitHub."),
+        "{body}"
+    );
 }
 
 #[tokio::test]

@@ -89,10 +89,25 @@ const ARTWORK: [(&str, &[u8]); 23] = [
 
 pub(crate) fn media_key(value: &str) -> Option<String> {
     let raw = value.trim();
-    let Some(path) = raw.strip_prefix("https://matador.chat/api/v1/media/") else {
+    let path = raw
+        .strip_prefix("https://matador.chat/api/v1/media/")
+        .or_else(|| raw.strip_prefix("matador.chat/api/v1/media/"))
+        .or_else(|| raw.strip_prefix("/api/v1/media/"));
+    let Some(path) = path else {
         return server::picture("picture", Some(raw)).ok()?;
     };
     // Matador's download path omits the prefix on uploaded media names.
+    let path = path
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .trim_matches('/');
+    let path = path
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| {
+            matches!(extension, "gif" | "png" | "jpg" | "jpeg" | "webp").then_some(stem)
+        })
+        .unwrap_or(path);
     let name = server::picture("picture", Some(path)).ok()??;
     if name.starts_with("u-") {
         return Some(name);
@@ -151,4 +166,38 @@ pub async fn upload_file(client: &Client, path: &Path) -> Result<String> {
         return Err(Artwork);
     }
     upload(client, image).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::media_key;
+
+    #[test]
+    fn media_keys_accept_uploaded_names_and_matador_download_links() {
+        assert_eq!(media_key("u-image"), Some("u-image".into()));
+        assert_eq!(
+            media_key("https://matador.chat/api/v1/media/image"),
+            Some("u-image".into())
+        );
+        assert_eq!(
+            media_key("https://matador.chat/api/v1/media/u-image"),
+            Some("u-image".into())
+        );
+        assert_eq!(
+            media_key("matador.chat/api/v1/media/image.gif?download=1"),
+            Some("u-image".into())
+        );
+        assert_eq!(
+            media_key("/api/v1/media/image.png#preview"),
+            Some("u-image".into())
+        );
+    }
+
+    #[test]
+    fn media_keys_reject_paths_queries_and_other_urls() {
+        assert_eq!(media_key("https://example.com/image.gif"), None);
+        assert_eq!(media_key("https://matador.chat/api/v1/media/a/b"), None);
+        assert_eq!(media_key("image?download=1"), None);
+        assert_eq!(media_key(""), None);
+    }
 }

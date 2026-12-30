@@ -1186,7 +1186,7 @@
   "Custom labels": "Свои метки",
   "Custom role labels": "Свои метки ролей",
   "Hex color #RRGGBB or none": "Шестнадцатеричный цвет #RRGGBB или none",
-  "Matador image key or link, or none": "Ключ изображения или ссылка Matador или none",
+  "Matador image/GIF key or link, or none": "Ключ или ссылка изображения/GIF Matador или none",
   "One label per role, or default": "Одна метка на роль или default.",
   "Recurring post image": "Изображение повторяющейся публикации",
   "Role panel image": "Изображение панели ролей",

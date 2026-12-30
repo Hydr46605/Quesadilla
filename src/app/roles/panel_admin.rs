@@ -710,10 +710,10 @@ async fn panel_picture_form(
         return Ok(session::stale());
     }
     let field = FormField::new(
-        ui::component("value"),
+        ui::component("picture"),
         tr(
-            "Matador image key or link, or none",
-            "Chiave o link immagine Matador, oppure none",
+            "Matador image/GIF key or link, or none",
+            "Chiave o link immagine/GIF Matador, oppure none",
         ),
         false,
     )
@@ -825,7 +825,7 @@ async fn panel_picture_submit(
     let Some(mut draft) = take_draft(roles, scope, nonce).await else {
         return Ok(session::stale());
     };
-    let value = ctx.text_option("value").unwrap_or_default().trim();
+    let value = ctx.text_option("picture").unwrap_or_default().trim();
     let picture = match value {
         "" | "none" => None,
         value => match artwork::media_key(value) {
@@ -900,27 +900,36 @@ fn risk_review(
     for item in &draft.items {
         card = card.field(session::display(&item.label), risk_text(item));
     }
+    if let Some(picture) = &draft.picture {
+        card = card.picture(picture).expect("validated panel picture");
+    }
+    if let Some(color) = &draft.color {
+        card = card.color(color).expect("validated panel color");
+    }
     let nonce = ctx.interaction_id();
-    let reply = ui::private(card);
-    let reply = if critical && !second {
-        reply.with_button(ui::primary(
+    let mut reply = ui::private(card);
+    if critical && !second {
+        reply = reply.with_button(ui::primary(
             &format!("roles:panel:ack1:{nonce}"),
             tr("I understand the risks", "Comprendo i rischi"),
+        ));
+    }
+    let reply = reply
+        .with_button(ui::button(
+            &format!("roles:panel:labels-form:{nonce}"),
+            tr("Custom labels", "Etichette personalizzate"),
         ))
+        .with_button(ui::button(
+            &format!("roles:panel:color-form:{nonce}"),
+            tr("Card color", "Colore della scheda"),
+        ))
+        .with_button(ui::button(
+            &format!("roles:panel:picture-form:{nonce}"),
+            tr("Image", "Immagine"),
+        ));
+    let reply = if critical && !second {
+        reply
     } else {
-        let reply = reply
-            .with_button(ui::button(
-                &format!("roles:panel:labels-form:{nonce}"),
-                tr("Custom labels", "Etichette personalizzate"),
-            ))
-            .with_button(ui::button(
-                &format!("roles:panel:color-form:{nonce}"),
-                tr("Card color", "Colore della scheda"),
-            ))
-            .with_button(ui::button(
-                &format!("roles:panel:picture-form:{nonce}"),
-                tr("Image", "Immagine"),
-            ));
         channel_menu_reply(roles, ctx, scope, reply)
     };
     roles.settings.navigation.private_page(ctx, reply)

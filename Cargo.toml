@@ -1,6 +1,6 @@
 [package]
 name = "quesadilla"
-version = "2.17.0"
+version = "2.17.1"
 license = "MIT"
 description = "A multilingual Matador bot for community support, onboarding, moderation and channel tools"
 edition = "2024"
