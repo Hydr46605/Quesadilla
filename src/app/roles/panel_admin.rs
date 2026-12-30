@@ -27,6 +27,7 @@ pub(super) struct Draft {
     picture: Option<String>,
     color: Option<String>,
     channel: MatadorId,
+    risks_confirmed: bool,
 }
 
 impl Draft {
@@ -44,6 +45,7 @@ impl Draft {
             picture: None,
             color: None,
             channel: scope.channel.clone(),
+            risks_confirmed: false,
         }
     }
 
@@ -61,6 +63,7 @@ impl Draft {
             picture: panel.picture.clone(),
             color: panel.color.clone(),
             channel: panel.channel.clone(),
+            risks_confirmed: false,
         }
     }
 
@@ -108,6 +111,9 @@ pub(super) async fn handle(
         ["panel", "add", nonce] => add_role(roles, ctx, scope, nonce).await?,
         ["panel", "roles-page", nonce, page] => role_page(roles, ctx, scope, nonce, page).await?,
         ["panel", "content", nonce] => content_form(roles, ctx, scope, nonce).await?,
+        ["panel", "labels-form", nonce] => labels_form(roles, ctx, scope, nonce).await?,
+        ["panel", "color-form", nonce] => panel_color_form(roles, ctx, scope, nonce).await?,
+        ["panel", "picture-form", nonce] => panel_picture_form(roles, ctx, scope, nonce).await?,
         ["panel", "ack1", nonce] => acknowledge(roles, ctx, scope, nonce, 1).await?,
         ["panel", "ack2", nonce] => acknowledge(roles, ctx, scope, nonce, 2).await?,
         ["panel", "publish", nonce] => publish(roles, ctx, scope, nonce).await?,
@@ -546,33 +552,6 @@ async fn content_form(roles: &Roles, ctx: &Context, scope: &Scope, nonce: &str) 
                 true,
             )
             .expect("panel body field"),
-            FormField::new(
-                ui::component("labels"),
-                tr(
-                    "Optional labels, one per line in role order",
-                    "Etichette facoltative, una per riga nell'ordine dei ruoli",
-                ),
-                true,
-            )
-            .expect("panel labels field"),
-            FormField::new(
-                ui::component("color"),
-                tr(
-                    "Card color #RRGGBB (optional)",
-                    "Colore #RRGGBB (facoltativo)",
-                ),
-                false,
-            )
-            .expect("panel color field"),
-            FormField::new(
-                ui::component("picture"),
-                tr(
-                    "Matador image key or link (optional)",
-                    "Chiave o link immagine Matador (facoltativo)",
-                ),
-                false,
-            )
-            .expect("panel picture field"),
         ],
     )
     .expect("role panel form");
@@ -602,9 +581,16 @@ async fn form_error(
 }
 
 async fn form(roles: &Roles, ctx: &Context, scope: &Scope, args: &[&str]) -> Result<Reply> {
-    let ["panel", "form", nonce] = args else {
-        return Ok(session::stale());
-    };
+    match args {
+        ["panel", "form", nonce] => content_submit(roles, ctx, scope, nonce).await,
+        ["panel", "labels", nonce] => labels_submit(roles, ctx, scope, nonce).await,
+        ["panel", "color", nonce] => panel_color_submit(roles, ctx, scope, nonce).await,
+        ["panel", "picture", nonce] => panel_picture_submit(roles, ctx, scope, nonce).await,
+        _ => Ok(session::stale()),
+    }
+}
+
+async fn content_submit(roles: &Roles, ctx: &Context, scope: &Scope, nonce: &str) -> Result<Reply> {
     let Some(mut draft) = take_draft(roles, scope, nonce).await else {
         return Ok(session::stale());
     };
@@ -627,75 +613,234 @@ async fn form(roles: &Roles, ctx: &Context, scope: &Scope, args: &[&str]) -> Res
         )
         .await;
     }
-    let labels = ctx
-        .text_option("labels")
+    draft.title = title.into();
+    draft.body = body;
+    if !keep_draft(roles, scope, ctx, &draft).await {
+        return Ok(session::stale());
+    }
+    Ok(risk_review(roles, ctx, scope, &draft, false, None))
+}
+
+async fn risk_error(
+    roles: &Roles,
+    ctx: &Context,
+    scope: &Scope,
+    draft: Draft,
+    message: &'static str,
+) -> Result<Reply> {
+    let second = draft.risks_confirmed;
+    if !keep_draft(roles, scope, ctx, &draft).await {
+        return Ok(session::stale());
+    }
+    Ok(risk_review(
+        roles,
+        ctx,
+        scope,
+        &draft,
+        second,
+        Some(message),
+    ))
+}
+
+async fn labels_form(roles: &Roles, ctx: &Context, scope: &Scope, nonce: &str) -> Result<Reply> {
+    let Some(draft) = take_draft(roles, scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    if draft.items.is_empty() || !keep_draft(roles, scope, ctx, &draft).await {
+        return Ok(session::stale());
+    }
+    let field = FormField::new(
+        ui::component("value"),
+        tr(
+            "One label per role, or default",
+            "Una etichetta per ruolo, oppure default",
+        ),
+        true,
+    )
+    .expect("panel labels field");
+    let form = Form::new(
+        ui::component(&format!("roles:panel:labels:{}", ctx.interaction_id())),
+        tr("Custom role labels", "Etichette personalizzate"),
+        vec![field],
+    )
+    .expect("panel labels form");
+    Ok(Reply::default().with_form(form))
+}
+
+async fn panel_color_form(
+    roles: &Roles,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> Result<Reply> {
+    let Some(draft) = take_draft(roles, scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    if !keep_draft(roles, scope, ctx, &draft).await {
+        return Ok(session::stale());
+    }
+    let field = FormField::new(
+        ui::component("value"),
+        tr(
+            "Hex color #RRGGBB or none",
+            "Colore esadecimale #RRGGBB oppure none",
+        ),
+        false,
+    )
+    .expect("panel color field");
+    let form = Form::new(
+        ui::component(&format!("roles:panel:color:{}", ctx.interaction_id())),
+        tr("Card color", "Colore della scheda"),
+        vec![field],
+    )
+    .expect("panel color form");
+    Ok(Reply::default().with_form(form))
+}
+
+async fn panel_picture_form(
+    roles: &Roles,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> Result<Reply> {
+    let Some(draft) = take_draft(roles, scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    if !keep_draft(roles, scope, ctx, &draft).await {
+        return Ok(session::stale());
+    }
+    let field = FormField::new(
+        ui::component("value"),
+        tr(
+            "Matador image key or link, or none",
+            "Chiave o link immagine Matador, oppure none",
+        ),
+        false,
+    )
+    .expect("panel picture field");
+    let form = Form::new(
+        ui::component(&format!("roles:panel:picture:{}", ctx.interaction_id())),
+        tr("Role panel image", "Immagine del pannello ruoli"),
+        vec![field],
+    )
+    .expect("panel picture form");
+    Ok(Reply::default().with_form(form))
+}
+
+async fn labels_submit(roles: &Roles, ctx: &Context, scope: &Scope, nonce: &str) -> Result<Reply> {
+    let Some(mut draft) = take_draft(roles, scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    let input = ctx
+        .text_option("value")
         .unwrap_or_default()
+        .trim()
         .replace("\r\n", "\n");
-    let labels = labels.trim();
-    if !labels.is_empty() {
-        let lines = labels.lines().map(str::trim).collect::<Vec<_>>();
-        if lines.len() != draft.items.len()
-            || lines.iter().any(|label| {
-                label.is_empty()
-                    || label.chars().count() > 45
-                    || label.contains('@')
-                    || label.chars().any(char::is_control)
-            })
-        {
-            return form_error(
-                roles,
-                ctx,
-                scope,
-                draft,
-                tr(
-                    "Check the labels: provide exactly one safe label per role, or leave the field empty.",
-                    "Controlla le etichette: inserisci esattamente una etichetta sicura per ruolo o lascia il campo vuoto.",
-                ),
-            )
-            .await;
-        }
-        for (item, label) in draft.items.iter_mut().zip(lines) {
-            item.label = session::display(label);
+    if !input.is_empty() {
+        if input.eq_ignore_ascii_case("default") {
+            let Some(server) = roles.settings.admins.directory.server(&scope.server) else {
+                return Ok(session::stale());
+            };
+            for item in &mut draft.items {
+                let Some(name) = server.role_name(&item.role) else {
+                    return Ok(session::stale());
+                };
+                item.label = session::display(name).chars().take(45).collect();
+            }
+        } else {
+            let lines = input.lines().map(str::trim).collect::<Vec<_>>();
+            if lines.len() != draft.items.len()
+                || lines.iter().any(|label| {
+                    label.is_empty()
+                        || label.chars().count() > 45
+                        || label.contains('@')
+                        || label.chars().any(char::is_control)
+                })
+            {
+                return risk_error(
+                    roles,
+                    ctx,
+                    scope,
+                    draft,
+                    tr(
+                        "Check the labels: provide exactly one safe label per role, or use default.",
+                        "Controlla le etichette: inserisci esattamente una etichetta sicura per ruolo oppure usa default.",
+                    ),
+                )
+                .await;
+            }
+            for (item, label) in draft.items.iter_mut().zip(lines) {
+                item.label = session::display(label);
+            }
         }
     }
-    let color = match ctx.text_option("color").map(str::trim).unwrap_or_default() {
-        "" => None,
+    let second = draft.risks_confirmed;
+    if !keep_draft(roles, scope, ctx, &draft).await {
+        return Ok(session::stale());
+    }
+    Ok(risk_review(roles, ctx, scope, &draft, second, None))
+}
+
+async fn panel_color_submit(
+    roles: &Roles,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> Result<Reply> {
+    let Some(mut draft) = take_draft(roles, scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    let value = ctx.text_option("value").unwrap_or_default().trim();
+    let color = match value {
+        "" | "none" => None,
         value if CardColor::parse(value).is_ok() => Some(value.to_ascii_lowercase()),
         _ => {
-            return form_error(
+            return risk_error(
                 roles,
                 ctx,
                 scope,
                 draft,
                 tr(
-                    "Check the color: use a hex color such as #8a7cff or leave it empty.",
-                    "Controlla il colore: usa un valore esadecimale come #8a7cff o lascialo vuoto.",
+                    "Check the color: use a hex color such as #8a7cff or none.",
+                    "Controlla il colore: usa un valore esadecimale come #8a7cff oppure none.",
                 ),
             )
             .await;
         }
     };
-    let picture = match ctx
-        .text_option("picture")
-        .map(str::trim)
-        .unwrap_or_default()
-    {
+    draft.color = color;
+    let second = draft.risks_confirmed;
+    if !keep_draft(roles, scope, ctx, &draft).await {
+        return Ok(session::stale());
+    }
+    Ok(risk_review(roles, ctx, scope, &draft, second, None))
+}
+
+async fn panel_picture_submit(
+    roles: &Roles,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> Result<Reply> {
+    let Some(mut draft) = take_draft(roles, scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    let value = ctx.text_option("value").unwrap_or_default().trim();
+    let picture = match value {
         "" | "none" => None,
         value => match artwork::media_key(value) {
             Some(key) => Some(key),
             None => {
-                return form_error(roles, ctx, scope, draft, ui::invalid_image()).await;
+                return risk_error(roles, ctx, scope, draft, ui::invalid_image()).await;
             }
         },
     };
-    draft.title = title.into();
-    draft.body = body;
-    draft.color = color;
     draft.picture = picture;
+    let second = draft.risks_confirmed;
     if !keep_draft(roles, scope, ctx, &draft).await {
         return Ok(session::stale());
     }
-    Ok(risk_review(roles, ctx, scope, &draft, false))
+    Ok(risk_review(roles, ctx, scope, &draft, second, None))
 }
 
 fn risk_text(item: &PanelItem) -> String {
@@ -724,7 +869,14 @@ fn risk_text(item: &PanelItem) -> String {
     }
 }
 
-fn risk_review(roles: &Roles, ctx: &Context, scope: &Scope, draft: &Draft, second: bool) -> Reply {
+fn risk_review(
+    roles: &Roles,
+    ctx: &Context,
+    scope: &Scope,
+    draft: &Draft,
+    second: bool,
+    error: Option<&str>,
+) -> Reply {
     let critical = draft.items.iter().any(|item| item.risk.critical());
     let mut card = Card::new()
         .title(if critical {
@@ -732,15 +884,17 @@ fn risk_review(roles: &Roles, ctx: &Context, scope: &Scope, draft: &Draft, secon
         } else {
             tr("Review role panel", "Verifica il pannello ruoli")
         })
-        .text(if critical && !second {
+        .text(if let Some(error) = error {
+            error
+        } else if critical && !second {
             tr(
                 "Some selected roles carry administrative, moderation, invitation or channel-specific power. Members will be able to grant themselves these roles without another confirmation.",
                 "Alcuni ruoli selezionati hanno poteri amministrativi, di moderazione, inviti o accessi specifici ai canali. I membri potranno assegnarseli senza un'altra conferma.",
             )
         } else {
             tr(
-                "Check the roles and labels before choosing the publication channel.",
-                "Controlla ruoli ed etichette prima di scegliere il canale di pubblicazione.",
+                "Check the roles and labels before choosing the publication channel. Appearance controls are optional.",
+                "Controlla ruoli ed etichette prima di scegliere il canale di pubblicazione. I controlli dell'aspetto sono facoltativi.",
             )
         });
     for item in &draft.items {
@@ -754,6 +908,19 @@ fn risk_review(roles: &Roles, ctx: &Context, scope: &Scope, draft: &Draft, secon
             tr("I understand the risks", "Comprendo i rischi"),
         ))
     } else {
+        let reply = reply
+            .with_button(ui::button(
+                &format!("roles:panel:labels-form:{nonce}"),
+                tr("Custom labels", "Etichette personalizzate"),
+            ))
+            .with_button(ui::button(
+                &format!("roles:panel:color-form:{nonce}"),
+                tr("Card color", "Colore della scheda"),
+            ))
+            .with_button(ui::button(
+                &format!("roles:panel:picture-form:{nonce}"),
+                tr("Image", "Immagine"),
+            ));
         channel_menu_reply(roles, ctx, scope, reply)
     };
     roles.settings.navigation.private_page(ctx, reply)
@@ -766,9 +933,12 @@ async fn acknowledge(
     nonce: &str,
     step: u8,
 ) -> Result<Reply> {
-    let Some(draft) = take_draft(roles, scope, nonce).await else {
+    let Some(mut draft) = take_draft(roles, scope, nonce).await else {
         return Ok(session::stale());
     };
+    if step != 1 {
+        draft.risks_confirmed = true;
+    }
     if !keep_draft(roles, scope, ctx, &draft).await {
         return Ok(session::stale());
     }
@@ -791,7 +961,7 @@ async fn acknowledge(
             )),
         ));
     }
-    Ok(risk_review(roles, ctx, scope, &draft, true))
+    Ok(risk_review(roles, ctx, scope, &draft, true, None))
 }
 
 fn channel_menu_reply(roles: &Roles, ctx: &Context, scope: &Scope, reply: Reply) -> Reply {

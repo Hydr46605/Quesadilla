@@ -99,6 +99,9 @@ pub(super) async fn handle(
     let reply = match args.as_slice() {
         [] | [""] => home(recurring, ctx, scope).await?,
         ["new"] => channel_picker(recurring, ctx, scope, None).await?,
+        ["preview", nonce] => preview_page(recurring, ctx, scope, nonce).await?,
+        ["color-form", nonce] => color_form(recurring, ctx, scope, nonce).await?,
+        ["picture-form", nonce] => picture_form(recurring, ctx, scope, nonce).await?,
         ["confirm", nonce] => confirm(recurring, ctx, scope, nonce).await?,
         ["cancel", nonce] => {
             recurring.pending.take(scope, nonce).await;
@@ -430,24 +433,6 @@ fn content_form(ctx: &Context) -> Reply {
             false,
         )
         .expect("interval field"),
-        FormField::new(
-            ui::component("color"),
-            tr(
-                "Card color #RRGGBB (optional)",
-                "Colore #RRGGBB (facoltativo)",
-            ),
-            false,
-        )
-        .expect("color field"),
-        FormField::new(
-            ui::component("picture"),
-            tr(
-                "Matador image key or link (optional)",
-                "Chiave o link immagine Matador (facoltativo)",
-            ),
-            false,
-        )
-        .expect("picture field"),
     ];
     let form = Form::new(
         ui::component(&format!("posts:form:{nonce}")),
@@ -464,9 +449,20 @@ async fn form(
     scope: &Scope,
     args: &[&str],
 ) -> sqlx::Result<Reply> {
-    let ["form", nonce] = args else {
-        return Ok(session::stale());
-    };
+    match args {
+        ["form", nonce] => content_submit(recurring, ctx, scope, nonce).await,
+        ["color", nonce] => color_submit(recurring, ctx, scope, nonce).await,
+        ["picture", nonce] => picture_submit(recurring, ctx, scope, nonce).await,
+        _ => Ok(session::stale()),
+    }
+}
+
+async fn content_submit(
+    recurring: &Recurring,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> sqlx::Result<Reply> {
     let Some(mut draft) = recurring.pending.take(scope, nonce).await else {
         return Ok(session::stale());
     };
@@ -501,40 +497,9 @@ async fn form(
             ),
         ));
     }
-    let color = match ctx.text_option("color").map(str::trim).unwrap_or_default() {
-        "" => None,
-        value if CardColor::parse(value).is_ok() => Some(value.to_ascii_lowercase()),
-        _ => {
-            return Ok(ui::note(
-                tr("Check the color", "Controlla il colore"),
-                tr(
-                    "Use a hex color such as #8a7cff, or leave the field empty.",
-                    "Usa un colore esadecimale come #8a7cff o lascia il campo vuoto.",
-                ),
-            ));
-        }
-    };
-    let picture = match ctx
-        .text_option("picture")
-        .map(str::trim)
-        .unwrap_or_default()
-    {
-        "" | "none" => None,
-        value => match artwork::media_key(value) {
-            Some(key) => Some(key),
-            None => {
-                return Ok(ui::note(
-                    tr("Check the image", "Controlla l'immagine"),
-                    ui::invalid_image(),
-                ));
-            }
-        },
-    };
     draft.title = title.into();
     draft.body = body;
     draft.interval_minutes = minutes;
-    draft.color = color;
-    draft.picture = picture;
     if !recurring.pending.offer(scope, ctx, draft).await {
         return Ok(session::stale());
     }
@@ -562,6 +527,171 @@ async fn form(
         )
         .with_menu(menu),
     ))
+}
+
+async fn preview_page(
+    recurring: &Recurring,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> sqlx::Result<Reply> {
+    let Some(draft) = recurring.pending.take(scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    if !recurring.pending.offer(scope, ctx, draft.clone()).await {
+        return Ok(session::stale());
+    }
+    Ok(preview(recurring, ctx, scope, &draft))
+}
+
+async fn color_form(
+    recurring: &Recurring,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> sqlx::Result<Reply> {
+    let Some(draft) = recurring.pending.take(scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    if !recurring.pending.offer(scope, ctx, draft).await {
+        return Ok(session::stale());
+    }
+    let field = FormField::new(
+        ui::component("value"),
+        tr(
+            "Hex color #RRGGBB or none",
+            "Colore esadecimale #RRGGBB oppure none",
+        ),
+        false,
+    )
+    .expect("recurring color field");
+    let form = Form::new(
+        ui::component(&format!("posts:color:{}", ctx.interaction_id())),
+        tr("Card color", "Colore della scheda"),
+        vec![field],
+    )
+    .expect("recurring color form");
+    Ok(Reply::default().with_form(form))
+}
+
+async fn picture_form(
+    recurring: &Recurring,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> sqlx::Result<Reply> {
+    let Some(draft) = recurring.pending.take(scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    if !recurring.pending.offer(scope, ctx, draft).await {
+        return Ok(session::stale());
+    }
+    let field = FormField::new(
+        ui::component("value"),
+        tr(
+            "Matador image key or link, or none",
+            "Chiave o link immagine Matador, oppure none",
+        ),
+        false,
+    )
+    .expect("recurring picture field");
+    let form = Form::new(
+        ui::component(&format!("posts:picture:{}", ctx.interaction_id())),
+        tr("Recurring post image", "Immagine del post ricorrente"),
+        vec![field],
+    )
+    .expect("recurring picture form");
+    Ok(Reply::default().with_form(form))
+}
+
+async fn customization_error(
+    recurring: &Recurring,
+    ctx: &Context,
+    scope: &Scope,
+    draft: Draft,
+    title: &'static str,
+    text: &'static str,
+) -> sqlx::Result<Reply> {
+    if !recurring.pending.offer(scope, ctx, draft).await {
+        return Ok(session::stale());
+    }
+    let nonce = ctx.interaction_id();
+    Ok(recurring.page(
+        ctx,
+        ui::note(title, text).with_button(ui::button(
+            &format!("posts:preview:{nonce}"),
+            tr("Back to preview", "Torna all'anteprima"),
+        )),
+    ))
+}
+
+async fn color_submit(
+    recurring: &Recurring,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> sqlx::Result<Reply> {
+    let Some(mut draft) = recurring.pending.take(scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    let value = ctx.text_option("value").unwrap_or_default().trim();
+    let color = match value {
+        "" | "none" => None,
+        value if CardColor::parse(value).is_ok() => Some(value.to_ascii_lowercase()),
+        _ => {
+            return customization_error(
+                recurring,
+                ctx,
+                scope,
+                draft,
+                tr("Check the color", "Controlla il colore"),
+                tr(
+                    "Use a hex color such as #8a7cff or none.",
+                    "Usa un colore esadecimale come #8a7cff oppure none.",
+                ),
+            )
+            .await;
+        }
+    };
+    draft.color = color;
+    if !recurring.pending.offer(scope, ctx, draft.clone()).await {
+        return Ok(session::stale());
+    }
+    Ok(preview(recurring, ctx, scope, &draft))
+}
+
+async fn picture_submit(
+    recurring: &Recurring,
+    ctx: &Context,
+    scope: &Scope,
+    nonce: &str,
+) -> sqlx::Result<Reply> {
+    let Some(mut draft) = recurring.pending.take(scope, nonce).await else {
+        return Ok(session::stale());
+    };
+    let value = ctx.text_option("value").unwrap_or_default().trim();
+    let picture = match value {
+        "" | "none" => None,
+        value => match artwork::media_key(value) {
+            Some(key) => Some(key),
+            None => {
+                return customization_error(
+                    recurring,
+                    ctx,
+                    scope,
+                    draft,
+                    tr("Check the image", "Controlla l'immagine"),
+                    ui::invalid_image(),
+                )
+                .await;
+            }
+        },
+    };
+    draft.picture = picture;
+    if !recurring.pending.offer(scope, ctx, draft.clone()).await {
+        return Ok(session::stale());
+    }
+    Ok(preview(recurring, ctx, scope, &draft))
 }
 
 fn role_picker(recurring: &Recurring, ctx: &Context, scope: &Scope) -> Reply {
@@ -640,6 +770,14 @@ fn preview(recurring: &Recurring, ctx: &Context, scope: &Scope, draft: &Draft) -
         ctx,
         ui::private(card)
             .with_card(preview)
+            .with_button(ui::button(
+                &format!("posts:color-form:{nonce}"),
+                tr("Card color", "Colore della scheda"),
+            ))
+            .with_button(ui::button(
+                &format!("posts:picture-form:{nonce}"),
+                tr("Image", "Immagine"),
+            ))
             .with_button(ui::primary(
                 &format!("posts:confirm:{nonce}"),
                 if draft.editing_revision.is_some() {

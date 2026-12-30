@@ -105,7 +105,11 @@ async fn fixture(api: &MockServer) -> (Roles, sqlx::AnyPool) {
 }
 
 fn interaction(id: u32, name: &str, person: &str) -> serde_json::Value {
-    let kind = if name.starts_with("roles:panel:form:") {
+    let kind = if name.starts_with("roles:panel:form:")
+        || name.starts_with("roles:panel:labels:")
+        || name.starts_with("roles:panel:color:")
+        || name.starts_with("roles:panel:picture:")
+    {
         "form"
     } else if name.contains(":pub:") && name.matches(':').count() == 3
         || name.contains(":roles:")
@@ -431,14 +435,14 @@ async fn owner_wizard_requires_two_confirmations_for_critical_roles() {
     assert!(review.to_string().contains("Admin"), "{review}");
     let form = route(&router, interaction(5, "roles:panel:content:4", "20")).await;
     assert!(form.get("form").is_some(), "{form}");
+    let fields = form["form"]["fields"].as_array().unwrap();
+    assert_eq!(fields.len(), 2, "{form}");
+    assert!(!form.to_string().contains("optional"), "{form}");
 
     let mut submit = interaction(6, "roles:panel:form:5", "20");
     submit["options"] = json!({
         "title":"Server permissions",
-        "body":"Choose only what you need.",
-        "labels":"Moderation",
-        "color":"#8a7cff",
-        "picture":""
+        "body":"Choose only what you need."
     });
     let risks = route(&router, submit).await;
     assert!(risks.to_string().contains("Review role risks"), "{risks}");
@@ -458,17 +462,77 @@ async fn owner_wizard_requires_two_confirmations_for_critical_roles() {
         "{final_warning}"
     );
     let channels = route(&router, interaction(8, "roles:panel:ack2:7", "20")).await;
+    assert!(
+        channels.to_string().contains("roles:panel:labels-form:8"),
+        "{channels}"
+    );
+    let labels_button = channels["buttons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|button| button["label"] == "Custom labels")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let labels_form = route(&router, interaction(9, &labels_button, "20")).await;
+    assert_eq!(
+        labels_form["form"]["id"], "roles:panel:labels:9",
+        "{labels_form}"
+    );
+    let mut labels = interaction(10, "roles:panel:labels:9", "20");
+    labels["options"] = json!({"value":"Moderation"});
+    let channels = route(&router, labels).await;
+    assert!(
+        channels.to_string().contains("roles:panel:picture-form:10"),
+        "{channels}"
+    );
+    let picture_button = channels["buttons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|button| button["label"] == "Image")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let picture_form = route(&router, interaction(11, &picture_button, "20")).await;
+    assert_eq!(
+        picture_form["form"]["id"], "roles:panel:picture:11",
+        "{picture_form}"
+    );
+    let mut picture = interaction(12, "roles:panel:picture:11", "20");
+    picture["options"] = json!({"value":"u-panel"});
+    let channels = route(&router, picture).await;
+    let color_button = channels["buttons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|button| button["label"] == "Card color")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(color_button, "roles:panel:color-form:12");
+    let color_form = route(&router, interaction(13, &color_button, "20")).await;
+    assert_eq!(
+        color_form["form"]["id"], "roles:panel:color:13",
+        "{color_form}"
+    );
+    let mut empty_color = interaction(14, "roles:panel:color:13", "20");
+    empty_color["options"] = json!({"value":""});
+    let channels = route(&router, empty_color).await;
     let channel_menu = channels["menus"][0]["id"].as_str().unwrap().to_owned();
-    assert_eq!(channel_menu, "roles:panel:channel-menu:8", "{channels}");
+    assert_eq!(channel_menu, "roles:panel:channel-menu:14", "{channels}");
 
-    let mut choose_channel = interaction(9, &channel_menu, "20");
+    let mut choose_channel = interaction(15, &channel_menu, "20");
     choose_channel["values"] = json!(["30"]);
     let confirmation = route(&router, choose_channel).await;
     assert!(
-        confirmation.to_string().contains("roles:panel:publish:9"),
+        confirmation.to_string().contains("roles:panel:publish:15"),
         "{confirmation}"
     );
-    let done = route(&router, interaction(10, "roles:panel:publish:9", "20")).await;
+    let done = route(&router, interaction(16, "roles:panel:publish:15", "20")).await;
     assert!(
         done.to_string().contains("public role panel is active"),
         "{done}"
@@ -479,6 +543,7 @@ async fn owner_wizard_requires_two_confirmations_for_critical_roles() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].state, PanelState::Active);
     assert_eq!(rows[0].message.as_ref().unwrap().as_str(), "900");
+    assert_eq!(rows[0].picture.as_deref(), Some("u-panel"));
     let (_, items) = store
         .get(&rows[0].server, &rows[0].id)
         .await
@@ -825,10 +890,7 @@ async fn editing_an_uncertain_unpublished_panel_does_not_create_a_duplicate() {
     let mut submit = interaction(4, "roles:panel:form:3", "20");
     submit["options"] = json!({
         "title":"Choose books",
-        "body":"Pick the roles you want.",
-        "labels":"",
-        "color":"",
-        "picture":""
+        "body":"Pick the roles you want."
     });
     let channels = route(&router, submit).await;
     let menu = channels["menus"][0]["id"].as_str().unwrap().to_owned();

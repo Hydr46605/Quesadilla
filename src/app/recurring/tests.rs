@@ -235,7 +235,10 @@ async fn worker_marks_api_refusal_blocked_and_uncertain_write_manual() {
 }
 
 fn interaction(id: u32, name: &str) -> serde_json::Value {
-    let kind = if name.starts_with("posts:form:") {
+    let kind = if name.starts_with("posts:form:")
+        || name.starts_with("posts:color:")
+        || name.starts_with("posts:picture:")
+    {
         "form"
     } else if name.contains(":channel:")
         || name.contains(":mention:")
@@ -284,14 +287,15 @@ async fn owner_can_complete_the_recurring_post_wizard() {
     choose["values"] = json!(["30"]);
     let form = route(&router, choose).await;
     assert!(form.get("form").is_some(), "{form}");
+    let fields = form["form"]["fields"].as_array().unwrap();
+    assert_eq!(fields.len(), 3, "{form}");
+    assert!(!form.to_string().contains("optional"), "{form}");
 
     let mut submit = interaction(4, "posts:form:3");
     submit["options"] = json!({
         "title":"Server news",
         "body":"Remember the event.",
-        "minutes":"60",
-        "color":"#8a7cff",
-        "picture":""
+        "minutes":"60"
     });
     let mention = route(&router, submit).await;
     let mention_menu = mention["menus"][0]["id"].as_str().unwrap().to_owned();
@@ -304,6 +308,40 @@ async fn owner_can_complete_the_recurring_post_wizard() {
         preview.to_string().contains("can notify many people"),
         "{preview}"
     );
+    let color_button = preview["buttons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|button| button["label"] == "Card color")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(color_button, "posts:color-form:5");
+
+    let color_form = route(&router, interaction(6, &color_button)).await;
+    assert_eq!(color_form["form"]["id"], "posts:color:6", "{color_form}");
+    let mut color = interaction(7, "posts:color:6");
+    color["options"] = json!({"value":"#8A7CFF"});
+    let preview = route(&router, color).await;
+    let picture_button = preview["buttons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|button| button["label"] == "Image")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(picture_button, "posts:picture-form:7");
+    let picture_form = route(&router, interaction(8, &picture_button)).await;
+    assert_eq!(
+        picture_form["form"]["id"], "posts:picture:8",
+        "{picture_form}"
+    );
+    let mut empty_picture = interaction(9, "posts:picture:8");
+    empty_picture["options"] = json!({"value":""});
+    let preview = route(&router, empty_picture).await;
     let confirm = preview["buttons"]
         .as_array()
         .unwrap()
@@ -313,9 +351,9 @@ async fn owner_can_complete_the_recurring_post_wizard() {
         .as_str()
         .unwrap()
         .to_owned();
-    assert_eq!(confirm, "posts:confirm:5");
+    assert_eq!(confirm, "posts:confirm:9");
 
-    let saved = route(&router, interaction(6, &confirm)).await;
+    let saved = route(&router, interaction(10, &confirm)).await;
     assert!(
         saved.to_string().contains("Recurring post saved"),
         "{saved}"
@@ -327,4 +365,6 @@ async fn owner_can_complete_the_recurring_post_wizard() {
         .unwrap();
     assert_eq!(post.mention, Mention::Everyone);
     assert_eq!(post.interval_seconds, 3600);
+    assert_eq!(post.color.as_deref(), Some("#8a7cff"));
+    assert_eq!(post.picture, None);
 }
