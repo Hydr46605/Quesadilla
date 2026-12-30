@@ -42,15 +42,18 @@ impl Panel {
             )
             .field(
                 tr("Roles", "Ruoli"),
-                tr(
-                    "Assign roles on join or let members choose.",
-                    "Assegna ruoli all'ingresso o lascia scegliere ai membri.",
+                icons.text(
+                    Icon::Roles,
+                    tr(
+                        "Assign roles on join or let members choose.",
+                        "Assegna ruoli all'ingresso o lascia che i membri scelgano.",
+                    ),
                 ),
             )
             .field(
                 tr("Moderation", "Moderazione"),
                 icons.text(
-                    Icon::Settings,
+                    Icon::Shield,
                     tr(
                         "Review warnings and Matador's automatic filters.",
                         "Gestisci gli avvisi e i filtri automatici di Matador.",
@@ -59,9 +62,12 @@ impl Panel {
             )
             .field(
                 tr("Ticket", "Ticket"),
-                tr(
-                    "Create a public panel, customize topics and choose operators.",
-                    "Crea il pannello pubblico, personalizza le categorie e scegli gli operatori.",
+                icons.text(
+                    Icon::Ticket,
+                    tr(
+                        "Create a public panel, customize topics and choose operators.",
+                        "Personalizza il pannello, le categorie e lo staff.",
+                    ),
                 ),
             );
         if publish {

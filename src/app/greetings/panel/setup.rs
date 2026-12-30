@@ -463,13 +463,13 @@ impl Panel {
         let interlude = matches!(step, Step::Interlude(_));
         let text = if full {
             tr(
-                "All ten icons are ready. You'll see them in /help and /config.",
+                "All icons are ready. You'll see them in /help and /config.",
                 "Tutte le icone sono disponibili. Le trovi in /help e /config.",
             )
         } else {
             tr(
-                "Quesadilla comes with a small collection of custom icons and expressions.\n\nWould you like to add them to your server?",
-                "Ti ho portato qualche icona e un paio di faccine.\n\nTi va di aggiungerle al server?",
+                "Add Quesadilla's icons and expressions to this server?",
+                "Vuoi aggiungere le icone e le faccine di Quesadilla al server?",
             )
         };
         let card = Card::new()

@@ -61,6 +61,7 @@ async fn operator_backup_is_private_consistent_and_never_overwrites_a_directory(
 fn binary() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_quesadilla"));
     command.env_remove("QUESADILLA_DATABASE_URL");
+    command.env_remove("LASTFM_API_KEY");
     command.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"));
     for (key, _) in std::env::vars_os() {
         if key
@@ -128,6 +129,52 @@ fn preview_applies_the_operator_mask_without_a_token() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_changes_are_explicit_single_field_and_verified() {
+    for (flag, field, value) in [
+        ("--set-avatar", "avatar", "u-sprite"),
+        ("--set-banner", "banner", "u-moon"),
+        ("--set-status", "status", "Hosted on Altare.gg!"),
+    ] {
+        let server = MockServer::start().await;
+        let apply = || {
+            binary()
+                .args([flag, value])
+                .env("MATADOR_TOKEN", "fixture")
+                .env("MATADOR_URL", server.uri())
+                .output()
+                .unwrap()
+        };
+        let before = Mock::given(method("GET"))
+            .and(path("/api/v1/me"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id":"8"})))
+            .expect(2)
+            .mount_as_scoped(&server)
+            .await;
+        Mock::given(method("PATCH"))
+            .and(path("/api/v1/me"))
+            .and(body_json(serde_json::json!({(field):value})))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let unconfirmed = apply();
+        assert!(!unconfirmed.status.success());
+        assert!(output_text(&unconfirmed).contains("not confirmed"));
+        drop(before);
+        Mock::given(method("GET"))
+            .and(path("/api/v1/me"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"id":"8",(field):value})),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        assert!(apply().status.success());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot() {
     let server = MockServer::start().await;
     let dir = std::env::temp_dir().join(format!(
@@ -158,11 +205,15 @@ async fn explicitly_installing_art_resumes_after_failure_without_editing_the_bot
         ("settings", "SETTINGS"),
         ("tools", "TOOLS"),
         ("ticket", "TICKET"),
+        ("roles", "ROLES"),
+        ("moderation", "MODERATION"),
+        ("faq", "FAQ"),
+        ("backup", "BACKUP"),
     ] {
         let ext = if scene == "icons" { "png" } else { "gif" };
         let image = std::fs::read(format!("assets/brand/{scene}.{ext}")).unwrap();
         let name = format!("u-{scene}");
-        let suffix = if scene == "icons" { "_V2" } else { "" };
+        let suffix = if scene == "icons" { "_V3" } else { "" };
         let key_file = dir
             .join(".quesadilla-art")
             .join(format!("MATADOR_{key}_PICTURE{suffix}"));
@@ -300,8 +351,10 @@ fn check_reports_runtime_limits_and_rejects_invalid_settings_offline() {
 #[tokio::test]
 async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway() {
     let server = MockServer::start().await;
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
     let preview = binary()
         .arg("--commands")
+        .env("LASTFM_API_KEY", KEY)
         .env("MATADOR_ANNOUNCERS", "10:20")
         .env("MATADOR_CONFIG_ADMINS", "10:21")
         .output()
@@ -313,7 +366,8 @@ async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway(
         .map(|c| c["name"].as_str().unwrap())
         .collect();
     assert_eq!(names.len(), definitions.len());
-    for command in ["setup", "config", "flip", "rps", "teams"] {
+    assert!(!output_text(&preview).contains(KEY));
+    for command in ["setup", "config", "flip", "rps", "teams", "lastfm"] {
         assert!(names.contains(command), "missing /{command}");
     }
     Mock::given(method("GET"))
@@ -335,6 +389,7 @@ async fn register_replaces_the_previewed_catalog_once_without_opening_a_gateway(
         binary()
             .arg("--register")
             .env("MATADOR_TOKEN", "local-marker")
+            .env("LASTFM_API_KEY", KEY)
             .env("MATADOR_COMMAND_SERVER_ID", "10")
             .env("MATADOR_ANNOUNCERS", "10:20")
             .env("MATADOR_CONFIG_ADMINS", "10:21")

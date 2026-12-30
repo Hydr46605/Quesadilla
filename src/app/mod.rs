@@ -7,6 +7,7 @@ mod enforcement;
 pub mod greetings;
 mod icon;
 pub(crate) mod language;
+mod lastfm;
 mod layouts;
 mod moderation;
 mod roles;

@@ -303,9 +303,9 @@ async fn setup_keeps_drafts_private_until_review_and_separates_icon_consent() {
     assert_eq!(icons["cards"][0]["title"], "Make yourself at home.");
     assert_eq!(
         icons["cards"][0]["text"],
-        "Quesadilla comes with a small collection of custom icons and expressions.\n\nWould you like to add them to your server?"
+        "Add Quesadilla's icons and expressions to this server?"
     );
-    assert_eq!(icons["cards"][1]["title"], "10 server emoji");
+    assert_eq!(icons["cards"][1]["title"], "15 server emoji");
     let included = route(&router, click(10, &icons, "Include icons")).await;
     assert_eq!(included["cards"][1], edited["cards"][0]);
     let stale = click(11, &included, "Save & add icons");

@@ -40,6 +40,11 @@ pub(super) fn note(title: &str, text: &str) -> Reply {
     private(Card::new().title(title).text(text))
 }
 
+pub(super) fn scene(title: &str, text: &str, picture: Option<&str>) -> Reply {
+    let card = Card::new().title(title).text(text);
+    private(illustrated(card, picture).expect("validated server picture"))
+}
+
 pub(super) fn illustrated(card: Card, picture: Option<&str>) -> torero::Result<Card> {
     match picture {
         Some(key) => card.picture(key),

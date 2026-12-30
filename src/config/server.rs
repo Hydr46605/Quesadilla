@@ -24,6 +24,11 @@ pub(super) const CHANNEL: &str = "MATADOR_CHANNEL_PICTURE";
 pub(super) const SETTINGS: &str = "MATADOR_SETTINGS_PICTURE";
 pub(super) const TOOLS: &str = "MATADOR_TOOLS_PICTURE";
 pub(super) const TICKET: &str = "MATADOR_TICKET_PICTURE";
+pub(super) const ROLES: &str = "MATADOR_ROLES_PICTURE";
+pub(super) const MODERATION: &str = "MATADOR_MODERATION_PICTURE";
+pub(super) const FAQ: &str = "MATADOR_FAQ_PICTURE";
+pub(super) const BACKUP: &str = "MATADOR_BACKUP_PICTURE";
+pub(super) const LASTFM: &str = "LASTFM_API_KEY";
 
 #[derive(Clone)]
 pub(crate) struct Admins {
@@ -79,6 +84,11 @@ pub struct ServerSettings {
     pub(crate) settings_art: Option<String>,
     pub(crate) tools_art: Option<String>,
     pub(crate) ticket_art: Option<String>,
+    pub(crate) roles_art: Option<String>,
+    pub(crate) moderation_art: Option<String>,
+    pub(crate) faq_art: Option<String>,
+    pub(crate) backup_art: Option<String>,
+    pub(crate) lastfm_key: Option<String>,
     pub(crate) publishers: Announcers,
 }
 
@@ -95,6 +105,7 @@ impl ServerSettings {
         input: &EnvironmentValues<'_>,
         cache_limit: Option<usize>,
     ) -> Result<Option<Self>> {
+        let lastfm_key = lastfm(input.lastfm_key, input.config_admins.is_some())?;
         let Some(admins) = input.config_admins else {
             if input.database_url.is_some()
                 || input.welcome_picture.is_some()
@@ -107,10 +118,14 @@ impl ServerSettings {
                 || input.settings_picture.is_some()
                 || input.tools_picture.is_some()
                 || input.ticket_picture.is_some()
+                || input.roles_picture.is_some()
+                || input.moderation_picture.is_some()
+                || input.faq_picture.is_some()
+                || input.backup_picture.is_some()
             {
                 return Err(invalid(
                     ADMINS,
-                    "set administrators before configuring greetings",
+                    "set administrators before configuring server features",
                 ));
             }
             return Ok(None);
@@ -153,6 +168,11 @@ impl ServerSettings {
             settings_art: picture(SETTINGS, input.settings_picture)?,
             tools_art: picture(TOOLS, input.tools_picture)?,
             ticket_art: picture(TICKET, input.ticket_picture)?,
+            roles_art: picture(ROLES, input.roles_picture)?,
+            moderation_art: picture(MODERATION, input.moderation_picture)?,
+            faq_art: picture(FAQ, input.faq_picture)?,
+            backup_art: picture(BACKUP, input.backup_picture)?,
+            lastfm_key: lastfm_key.map(str::to_owned),
             publishers: Announcers::default(),
         }))
     }
@@ -198,6 +218,20 @@ pub(super) fn administrators(value: &str) -> Result<HashSet<(ServerId, MatadorId
         }
     }
     Ok(entries)
+}
+
+pub(super) fn lastfm(key: Option<&str>, admins: bool) -> Result<Option<&str>> {
+    let Some(key) = key else { return Ok(None) };
+    if !admins {
+        return Err(invalid(
+            ADMINS,
+            "set administrators before configuring Last.fm",
+        ));
+    }
+    if key.len() != 32 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(invalid(LASTFM, "expected a 32-character Last.fm API key"));
+    }
+    Ok(Some(key))
 }
 
 pub(super) fn picture(name: &'static str, input: Option<&str>) -> Result<Option<String>> {

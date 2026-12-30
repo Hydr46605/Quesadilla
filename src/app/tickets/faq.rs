@@ -82,8 +82,13 @@ impl Desk {
         } else {
             tr("Server FAQ", "Domande frequenti")
         };
+        let picture = self
+            .settings
+            .faq_art
+            .as_deref()
+            .filter(|_| target.is_none() && needle.is_empty());
         let mut reply = if choices.is_empty() {
-            ui::note(
+            ui::scene(
                 title,
                 if needle.is_empty() {
                     tr(
@@ -96,12 +101,13 @@ impl Desk {
                         "Nessun risultato. Prova con meno parole.",
                     )
                 },
+                picture,
             )
         } else {
             let hint = tr("Choose a question", "Scegli una domanda");
             let menu = Menu::new(ui::component(&menu_id), Some(hint.into()), choices)
                 .expect("up to 20 answers");
-            ui::note(
+            ui::scene(
                 title,
                 if target.is_some() {
                     tr(
@@ -114,6 +120,7 @@ impl Desk {
                         "Scegli una domanda o cerca una parola con /faq search.",
                     )
                 },
+                picture,
             )
             .with_menu(menu)
         };

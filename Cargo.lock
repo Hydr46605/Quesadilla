@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "quesadilla"
-version = "2.11.0"
+version = "2.12.0"
 dependencies = [
  "dotenvy",
  "futures-util",
@@ -1989,6 +1989,8 @@ dependencies = [
 [[package]]
 name = "torero"
 version = "1.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b53bc4fdca44721cd69e9556adb140e48b622d948afd84f50d959a5689d76420"
 dependencies = [
  "bytes",
  "futures-util",

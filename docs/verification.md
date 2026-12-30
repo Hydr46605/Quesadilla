@@ -2,6 +2,25 @@
 
 Run the [local checks](../README.md#verification) first. Use a dedicated bot and disposable servers for tests that register commands or post messages.
 
+## 2.12.0 release checks
+
+- Test `--set-avatar`, `--set-banner` and `--set-status` against loopback
+  profile fixtures, including a successful PATCH followed by unchanged data.
+  An HTTP success alone must not count as a verified edit.
+- With no Last.fm key, `/lastfm` must be absent. With a fixture key and
+  admins, verify preview and registration agree. Exercise a current track,
+  previous scrobble, refused redirects, oversized responses, mismatched
+  names, scoped consent, restart and removal against Wiremock. These are
+  not live Last.fm API checks.
+- The release rehearsal covered 318 synthetic interactions on each of
+  SQLite and PostgreSQL, including consent for fifteen emoji. The four
+  new scenes were checked on actual card payloads. Sixty desktop and
+  mobile renders in the simulated client had no missing images, visible
+  emoji codes or horizontal message overflow. Help and role settings
+  retained keyboard focus and reflowed at 320, 360, 675 and 768 px.
+  Native button height, GIF playback and screen-reader output depend
+  on the client.
+
 ## Read-only connection check
 
 Run the command for your build from the directory containing `.env`:

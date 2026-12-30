@@ -9,8 +9,8 @@ use super::{HELP_PICTURE, PING_PICTURE, server};
 use crate::error::{QuesadillaError::Artwork, Result};
 
 const DIRECTORY: &str = ".quesadilla-art";
-const ICON_STRIP: &str = "MATADOR_ICONS_PICTURE_V2";
-const ARTWORK: [(&str, &[u8]); 12] = [
+const ICON_STRIP: &str = "MATADOR_ICONS_PICTURE_V3";
+const ARTWORK: [(&str, &[u8]); 16] = [
     (HELP_PICTURE, include_bytes!("../../assets/brand/help.gif")),
     (PING_PICTURE, include_bytes!("../../assets/brand/ping.gif")),
     (
@@ -43,6 +43,19 @@ const ARTWORK: [(&str, &[u8]); 12] = [
     (
         server::TICKET,
         include_bytes!("../../assets/brand/ticket.gif"),
+    ),
+    (
+        server::ROLES,
+        include_bytes!("../../assets/brand/roles.gif"),
+    ),
+    (
+        server::MODERATION,
+        include_bytes!("../../assets/brand/moderation.gif"),
+    ),
+    (server::FAQ, include_bytes!("../../assets/brand/faq.gif")),
+    (
+        server::BACKUP,
+        include_bytes!("../../assets/brand/backup.gif"),
     ),
 ];
 

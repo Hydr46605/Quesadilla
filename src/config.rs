@@ -69,6 +69,11 @@ pub struct EnvironmentValues<'a> {
     pub settings_picture: Option<&'a str>,
     pub tools_picture: Option<&'a str>,
     pub ticket_picture: Option<&'a str>,
+    pub roles_picture: Option<&'a str>,
+    pub moderation_picture: Option<&'a str>,
+    pub faq_picture: Option<&'a str>,
+    pub backup_picture: Option<&'a str>,
+    pub lastfm_key: Option<&'a str>,
     pub help_picture: Option<&'a str>,
     pub ping_picture: Option<&'a str>,
     pub showcase_needs: Option<&'a str>,
@@ -76,7 +81,17 @@ pub struct EnvironmentValues<'a> {
 }
 
 impl AppConfig {
+    pub fn lastfm_enabled(&self) -> bool {
+        self.servers
+            .as_ref()
+            .is_some_and(|s| s.lastfm_key.is_some())
+    }
+
     pub fn load_catalog() -> Result<(PermissionMask, Announcers, bool)> {
+        Self::catalog_options().map(|(mask, publishers, admins, _)| (mask, publishers, admins))
+    }
+
+    pub fn catalog_options() -> Result<(PermissionMask, Announcers, bool, bool)> {
         let file = load_dotenv()?;
         let mask = setting(SHOWCASE_NEEDS_VARIABLE, &file)?;
         let admins = setting(server::ADMINS, &file)?;
@@ -87,6 +102,7 @@ impl AppConfig {
             parse_showcase_needs(mask.as_deref())?,
             load_announcers(&file)?,
             admins.is_some(),
+            server::lastfm(setting(server::LASTFM, &file)?.as_deref(), admins.is_some())?.is_some(),
         ))
     }
 
@@ -141,6 +157,11 @@ impl AppConfig {
         let settings_picture = image(server::SETTINGS, config_admins.is_some())?;
         let tools_picture = image(server::TOOLS, config_admins.is_some())?;
         let ticket_picture = image(server::TICKET, config_admins.is_some())?;
+        let roles_picture = image(server::ROLES, config_admins.is_some())?;
+        let moderation_picture = image(server::MODERATION, config_admins.is_some())?;
+        let faq_picture = image(server::FAQ, config_admins.is_some())?;
+        let backup_picture = image(server::BACKUP, config_admins.is_some())?;
+        let lastfm_key = setting(server::LASTFM, file)?;
         let help_picture = image(HELP_PICTURE, true)?;
         let ping_picture = image(PING_PICTURE, true)?;
         let showcase_needs = setting(SHOWCASE_NEEDS_VARIABLE, file)?;
@@ -166,6 +187,11 @@ impl AppConfig {
             settings_picture: settings_picture.as_deref(),
             tools_picture: tools_picture.as_deref(),
             ticket_picture: ticket_picture.as_deref(),
+            roles_picture: roles_picture.as_deref(),
+            moderation_picture: moderation_picture.as_deref(),
+            faq_picture: faq_picture.as_deref(),
+            backup_picture: backup_picture.as_deref(),
+            lastfm_key: lastfm_key.as_deref(),
             help_picture: help_picture.as_deref(),
             ping_picture: ping_picture.as_deref(),
             showcase_needs: showcase_needs.as_deref(),

@@ -23,6 +23,10 @@ pub(super) const OPEN: &str = "open-settings";
 pub(super) const SETUP: &str = "open-setup";
 
 pub fn catalog(router: &Router, enabled: bool) -> Vec<Command> {
+    configured_catalog(router, enabled, false)
+}
+
+pub fn configured_catalog(router: &Router, enabled: bool, lastfm: bool) -> Vec<Command> {
     let mut commands = router.commands().to_vec();
     if enabled {
         commands.push(setup());
@@ -35,6 +39,9 @@ pub fn catalog(router: &Router, enabled: bool) -> Vec<Command> {
         commands.push(super::tickets::faq_command());
         commands.push(super::roles::command());
         commands.extend(super::layouts::commands());
+        if lastfm {
+            commands.push(super::lastfm::command());
+        }
     }
     commands.extend(super::utility::definitions());
     commands
@@ -68,6 +75,9 @@ pub(super) async fn install(
     super::tickets::register(router, settings.clone(), store.pool(), client.clone())?;
     super::roles::register(router, settings.clone(), store.pool(), client.clone())?;
     super::layouts::register(router, settings.clone(), store.pool(), client.clone())?;
+    if settings.lastfm_key.is_some() {
+        super::lastfm::register(router, settings.clone(), store.pool())?;
+    }
     super::utility::register(
         router,
         Some(settings.clone()),

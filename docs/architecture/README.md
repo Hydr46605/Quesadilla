@@ -4,7 +4,7 @@ The [binary](../../src/main.rs) chooses a mode before constructing the bot. Offl
 
 ## Torero integration
 
-Quesadilla is a standalone application. The private build uses [Torero](https://github.com/Hydr46605/Torero) 1.10.0 at `../Torero` with `interaction-permissions`. Torero owns HTTP, gateway decoding and scheduling. Quesadilla owns server policy and user-visible behavior. See [fork setup](../../CONTRIBUTING.md#start-a-fork).
+Quesadilla is a standalone application. Cargo resolves [Torero](https://crates.io/crates/torero/1.10.0) with `interaction-permissions`. Torero owns Matador HTTP, gateway decoding and scheduling. Quesadilla owns server policy, user-visible behavior and separate clients for public Discord templates and Last.fm lookups. Those clients never receive the Matador token. See [fork setup](../../CONTRIBUTING.md#start-a-fork).
 
 1. The [router](../../src/app/commands/mod.rs) binds the base commands. Both `--commands` and registration use [the catalog](../../src/app/greetings/mod.rs), which adds utilities and, when administrators are configured, server commands without opening storage. Only a configured listener installs the server handlers and runs migrations. [Help](../../src/app/commands/help.rs) checks the current audience. A shortcut is not a grant.
 2. `--register` runs [registration](../../src/app/command_registration.rs) and exits. Only explicit global cleanup can remove server-scoped rows. Both listener entry points (no arguments and `--listen`) skip this entire step, including the identity request.

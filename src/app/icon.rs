@@ -37,6 +37,11 @@ pack! {
     Channel => "q_channel",
     Notice => "q_notice",
     Edit => "q_edit",
+    Roles => "q_roles",
+    Shield => "q_shield",
+    Ticket => "q_ticket",
+    Book => "q_book",
+    Archive => "q_archive",
 }
 
 #[derive(Default)]

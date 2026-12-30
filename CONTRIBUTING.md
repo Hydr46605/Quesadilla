@@ -2,15 +2,9 @@
 
 ## Start a fork
 
-This branch pins Torero 1.10.0 by **path**. A checkout of Quesadilla alone
-will not build. Put the matching private SDK source (code revision
-`eb3c5e5`) alongside it, with this exact capitalization:
-
-```text
-workspace/
-  Torero/Cargo.toml
-  Quesadilla/Cargo.toml
-```
+Clone your fork of Quesadilla. Cargo resolves Torero 1.10.0 from crates.io
+with `interaction-permissions` enabled. Keep `Cargo.lock` under version
+control so CI, local builds and release binaries use the same SDK.
 
 Use stable Rust with edition 2024 support. From `Quesadilla/`, without a
 token or `.env`, run:
@@ -24,9 +18,9 @@ cargo doc --locked -p torero --no-deps
 
 The first command prints the catalog, not a live registration. The last
 builds the API reference for this exact SDK under `target/doc/torero/`.
-If Cargo cannot read `../Torero/Cargo.toml`, check the sibling directory
-before changing versions. Hosted CI needs the same checkout arrangement
-until this dependency is available in the registry.
+If you are testing a local SDK patch, use a temporary Cargo override in
+your development checkout. Before publishing, restore the registry pin
+and verify a clean build with `--locked`.
 
 Use a new Matador application and working directory for live development.
 Do not copy `.env`, `.quesadilla-art`, database files or private backups.

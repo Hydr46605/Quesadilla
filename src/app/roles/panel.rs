@@ -99,12 +99,13 @@ impl Roles {
         }
         let reply = match args.as_slice() {
             [""] => {
-                let mut reply = ui::note(
+                let mut reply = ui::scene(
                     tr("My roles", "I miei ruoli"),
                     tr(
                         "Choose a role to review the change. Only your account is affected.",
-                        "Scegli un ruolo e controlla la modifica. Vale solo per il tuo profilo.",
+                        "Scegli un ruolo. Prima di confermare vedrai cosa cambia sul tuo profilo.",
                     ),
+                    self.settings.roles_art.as_deref(),
                 );
                 let mut count = 0;
                 for rule in policy
@@ -127,12 +128,13 @@ impl Roles {
                     count += 1;
                 }
                 if count == 0 {
-                    reply = ui::note(
+                    reply = ui::scene(
                         tr("My roles", "I miei ruoli"),
                         tr(
                             "No optional roles are available here yet.",
-                            "Qui non ci sono ancora ruoli facoltativi disponibili.",
+                            "Non ci sono ancora ruoli tra cui scegliere.",
                         ),
+                        self.settings.roles_art.as_deref(),
                     );
                 }
                 if manage { back(reply) } else { reply }
@@ -210,7 +212,7 @@ impl Roles {
                         return Ok(session::stale());
                     }
                     policy.revision += 1;
-                    settings(&policy, &server, id)
+                    settings(&policy, &server, id, self.settings.roles_art.as_deref())
                 }
                 _ => session::stale(),
             },
@@ -221,7 +223,7 @@ impl Roles {
                     "Il proprietario configurato deve avere il permesso di gestire i ruoli in questo canale.",
                 ),
             ),
-            ["settings"] => settings(&policy, &server, id),
+            ["settings"] => settings(&policy, &server, id, self.settings.roles_art.as_deref()),
             ["log"] => self.log(id).await?,
             ["choose", mode, page] if matches!(*mode, "join" | "optional" | "stop") => {
                 let Ok(page) = page.parse::<u16>() else {
@@ -327,7 +329,12 @@ impl Roles {
     }
 }
 
-fn settings(policy: &Policy, server: &ServerSnapshot, id: &ServerId) -> Reply {
+fn settings(
+    policy: &Policy,
+    server: &ServerSnapshot,
+    id: &ServerId,
+    picture: Option<&str>,
+) -> Reply {
     let mut card=Card::new().title(tr("Server roles","Ruoli del server")).text(tr(
         "Give new members a role on arrival. Offer interests and notification groups in /roles.",
         "Assegna ruoli a chi entra. Per interessi e notifiche lascia scegliere ai membri con /roles."));
@@ -341,7 +348,7 @@ fn settings(policy: &Policy, server: &ServerSnapshot, id: &ServerId) -> Reply {
             },
         );
     }
-    let mut reply = ui::private(card)
+    let mut reply = ui::private(ui::illustrated(card, picture).expect("validated role picture"))
         .with_button(ui::primary(
             "roles:choose:join:0",
             tr("On join", "All'ingresso"),

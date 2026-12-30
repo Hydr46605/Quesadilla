@@ -8,6 +8,7 @@ use quesadilla::app::greetings;
 use quesadilla::config::AppConfig;
 use quesadilla::error::{QuesadillaError, Result};
 use torero::Client;
+use torero::profile::{Avatar, ProfilePatch};
 
 pub const HELP: &str = "\
 Usage: quesadilla [OPTION]
@@ -19,6 +20,9 @@ Set MATADOR_TOKEN in the environment or in .env in the working directory.
   --register      Replace the selected catalog, apply configured cleanup and exit
   --upload-art    Upload missing bundled card images and save local media keys
   --upload-image FILE  Upload one image and print its Matador media key
+  --set-avatar KEY     Set the bot avatar from an uploaded media key
+  --set-banner KEY     Set the bot profile banner from an uploaded media key
+  --set-status TEXT    Set the bot's custom status without changing presence
 
 Online check (official Matador only):
   --probe         Check bot identity and READY without registering or answering
@@ -33,6 +37,7 @@ Offline options (choose one):
 pub enum Action {
     Backup(PathBuf),
     Upload(Option<PathBuf>),
+    Profile(ProfileChange),
     Run(Startup),
     Help,
     Version,
@@ -55,6 +60,29 @@ impl Action {
             return (args.next().is_none() && !file.is_empty())
                 .then(|| Self::Upload(Some(file.into())));
         }
+        if matches!(
+            argument.to_str(),
+            Some("--set-avatar" | "--set-banner" | "--set-status")
+        ) {
+            let value = args.next()?.into_string().ok()?;
+            let value = value.trim();
+            if args.next().is_some()
+                || value.is_empty()
+                || value.starts_with("--")
+                || value.chars().any(char::is_control)
+            {
+                return None;
+            }
+            let change = match argument.to_str()? {
+                "--set-status" if value.chars().count() <= 128 => {
+                    ProfileChange::Status(value.to_owned())
+                }
+                "--set-avatar" => ProfileChange::Avatar(Avatar::named(value).ok()?),
+                "--set-banner" => ProfileChange::Banner(Avatar::named(value).ok()?),
+                _ => return None,
+            };
+            return Some(Self::Profile(change));
+        }
         if args.next().is_some() {
             return None;
         }
@@ -69,6 +97,51 @@ impl Action {
             "--register" => Some(Self::Run(Startup::RegisterOnly)),
             _ => None,
         }
+    }
+}
+
+pub enum ProfileChange {
+    Status(String),
+    Avatar(Avatar),
+    Banner(Avatar),
+}
+
+impl ProfileChange {
+    fn matches(&self, profile: &torero::profile::Profile) -> bool {
+        match self {
+            Self::Avatar(key) => profile.avatar.as_deref() == Some(key.as_str()),
+            Self::Banner(key) => profile.banner.as_deref() == Some(key.as_str()),
+            Self::Status(text) => profile.status.as_ref() == Some(text),
+        }
+    }
+
+    pub async fn apply(self, config: AppConfig) -> Result<()> {
+        let client = Client::with_origin(config.base_url, config.token)?;
+        let before = client.profile().await?;
+        if !self.matches(&before) {
+            match &self {
+                Self::Avatar(key) => {
+                    client
+                        .update_profile(&ProfilePatch::avatar(key.clone()))
+                        .await?
+                }
+                Self::Banner(key) => client.set_profile_banner(key).await?,
+                Self::Status(text) => {
+                    client
+                        .update_profile(&ProfilePatch {
+                            status: Some(text.clone()),
+                            ..Default::default()
+                        })
+                        .await?
+                }
+            }
+            let after = client.profile().await?;
+            if before.id != after.id || !self.matches(&after) {
+                return Err(QuesadillaError::ProfileNotConfirmed);
+            }
+        }
+        println!("Bot profile field verified.");
+        Ok(())
     }
 }
 
@@ -96,9 +169,9 @@ pub async fn probe(config: AppConfig) -> Result<()> {
 }
 
 pub fn print_commands() -> Result<()> {
-    let (mask, announcers, admins) = AppConfig::load_catalog()?;
+    let (mask, announcers, admins, lastfm) = AppConfig::catalog_options()?;
     let router = commands::router(mask, announcers)?;
-    let catalog = greetings::catalog(&router, admins);
+    let catalog = greetings::configured_catalog(&router, admins, lastfm);
     println!("{}", serde_json::to_string_pretty(&catalog)?);
     Ok(())
 }
@@ -107,6 +180,7 @@ pub fn check(config: &AppConfig, announcers: &commands::Announcers) {
     println!("Configuration valid locally. No network requests made.");
     println!("Default or --listen: answer interactions without changing registered commands.");
     println!("/announce enabled: {}", announcers.enabled());
+    println!("/lastfm enabled: {}", config.lastfm_enabled());
     if let Some(settings) = &config.servers {
         println!(
             "/setup and /config: {} (connection not tested)",

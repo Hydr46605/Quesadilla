@@ -229,7 +229,8 @@ greetings, choose **Icons** in `/setup` or **Server icons** in
 `/config`, then **Install icons**. **Check progress** reads the existing job.
 
 The pack includes `q_happy`, `q_wink`, `q_home`, `q_check`, `q_settings`,
-`q_ping`, `q_info`, `q_channel`, `q_notice` and `q_edit`. The bot uses
+`q_ping`, `q_info`, `q_channel`, `q_notice`, `q_edit`, `q_roles`,
+`q_shield`, `q_ticket`, `q_book` and `q_archive`. The bot uses
 exact matching names from the current server snapshot, including manually
 installed emoji. A server controls what those names look like. Unknown or
 missing names leave labels intact, without placeholder codes.

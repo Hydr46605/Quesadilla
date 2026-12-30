@@ -260,9 +260,9 @@ impl Layouts {
     }
 
     async fn home(&self, scope: &Scope) -> Result<Reply> {
-        let mut reply=ui::note(tr("Templates & backups","Modelli e backup"),tr(
+        let mut reply=ui::scene(tr("Templates & backups","Modelli e backup"),tr(
             "Save this server's structure or import a public Discord template. Review each batch first. Existing roles and channels stay in place.",
-            "Salva la struttura del server o importa un modello pubblico Discord. Controlla ogni gruppo prima di crearlo. I ruoli e i canali esistenti non cambiano."))
+            "Salva la struttura del server o importa un modello pubblico di Discord. Prima di creare ruoli e canali vedrai l'anteprima. Quelli esistenti non cambiano."), self.settings.backup_art.as_deref())
             .with_button(ui::primary("layout:save",tr("New backup","Nuovo backup")))
             .with_button(ui::button("layout:discord",tr("Import Discord","Importa da Discord")));
         let rows=sqlx::query_as::<_,(String,i64,String)>("SELECT snapshot_id,created,layout FROM server_backups

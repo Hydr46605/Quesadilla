@@ -4,6 +4,8 @@ pub type Result<T> = std::result::Result<T, QuesadillaError>;
 
 #[derive(Debug, Error)]
 pub enum QuesadillaError {
+    #[error("profile change not confirmed; check the bot profile before retrying")]
+    ProfileNotConfirmed,
     #[error(
         "backup not verified; check the configured SQLite source, free space and new destination directory"
     )]

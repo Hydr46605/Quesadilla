@@ -1,4 +1,4 @@
-"""Export the server emoji and the two-row preview shown before installation."""
+"""Export the server emoji and the preview shown before installation."""
 
 from io import BytesIO
 from pathlib import Path
@@ -44,8 +44,13 @@ if __name__ == "__main__":
         "channel": glyph("M12 5 L8 27 M24 5 L20 27 M6 11 H27 M5 21 H26"),
         "notice": glyph("M5 12 H12 L26 5 V25 L12 18 H5 Z M10 19 L13 27"),
         "edit": glyph("M5 27 L7 20 L22 5 L27 10 L12 25 Z M18 9 L23 14"),
+        "roles": glyph("M16 4 L27 10 V22 L16 28 L5 22 V10 Z M11 16 L15 20 L22 12"),
+        "shield": glyph("M16 4 L27 8 V14 Q27 23 16 28 Q5 23 5 14 V8 Z M16 11 V19"),
+        "ticket": glyph("M4 7 H28 V12 A4 4 0 0 0 28 20 V25 H4 V20 A4 4 0 0 0 4 12 Z M18 8 V11 M18 21 V24"),
+        "book": glyph("M4 6 Q12 5 16 9 Q20 5 28 6 V24 Q21 23 16 27 Q11 23 4 24 Z M16 9 V26"),
+        "archive": glyph("M4 5 H28 V12 H4 Z M6 13 V27 H26 V13 M13 18 H19"),
     }
-    preview = Image.new("L", (960, 336), 8)
+    preview = Image.new("L", (960, 486), 8)
     for index, (name, icon) in enumerate(icons.items()):
         icon.save(ROOT / f"q_{name}.png", optimize=True)
         row, column = divmod(index, 5)

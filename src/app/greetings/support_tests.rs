@@ -1,5 +1,119 @@
 use super::*;
 use crate::app::{automod, moderation, tickets, utility};
+use wiremock::matchers::query_param;
+
+fn music_router(store: &Store, api: &MockServer) -> Router {
+    let mut settings = config(None).servers.unwrap();
+    settings.lastfm_key = Some("fixture-key".into());
+    let mut router = Router::new();
+    crate::app::lastfm::install(&mut router, Arc::new(settings), store.pool(), api.uri()).unwrap();
+    router
+}
+
+#[tokio::test]
+async fn lastfm_consent_is_private_scoped_and_survives_restarts() {
+    let api = MockServer::start().await;
+    Mock::given(method("GET")).and(query_param("user", "Ada"))
+        .and(query_param("method", "user.getrecenttracks"))
+        .and(query_param("api_key", "fixture-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"recenttracks":{
+            "@attr":{"user":"ada","total":"42"},
+            "track":[{"name":"Starlight","artist":{"#text":"@all"},"@attr":{"nowplaying":"true"}},
+                     {"name":"Moonrise","artist":{"#text":"Sky"},"date":{"uts":"1234"}}]
+        }}))).expect(2).mount(&api).await;
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let router = music_router(&store, &api);
+    let mut request = event(10, "lastfm", "42");
+    request["options"] = json!({"user":"Ada"});
+    let preview = route(&router, request).await;
+    assert_eq!(preview["cards"][0]["fields"][0]["name"], "Now playing");
+    assert!(preview.to_string().contains("Moonrise"));
+    assert!(!preview.to_string().contains("@all"));
+    assert!(!preview.to_string().contains("fixture-key"));
+    let save = preview["buttons"][0]["id"].as_str().unwrap();
+    assert!(
+        route(&router, event(11, "lastfm", "42"))
+            .await
+            .to_string()
+            .contains("user:NAME")
+    );
+    assert!(
+        route(&router, event(12, save, "43"))
+            .await
+            .to_string()
+            .contains("Refresh required")
+    );
+    let result = route(&router, event(13, save, "42")).await;
+    let forget = result["buttons"][1]["id"].as_str().unwrap();
+    let restarted = music_router(&store, &api);
+    let mut other_server = event(14, "lastfm", "42");
+    other_server["server_id"] = json!("11");
+    assert!(
+        route(&restarted, other_server)
+            .await
+            .to_string()
+            .contains("user:NAME")
+    );
+    assert!(
+        route(&restarted, event(15, forget, "43"))
+            .await
+            .to_string()
+            .contains("Refresh required")
+    );
+    assert!(
+        route(&restarted, event(16, "music:refresh", "42"))
+            .await
+            .to_string()
+            .contains("Starlight")
+    );
+    assert!(
+        route(&restarted, event(17, forget, "42"))
+            .await
+            .to_string()
+            .contains("Profile removed")
+    );
+    assert!(
+        route(&router, event(18, save, "42"))
+            .await
+            .to_string()
+            .contains("Refresh required")
+    );
+    assert!(
+        route(&router, event(19, "lastfm", "42"))
+            .await
+            .to_string()
+            .contains("user:NAME")
+    );
+}
+
+#[tokio::test]
+async fn lastfm_refuses_redirects_oversized_data_and_mismatched_users() {
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let trap = MockServer::start().await;
+    for response in [
+        ResponseTemplate::new(302).insert_header("Location", trap.uri().as_str()),
+        ResponseTemplate::new(200).set_body_bytes(vec![b' '; 100_000]),
+        ResponseTemplate::new(200).set_body_json(
+            json!({"recenttracks":{"track":[],"@attr":{"user":"other","total":"1"}}}),
+        ),
+        ResponseTemplate::new(429).set_body_string("private-marker"),
+    ] {
+        let api = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(response)
+            .expect(1)
+            .mount(&api)
+            .await;
+        let router = music_router(&store, &api);
+        let mut req = event(1, "lastfm", "42");
+        req["options"] = json!({"user":"Ada"});
+        let response = route(&router, req).await;
+        assert!(response.to_string().contains("Can't read"));
+        assert!(!response.to_string().contains("private-marker"));
+        assert!(response.get("buttons").is_none());
+    }
+    assert!(trap.received_requests().await.unwrap().is_empty());
+}
 
 fn ticket_router(store: &Store) -> Router {
     ticket_router_at(store, "http://127.0.0.1:1")

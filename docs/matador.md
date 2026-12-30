@@ -1,6 +1,6 @@
 # Matador contracts and evidence
 
-Last reviewed: 2026-12-29. Matador may change behavior independently of this repository.
+Last reviewed: 2026-12-30. Matador may change behavior independently of this repository.
 
 | Evidence | What we rely on | What it does not establish |
 | --- | --- | --- |
@@ -86,7 +86,12 @@ Commands have kind `chat` for slash commands, or `message`/`person` for context-
 
 ### Card appearance and application identity
 
-The developer portal offers **Change icon** for an application. The public site also describes decorations, frames and banners for accounts. Neither establishes a bot-token route or payload for changing a global profile. The published bot documentation reviewed on 2026-12-28 does not specify one. A card's `picture`, color or footer belongs to the message, not the application. No user session or private portal API is part of the bot client.
+On 2026-12-30 the bot account accepted individual `PATCH /me` edits for
+`avatar`, `banner` and `status`. `GET /me` and `GET /bot` both returned the
+updated fields. Both media downloads matched the original looping GIFs.
+This verifies the stored media, not playback in every Matador client.
+These are account fields, not card pictures, server banners or developer
+application settings. No personal session or private portal API is involved.
 
 Cards use `title`, `text`, `url`, `color`, `fields`, `footer`, and `picture` inputs. Card fields use `name` and `value`. Buttons are either action buttons (`id`, `label`, optional `main`) or link buttons (`label`, `url`). Menus use `id`, `hint`, and `choices` whose entries use `value` and `label`. Forms use `id`, `title`, and `fields` whose entries use `id`, `label`, and optional `long`.
 
@@ -170,7 +175,7 @@ Exceeding a limit returns HTTP 429 with code `slow_down`. Torero retries eligibl
 
 ## Library availability
 
-The private build uses Torero 1.10.0, including the command decoder fix introduced in 1.9.2. Build the pinned SDK reference with `cargo doc --locked -p torero --no-deps` as described in the [fork guide](../CONTRIBUTING.md#start-a-fork).
+The published Torero 1.10.0 crate includes the command decoder fix introduced in 1.9.2. Build the pinned SDK reference with `cargo doc --locked -p torero --no-deps` as described in the [fork guide](../CONTRIBUTING.md#start-a-fork).
 
 An unofficial Python package named `matador-chat` exists, but it is new, has very little public history, is not affiliated with Matador, and includes selfbot functionality. It is useful as evidence that the HTTP API is reachable, but it is not a suitable dependency or implementation base for Quesadilla.
 

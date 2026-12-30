@@ -30,18 +30,25 @@ design asset, not a fifth upload.
 | [Cable car](channel.gif) | 6.72 s, crossing the valley | [PNG](channel.png) | `MATADOR_CHANNEL_PICTURE` |
 | [Lighthouse](tools.gif) | 5.88 s, a wink in the beam | [PNG](tools.png) | `MATADOR_TOOLS_PICTURE` |
 | [Moonlit letter](ticket.gif) | 5.6 s, a letter floating on the lake | [PNG](ticket.png) | `MATADOR_TICKET_PICTURE` |
+| [Three doors](roles.gif) | 5.76 s, choosing a path | [PNG](roles.png) | `MATADOR_ROLES_PICTURE` |
+| [Night watch](moderation.gif) | 5.76 s, crossing a guarded bridge | [PNG](moderation.png) | `MATADOR_MODERATION_PICTURE` |
+| [Library](faq.gif) | 5.76 s, reading under the stars | [PNG](faq.png) | `MATADOR_FAQ_PICTURE` |
+| [Archive](backup.gif) | 5.76 s, a skyline of moving drawers | [PNG](backup.png) | `MATADOR_BACKUP_PICTURE` |
 
 Each PNG matches the first frame of its GIF. For a still card, upload
 the PNG with `--upload-image` and use the returned key for that scene.
 Run `python assets/brand/setup_scenes.py` for Crossroads, Tea break and Home.
-Run `python assets/brand/stations.py` for the last three scenes.
+Run `python assets/brand/stations.py` for Observatory, Cable car and Lighthouse.
 Run `python assets/brand/mail.py` to render the support panel illustration.
-The bot embeds all eleven GIFs and does not render frames at runtime.
+Run `python assets/brand/nightshift.py` for the last four scenes, the
+[6 s avatar](avatar.gif) and the [8 s profile banner](moonrise.gif).
+The bot embeds all fifteen card GIFs and does not render frames at runtime.
+The two profile loops are separate uploads, never installed by `--upload-art`.
 
 Run `python assets/brand/icons.py` after exporting the sprite sheet. It
-produces ten 128 x 128 transparent server emoji and the 960 x 336
+produces fifteen 128 x 128 transparent server emoji and the 960 x 486
 [preview strip](icons.png). `--upload-art` caches this strip separately
-as `.quesadilla-art/MATADOR_ICONS_PICTURE_V2`. The environment override
+as `.quesadilla-art/MATADOR_ICONS_PICTURE_V3`. The environment override
 is still `MATADOR_ICONS_PICTURE`. Only **Install icons** or **Save & add
 icons** uploads individual emoji.
 

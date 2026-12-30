@@ -30,6 +30,7 @@ async fn main() -> ExitCode {
 
 async fn execute(action: Action) -> Result<()> {
     match action {
+        Action::Profile(change) => change.apply(AppConfig::load()?).await?,
         Action::Backup(dir) => {
             quesadilla::config::backup_sqlite(&dir).await?;
             println!("Verified quesadilla.sqlite3 in the new directory. Keep this copy private.");

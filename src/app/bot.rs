@@ -21,9 +21,10 @@ pub async fn run_until(
     startup: Startup,
     shutdown: impl Future<Output = Result<()>>,
 ) -> Result<()> {
+    let lastfm = config.lastfm_enabled();
     let client = Client::with_origin(config.base_url, config.token)?;
     if matches!(startup, Startup::RegisterOnly) {
-        let catalog = greetings::catalog(&router, config.servers.is_some());
+        let catalog = greetings::configured_catalog(&router, config.servers.is_some(), lastfm);
         return tokio::select! {
             biased;
             signal = shutdown => signal.and(Err(QuesadillaError::RegistrationInterrupted)),

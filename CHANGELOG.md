@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.12.0] - 2026-12-30
+
+### Moonrise
+
+- The bot's new [animated profile banner](https://github.com/Hydr46605/Quesadilla/blob/v2.12.0/assets/brand/moonrise.gif) and [avatar](https://github.com/Hydr46605/Quesadilla/blob/v2.12.0/assets/brand/avatar.gif) ship with each archive. Explicit `--set-avatar`, `--set-banner` and `--set-status` commands verify the result without changing other fields.
+- Four illustrated panels for roles, moderation, FAQ and backups. Five new server emoji bring the optional pack to fifteen. Existing names are skipped.
+- Optional `/lastfm` shows the current track, recent listening history and total scrobbles. Preview a public profile, save it for yourself on this server or forget it. Requires `LASTFM_API_KEY` and configured server settings. No background polling or writes to Last.fm.
+- The published [Torero 1.10.0](https://crates.io/crates/torero/1.10.0) SDK replaces the sibling checkout. A single clone now builds with `cargo build --locked`.
+
+### Since the last public release
+
+Version 2.12.0 includes eight interface languages, guided greetings, tickets
+and staff queues, optional roles, FAQ, manual moderation, native AutoMod,
+Discord template previews, server layout backups and private games.
+See the [operator guide](https://github.com/Hydr46605/Quesadilla/blob/v2.12.0/docs/greetings.md)
+for access rules and import limits.
+
+### Upgrade
+
+Back up the database and stop older listeners before migrating. Migration
+0012 adds per-server listening preferences. Compare `--commands` with the
+installed definitions before using `--register`, which replaces the selected
+catalog. Run `--upload-art` for missing card images and restart the listener.
+Install missing emoji separately from `/setup`. No profile changes run at startup.
+
 ## [2.11.0] - 2026-12-29
 
 ### Added

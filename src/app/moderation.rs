@@ -153,7 +153,7 @@ impl Moderation {
                 .await);
         }
         let reply = match op {
-            [""] => overview(),
+            [""] => overview(self.settings.moderation_art.as_deref()),
             ["new"] => {
                 if !self.pending.offer(&scope, ctx, Action::Form).await {
                     return Ok(session::stale());
@@ -317,12 +317,12 @@ impl Moderation {
     }
 }
 
-fn overview() -> Reply {
+fn overview(picture: Option<&str>) -> Reply {
     let text = tr(
         "Issue a warning with /warn. Check a member's history with /warnings member. Manage Matador's built-in filters here.",
         "Usa /warn per registrare un avviso e /warnings member per controllare lo storico. Da qui puoi anche gestire i filtri di Matador.",
     );
-    ui::note(tr("Moderation", "Moderazione"), text)
+    ui::scene(tr("Moderation", "Moderazione"), text, picture)
         .with_card(
             Card::new()
                 .title(tr("Server owner", "Proprietario del server"))

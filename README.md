@@ -15,11 +15,11 @@ Run the standalone executable with a bot token. Basic tools and games need no da
 
 ### Choose a build
 
-**Standalone:** For this private version, use the matching local archive. The [public downloads](https://github.com/Hydr46605/Quesadilla/releases/latest) may have different commands and settings. [Verify the checksum](#verification), extract the archive and check `quesadilla --version` in the extracted directory. Rust is not required.
+**Standalone:** Download the [latest release](https://github.com/Hydr46605/Quesadilla/releases/latest) for Windows x64, Linux x64 or Apple Silicon. [Verify the checksum](#verification), extract the archive and check `quesadilla --version` in the extracted directory. Rust is not required.
 
 **Upgrading from 1.x:** Keep your `.env`. If your commands are already installed and unchanged, simply restart. If your deployment script relied on startup to install commands, add a separate `--register` step before starting listeners. An interrupted registration may have reached Matador. Verify the catalog before proceeding.
 
-**From source:** This private build requires Torero 1.10.0 (local commit `eb3c5e5`) at `../Torero` until the corresponding registry release. Use a recent stable Rust toolchain and run these commands from the Quesadilla root. Neither command needs a token.
+**From source:** Use stable Rust from the Quesadilla root. Cargo downloads the pinned [Torero 1.10.0](https://crates.io/crates/torero/1.10.0) SDK. Neither command needs a token or a second checkout.
 
 ```sh
 cargo build --locked
@@ -85,6 +85,7 @@ For example, `cargo run --locked` starts a listener from source. Run a single re
 | `/ticket` | Choose a category, read private replies, opt into reminders or manage the staff queue. |
 | `/ping` | Shows uptime in a public card. Refresh updates that message in place. |
 | `/about` | Opens a private version card with a shortcut to Help. |
+| `/lastfm` | Check a public profile's listening history privately. Requires a [Last.fm API key](#lastfm). |
 | `/announce` | Opens a draft form for the configured publisher. Disabled by default. |
 | `/config` | Edit messages, icons, language, moderation and ticket intake. |
 
@@ -101,15 +102,46 @@ verified offline copy of the configured SQLite database, including private
 ticket content. See [onboarding and backups](docs/greetings.md#server-layouts)
 for the import limits, storage requirements and recovery procedure.
 
-The private build omits the `/showcase` developer demo by default. An existing registration does not change automatically. Check `--commands` before updating it, or the client may still offer a retired command. Never register just to restart the bot.
+The `/showcase` developer demo is off by default. An existing registration does not change automatically. Check `--commands` before updating it, or the client may still offer a retired command. Never register just to restart the bot.
+
+## Last.fm
+
+Set `MATADOR_CONFIG_ADMINS` and `LASTFM_API_KEY` in the bot's working directory
+or environment. Get a key from [Last.fm](https://www.last.fm/api/account/create)
+and review its [API terms](https://www.last.fm/api/tos). Do not supply an
+account password or shared secret. Check `--commands`, register once and
+restart the listener. Without a key the command is omitted.
+
+1. Run `/lastfm user:NAME` to preview the current track, up to five recent
+   entries and the total scrobble count. The profile name links to Last.fm.
+2. **Save for this server** remembers the username for your Matador account
+   on this server. It does not verify ownership. Use `/lastfm` or **Refresh**
+   to fetch fresh data. The bot does not poll, stream music or submit scrobbles.
+3. **Forget profile** removes the saved association, not your Last.fm account.
+   Remove it before saving a different username. A lookup sends the username
+   to Last.fm, not your Matador ID. Only the association and its revision
+   enter the bot database, not the listening history. Backups may contain
+   earlier associations.
 
 ## Card images
 
-Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [eleven looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin, skipping keys already in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
+Cards work without images. With operator approval, run `quesadilla --upload-art` once from the bot's working directory. It sends [fifteen looping GIFs](assets/brand/EXPORTS.md) and a static icon preview to the configured Matador origin, skipping keys already in `.quesadilla-art/`. It never installs server emoji. Restart the listener in the same directory. Keep a separate working directory for each bot and origin.
 
 The installer skips existing keys. To update one scene or use its still PNG, run `quesadilla --upload-image FILE` and set the corresponding picture variable for the listener. This keeps the previous key available if you want to switch back.
 
 To use your own picture, run `quesadilla --upload-image "workshop.png"` and paste the returned key into **Image** on a greeting or announcement preview. The form also accepts Matador media links, not general web URLs or local paths. The native form has no file picker. Uploads store media remotely even if you discard the draft later. Neither command updates the profile, posts a message or registers commands.
+
+### Bot profile
+
+![Quesadilla and a friend watching the moon rise over the lake](assets/brand/moonrise.gif)
+
+The [animated avatar](assets/brand/avatar.gif) and the profile banner are
+separate from server icons and card pictures. Use your own artwork for a
+fork. Upload each file once with `--upload-image FILE`, then use its returned
+key with `--set-avatar KEY` or `--set-banner KEY`. `--set-status "Your text"`
+changes the custom status, not online presence. Each operation checks the
+profile before and after the change. Starting a listener never edits it.
+Clients may pause GIFs according to their motion preferences.
 
 ## Server greetings
 
@@ -191,6 +223,8 @@ The process environment overrides `.env`. Only the working directory's `.env` is
 | `QUESADILLA_DATABASE_URL` | Defaults to `sqlite://quesadilla.sqlite3?mode=rwc` when administrators are configured. Use a dedicated PostgreSQL database across machines. |
 | `MATADOR_WELCOME_PICTURE`, `MATADOR_GOODBYE_PICTURE` | Optional Matador media keys for the two Signature cards. No file uploads at startup. |
 | `MATADOR_ICONS_PICTURE` | Optional media key for the preview in `/setup`, not an emoji identifier. |
+| `LASTFM_API_KEY` | Optional 32-character hexadecimal API key for `/lastfm`. Keep it private. |
+| `MATADOR_TICKET_PICTURE`, `MATADOR_ROLES_PICTURE`, `MATADOR_MODERATION_PICTURE`, `MATADOR_FAQ_PICTURE`, `MATADOR_BACKUP_PICTURE` | Media keys for the support panel, role picker, moderation, FAQ and server layouts. |
 | `MATADOR_SETUP_PICTURE`, `MATADOR_TEA_PICTURE`, `MATADOR_HOME_PICTURE` | Optional media keys for the greeting plan, icon break and completion. |
 | `MATADOR_CHANNEL_PICTURE`, `MATADOR_SETTINGS_PICTURE`, `MATADOR_TOOLS_PICTURE` | Optional media keys for channel selection, setup/settings and Utility. |
 | `MATADOR_GATEWAY_SHARD` | Zero-based `index,count`, e.g. `0,4`. Run one process per shard. Direct messages go to shard zero. |

@@ -22,6 +22,9 @@ pub(super) fn register(
         .and_then(|c| c.servers.as_ref())
         .map(|s| s.admins.clone());
     let picture = config.and_then(|c| c.help_picture.clone());
+    let music = config
+        .and_then(|c| c.servers.as_ref())
+        .is_some_and(|s| s.lastfm_key.is_some());
     let tools = config.is_some();
     let handler = languages.wrap(move |ctx: Context| {
         let admin = admins.as_ref().is_some_and(|list| list.permits(ctx.ids()));
@@ -39,7 +42,7 @@ pub(super) fn register(
             admin,
             publish,
             tools,
-            support,
+            support.then_some(music),
             cleanup,
             picture.as_deref(),
             &icons,
@@ -62,7 +65,7 @@ fn home(
     admin: bool,
     publish: bool,
     tools_enabled: bool,
-    support: bool,
+    community: Option<bool>,
     cleanup: bool,
     picture: Option<&str>,
     icons: &Icons,
@@ -122,9 +125,12 @@ fn home(
             .field("/template", tr("Discord template", "Modello Discord"))
             .field(
                 "/backup",
-                tr(
-                    "Save or restore a layout.",
-                    "Salva o ripristina la struttura.",
+                icons.text(
+                    Icon::Archive,
+                    tr(
+                        "Save or restore a layout.",
+                        "Salva o ripristina la struttura.",
+                    ),
                 ),
             )
             .field(
@@ -139,9 +145,12 @@ fn home(
             )
             .field(
                 "/mod",
-                tr(
-                    "Warnings, member actions and AutoMod.",
-                    "Avvisi, provvedimenti e filtri automatici.",
+                icons.text(
+                    Icon::Shield,
+                    tr(
+                        "Warnings, member actions and AutoMod.",
+                        "Avvisi, provvedimenti e filtri automatici.",
+                    ),
                 ),
             );
     }
@@ -160,30 +169,45 @@ fn home(
     if admin || publish {
         reply = reply.with_card(tools);
     }
-    if support {
-        reply = reply.with_card(
-            Card::new()
-                .title(tr("Community", "Community"))
-                .field("/roles", tr("Choose your roles.", "Scegli i tuoi ruoli."))
-                .field(
-                    "/faq",
+    let support = community.is_some();
+    if let Some(music) = community {
+        let mut card = Card::new()
+            .title(tr("Community", "Community"))
+            .field(
+                "/roles",
+                icons.text(
+                    Icon::Roles,
+                    tr("Choose your roles.", "Scegli i tuoi ruoli."),
+                ),
+            )
+            .field(
+                "/faq",
+                icons.text(
+                    Icon::Book,
                     tr(
                         "Search this server's answers.",
-                        "Cerca nelle risposte del server.",
+                        "Consulta le domande frequenti.",
                     ),
-                )
-                .field(
-                    "/ticket",
+                ),
+            )
+            .field(
+                "/ticket",
+                icons.text(
+                    Icon::Ticket,
                     tr(
                         "Talk privately with staff.",
                         "Scrivi in privato allo staff.",
                     ),
-                )
-                .field(
-                    "/warnings",
-                    tr("Review your warnings.", "Consulta i tuoi avvisi."),
                 ),
-        );
+            )
+            .field(
+                "/warnings",
+                tr("Review your warnings.", "Consulta i tuoi avvisi."),
+            );
+        if music {
+            card = card.field("/lastfm", tr("Recent tracks", "Ascolti recenti"));
+        }
+        reply = reply.with_card(card);
     }
     if tools_enabled {
         let mut utility = Card::new()
