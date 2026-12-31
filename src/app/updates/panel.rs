@@ -103,6 +103,8 @@ async fn home(updates: &Updates, ctx: &Context, scope: &Scope) -> sqlx::Result<R
                 next_label(current.next_at),
             );
         }
+        let card = ui::illustrated(card, updates.settings.tools_art.as_deref())
+            .expect("validated tools picture");
         reply = ui::private(card)
             .with_button(ui::button(
                 &format!("updates:change:{}", current.revision),
@@ -133,6 +135,8 @@ async fn home(updates: &Updates, ctx: &Context, scope: &Scope) -> sqlx::Result<R
                 "Scegli un canale dedicato. La prima sincronizzazione inizia dopo la conferma.",
             ),
         );
+        let card = ui::illustrated(card, updates.settings.tools_art.as_deref())
+            .expect("validated tools picture");
         reply = ui::private(card).with_button(ui::primary(
             "updates:new",
             tr("Choose update channel", "Scegli il canale aggiornamenti"),
@@ -178,7 +182,8 @@ async fn channel_picker(
                 "I need to see at least one text or announcement channel.",
                 "Devo vedere almeno un canale testuale o annunci.",
             ),
-        ));
+        )
+        .with_button(ui::button("updates", tr("Back", "Indietro"))));
     }
     let nonce = ctx.interaction_id().as_str().to_owned();
     let initial = server
@@ -209,14 +214,16 @@ async fn channel_picker(
     .expect("update channel picker");
     Ok(updates.page(
         ctx,
-        ui::note(
+        ui::scene(
             tr("Choose the update channel", "Scegli il canale aggiornamenti"),
             tr(
                 "Use a dedicated channel. Members should not delete or imitate release posts.",
                 "Usa un canale dedicato. I membri non dovrebbero eliminare o imitare i messaggi delle release.",
             ),
+            updates.settings.channel_art.as_deref(),
         )
-        .with_menu(picker),
+        .with_menu(picker)
+        .with_button(ui::button("updates", tr("Cancel", "Annulla"))),
     ))
 }
 
@@ -270,13 +277,17 @@ async fn menu(
             "Do not choose a channel where members can imitate or delete release posts.",
             "Non scegliere un canale dove i membri possono imitare o eliminare i post delle release.",
         ));
+    let card = ui::illustrated(card, updates.settings.channel_art.as_deref())
+        .expect("validated channel picture");
     let nonce = ctx.interaction_id();
     Ok(updates.page(
         ctx,
-        ui::private(card).with_button(ui::primary(
-            &format!("updates:confirm:{nonce}"),
-            tr("Enable bot updates", "Attiva aggiornamenti"),
-        )),
+        ui::private(card)
+            .with_button(ui::primary(
+                &format!("updates:confirm:{nonce}"),
+                tr("Enable bot updates", "Attiva aggiornamenti"),
+            ))
+            .with_button(ui::button("updates", tr("Cancel", "Annulla"))),
     ))
 }
 
@@ -325,7 +336,9 @@ async fn confirm(
                 "The worker will scan the channel and publish the first missing release shortly.",
                 "Il worker esaminerà il canale e pubblicherà a breve la prima release mancante.",
             ),
-        ),
+        )
+        .with_button(ui::button("updates", tr("Bot updates", "Aggiornamenti")))
+        .with_button(ui::button("open-setup", tr("Setup", "Configurazione"))),
     ))
 }
 

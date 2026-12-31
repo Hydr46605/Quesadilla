@@ -200,7 +200,11 @@ impl Filters {
             if updated.get(rule.key()) != Some(&after) {
                 return Ok(session::uncertain());
             }
-            return Ok(overview(&updated, Some(rule)));
+            return Ok(overview(
+                &updated,
+                Some(rule),
+                self.settings.moderation_art.as_deref(),
+            ));
         }
         let Ok(policy) = server.filter_settings().await else {
             return Ok(ui::note(
@@ -213,7 +217,11 @@ impl Filters {
             .with_button(ui::button("filters", tr("Retry", "Riprova"))));
         };
         if arg.is_empty() {
-            return Ok(overview(&policy, None));
+            return Ok(overview(
+                &policy,
+                None,
+                self.settings.moderation_art.as_deref(),
+            ));
         }
         let Some(rule) = [Rule::Links, Rule::Invites]
             .into_iter()
@@ -233,9 +241,15 @@ impl Filters {
             return Ok(session::stale());
         }
         let id = ctx.interaction_id();
-        Ok(ui::private(Card::new().title(rule.label())
-            .text(tr("Applies to this entire server. Matador handles enforcement and existing exemptions.","La modifica vale per tutto il server. Matador applica la regola e mantiene le eccezioni."))
-            .field(tr("Now","Adesso"),state(was)).field(tr("After confirmation","Dopo la conferma"),state(!was)))
+        Ok(ui::private(
+            ui::illustrated(
+                Card::new().title(rule.label())
+                    .text(tr("Applies to this entire server. Matador handles enforcement and existing exemptions.","La modifica vale per tutto il server. Matador applica la regola e mantiene le eccezioni."))
+                    .field(tr("Now","Adesso"),state(was)).field(tr("After confirmation","Dopo la conferma"),state(!was)),
+                self.settings.moderation_art.as_deref(),
+            )
+            .expect("validated moderation picture"),
+        )
             .with_button(ui::button(&format!("filters:apply:{id}"),if was{tr("Disable","Disattiva")}else{tr("Enable","Attiva")}))
             .with_button(ui::button(&format!("filters:cancel:{id}"),tr("Cancel","Annulla"))))
     }
@@ -318,10 +332,16 @@ impl Filters {
             return session::stale();
         }
         let id = ctx.interaction_id();
-        ui::private(Card::new().title(rule.label()).text(summary).footer(tr(
-            "Applies to the entire server.",
-            "La modifica vale per tutto il server.",
-        )))
+        ui::private(
+            ui::illustrated(
+                Card::new().title(rule.label()).text(summary).footer(tr(
+                    "Applies to the entire server.",
+                    "La modifica vale per tutto il server.",
+                )),
+                self.settings.moderation_art.as_deref(),
+            )
+            .expect("validated moderation picture"),
+        )
         .with_button(ui::primary(
             &format!("filters:apply:{id}"),
             tr("Apply", "Applica"),
@@ -342,7 +362,7 @@ fn editable_words(policy: &FilterSettings) -> Option<&Vec<Value>> {
     })
 }
 
-fn overview(policy: &FilterSettings, saved: Option<Rule>) -> Reply {
+fn overview(policy: &FilterSettings, saved: Option<Rule>, picture: Option<&str>) -> Reply {
     let mut card=Card::new().title("AutoMod").text(match saved{
         Some(rule)=>format!("{}: {}",rule.label(),tr("change verified","modifica verificata")),
         None=>tr("Matador filters messages directly. Select a filter to review a change.","Matador filtra direttamente i messaggi. Seleziona un filtro per rivedere la modifica prima di applicarla.").into()
@@ -375,7 +395,8 @@ fn overview(policy: &FilterSettings, saved: Option<Rule>) -> Reply {
         card = card.field(tr("Mentions", "Menzioni"), limit.to_string());
         buttons.push(ui::button("filters:limit", Rule::Mentions.label()));
     }
-    let mut reply = ui::private(card);
+    let mut reply =
+        ui::private(ui::illustrated(card, picture).expect("validated moderation picture"));
     for button in buttons {
         reply = reply.with_button(button);
     }

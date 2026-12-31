@@ -107,13 +107,13 @@ pub(super) async fn handle(
             recurring.pending.take(scope, nonce).await;
             recurring.page(
                 ctx,
-                ui::note(
+                super::back(ui::note(
                     tr("Cancelled", "Annullato"),
                     tr(
                         "No recurring post changed.",
                         "Nessun post ricorrente modificato.",
                     ),
-                ),
+                )),
             )
         }
         ["open", post] => detail(recurring, ctx, scope, post).await?,
@@ -178,6 +178,8 @@ async fn home(recurring: &Recurring, ctx: &Context, scope: &Scope) -> sqlx::Resu
             ),
         );
     }
+    let card = ui::illustrated(card, recurring.settings.tools_art.as_deref())
+        .expect("validated tools picture");
     let mut reply = ui::private(card).with_button(ui::primary(
         "posts:new",
         tr("New recurring post", "Nuovo post ricorrente"),
@@ -290,13 +292,13 @@ async fn channel_picker(
         })
         .collect::<Vec<_>>();
     if choices.is_empty() {
-        return Ok(ui::note(
+        return Ok(super::back(ui::note(
             tr("No channel available", "Nessun canale disponibile"),
             tr(
                 "I need to see at least one text or announcement channel.",
                 "Devo vedere almeno un canale testuale o annunci.",
             ),
-        ));
+        )));
     }
     let nonce = ctx.interaction_id().as_str().to_owned();
     let draft = draft.unwrap_or_else(|| Draft::new(scope, nonce.clone()));
@@ -311,14 +313,16 @@ async fn channel_picker(
     .expect("channel picker");
     Ok(recurring.page(
         ctx,
-        ui::note(
+        ui::scene(
             tr("Choose the channel", "Scegli il canale"),
             tr(
                 "Each recurrence creates a new message here.",
                 "Ogni ricorrenza creerà un nuovo messaggio qui.",
             ),
+            recurring.settings.channel_art.as_deref(),
         )
-        .with_menu(menu),
+        .with_menu(menu)
+        .with_button(ui::button("posts", tr("Cancel", "Annulla"))),
     ))
 }
 
@@ -480,22 +484,22 @@ async fn content_submit(
         .ok()
         .filter(|minutes| valid_interval(*minutes));
     let Some(minutes) = minutes else {
-        return Ok(ui::note(
+        return Ok(super::back(ui::note(
             tr("Check the interval", "Controlla l'intervallo"),
             tr(
                 "Use a whole number from 30 to 10080 minutes.",
                 "Usa un numero intero da 30 a 10080 minuti.",
             ),
-        ));
+        )));
     };
     if !valid_text(title, &body) {
-        return Ok(ui::note(
+        return Ok(super::back(ui::note(
             tr("Check the text", "Controlla il testo"),
             tr(
                 "Use a title of 1-80 characters and a message of 1-1000 characters. Mentions are configured separately.",
                 "Usa un titolo di 1-80 caratteri e un testo di 1-1000 caratteri. Le menzioni si configurano separatamente.",
             ),
-        ));
+        )));
     }
     draft.title = title.into();
     draft.body = body;
@@ -525,7 +529,11 @@ async fn content_submit(
                 "Le menzioni sono inserite fuori dal testo della scheda. @here ed @everyone possono notificare molte persone.",
             ),
         )
-        .with_menu(menu),
+        .with_menu(menu)
+        .with_button(ui::button(
+            &format!("posts:cancel:{nonce}"),
+            tr("Cancel", "Annulla"),
+        )),
     ))
 }
 
@@ -635,23 +643,23 @@ async fn color_submit(
         return Ok(session::stale());
     };
     let value = ctx.text_option("value").unwrap_or_default().trim();
-    let color = match value {
-        "" | "none" => None,
-        value if CardColor::parse(value).is_ok() => Some(value.to_ascii_lowercase()),
-        _ => {
-            return customization_error(
-                recurring,
-                ctx,
-                scope,
-                draft,
-                tr("Check the color", "Controlla il colore"),
-                tr(
-                    "Use a hex color such as #8a7cff or none.",
-                    "Usa un colore esadecimale come #8a7cff oppure none.",
-                ),
-            )
-            .await;
-        }
+    let color = if ui::is_none_keyword(value) {
+        None
+    } else if CardColor::parse(value).is_ok() {
+        Some(value.to_ascii_lowercase())
+    } else {
+        return customization_error(
+            recurring,
+            ctx,
+            scope,
+            draft,
+            tr("Check the color", "Controlla il colore"),
+            tr(
+                "Use a hex color such as #8a7cff or none.",
+                "Usa un colore esadecimale come #8a7cff oppure none.",
+            ),
+        )
+        .await;
     };
     draft.color = color;
     if !recurring.pending.offer(scope, ctx, draft.clone()).await {
@@ -670,9 +678,10 @@ async fn picture_submit(
         return Ok(session::stale());
     };
     let value = ctx.text_option("picture").unwrap_or_default().trim();
-    let picture = match value {
-        "" | "none" => None,
-        value => match artwork::media_key(value) {
+    let picture = if ui::is_none_keyword(value) {
+        None
+    } else {
+        match artwork::media_key(value) {
             Some(key) => Some(key),
             None => {
                 return customization_error(
@@ -685,7 +694,7 @@ async fn picture_submit(
                 )
                 .await;
             }
-        },
+        }
     };
     draft.picture = picture;
     if !recurring.pending.offer(scope, ctx, draft.clone()).await {
@@ -718,13 +727,13 @@ fn role_picker(recurring: &Recurring, ctx: &Context, scope: &Scope) -> Reply {
         })
         .collect::<Vec<_>>();
     if choices.is_empty() {
-        return ui::note(
+        return super::back(ui::note(
             tr("No roles available", "Nessun ruolo disponibile"),
             tr(
                 "Create the role in Matador first.",
                 "Crea prima il ruolo su Matador.",
             ),
-        );
+        ));
     }
     let nonce = ctx.interaction_id();
     let menu = Menu::new(
@@ -735,14 +744,19 @@ fn role_picker(recurring: &Recurring, ctx: &Context, scope: &Scope) -> Reply {
     .expect("role picker");
     recurring.page(
         ctx,
-        ui::note(
+        ui::scene(
             tr("Choose the role", "Scegli il ruolo"),
             tr(
                 "The role mention is added as message content before the card.",
                 "La menzione del ruolo sarà aggiunta come contenuto prima della scheda.",
             ),
+            recurring.settings.roles_art.as_deref(),
         )
-        .with_menu(menu),
+        .with_menu(menu)
+        .with_button(ui::button(
+            &format!("posts:cancel:{nonce}"),
+            tr("Cancel", "Annulla"),
+        )),
     )
 }
 

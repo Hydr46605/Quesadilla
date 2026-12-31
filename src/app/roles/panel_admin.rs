@@ -178,6 +178,8 @@ async fn home(roles: &Roles, ctx: &Context, scope: &Scope) -> Result<Reply> {
             ),
         );
     }
+    let card = ui::illustrated(card, roles.settings.roles_art.as_deref())
+        .expect("validated roles picture");
     let mut reply = ui::private(card).with_button(ui::primary(
         "roles:panel:new",
         tr("New role panel", "Nuovo pannello ruoli"),
@@ -210,7 +212,11 @@ async fn start(roles: &Roles, ctx: &Context, scope: &Scope, draft: Option<Draft>
                 "A server can have at most 50 role panels.",
                 "Un server può avere al massimo 50 pannelli ruoli.",
             ),
-        ));
+        )
+        .with_button(ui::button(
+            "roles:panel",
+            tr("Public panels", "Pannelli pubblici"),
+        )));
     }
     let nonce = ctx.interaction_id().as_str().to_owned();
     let draft = draft.unwrap_or_else(|| Draft::new(scope, nonce.clone()));
@@ -221,12 +227,13 @@ async fn start(roles: &Roles, ctx: &Context, scope: &Scope, draft: Option<Draft>
 }
 
 fn mode_picker(roles: &Roles, ctx: &Context, nonce: &str) -> Reply {
-    let reply = ui::note(
+    let reply = ui::scene(
         tr("Choose the panel mode", "Scegli la modalità"),
         tr(
             "Toggle buttons act independently. Multi-select makes the member match the selected set. Exclusive keeps only one role in the panel.",
             "I pulsanti agiscono separatamente. La selezione multipla allinea i ruoli alla scelta. Il gruppo esclusivo ne conserva uno solo.",
         ),
+        roles.settings.roles_art.as_deref(),
     )
     .with_button(ui::button(
         &format!("roles:panel:mode:{nonce}:toggle"),
@@ -239,7 +246,8 @@ fn mode_picker(roles: &Roles, ctx: &Context, nonce: &str) -> Reply {
     .with_button(ui::button(
         &format!("roles:panel:mode:{nonce}:exclusive"),
         tr("Exclusive group", "Gruppo esclusivo"),
-    ));
+    ))
+    .with_button(ui::button("roles:panel", tr("Cancel", "Annulla")));
     roles.settings.navigation.private_page(ctx, reply)
 }
 
@@ -314,7 +322,11 @@ async fn role_picker(
                 "Create assignable roles in Matador first. Verification, ticket staff, automatic and structurally unavailable roles are excluded.",
                 "Crea prima ruoli assegnabili su Matador. Sono esclusi verifica, staff ticket, ruoli automatici e ruoli non assegnabili.",
             ),
-        ));
+        )
+        .with_button(ui::button(
+            "roles:panel",
+            tr("Public panels", "Pannelli pubblici"),
+        )));
     }
     let pages = rows.len().div_ceil(PAGE_SIZE);
     let page = page.min(pages - 1);
@@ -342,12 +354,13 @@ async fn role_picker(
         choices,
     )
     .expect("panel role picker");
-    let mut reply = ui::note(
+    let mut reply = ui::scene(
         tr("Choose the panel roles", "Scegli i ruoli del pannello"),
         tr(
             "Add roles one at a time. The review will name dangerous permissions and channel overwrites before publication.",
             "Aggiungi i ruoli uno alla volta. La revisione indicherà permessi pericolosi ed eccezioni dei canali prima della pubblicazione.",
         ),
+        roles.settings.roles_art.as_deref(),
     )
     .with_menu(menu);
     if pages > 1 {
@@ -364,6 +377,7 @@ async fn role_picker(
             ));
         }
     }
+    reply = reply.with_button(ui::button("roles:panel", tr("Cancel", "Annulla")));
     Ok(roles.settings.navigation.private_page(ctx, reply))
 }
 
@@ -413,6 +427,8 @@ fn role_review(
         card = card.field(session::display(&item.label), item.role.to_string());
     }
     let nonce = ctx.interaction_id();
+    let card = ui::illustrated(card, roles.settings.roles_art.as_deref())
+        .expect("validated roles picture");
     let mut reply = ui::private(card);
     if draft.items.len() < MAX_ROLES_PER_PANEL {
         reply = reply.with_button(ui::button(
@@ -441,10 +457,12 @@ fn role_review(
             .expect("remove role menu"),
         );
     }
-    reply = reply.with_button(ui::primary(
-        &format!("roles:panel:content:{nonce}"),
-        tr("Continue", "Continua"),
-    ));
+    reply = reply
+        .with_button(ui::primary(
+            &format!("roles:panel:content:{nonce}"),
+            tr("Continue", "Continua"),
+        ))
+        .with_button(ui::button("roles:panel", tr("Cancel", "Annulla")));
     roles.settings.navigation.private_page(ctx, reply)
 }
 
@@ -737,7 +755,7 @@ async fn labels_submit(roles: &Roles, ctx: &Context, scope: &Scope, nonce: &str)
         .trim()
         .replace("\r\n", "\n");
     if !input.is_empty() {
-        if input.eq_ignore_ascii_case("default") {
+        if ui::is_default_keyword(&input) {
             let Some(server) = roles.settings.admins.directory.server(&scope.server) else {
                 return Ok(session::stale());
             };
@@ -791,22 +809,22 @@ async fn panel_color_submit(
         return Ok(session::stale());
     };
     let value = ctx.text_option("value").unwrap_or_default().trim();
-    let color = match value {
-        "" | "none" => None,
-        value if CardColor::parse(value).is_ok() => Some(value.to_ascii_lowercase()),
-        _ => {
-            return risk_error(
-                roles,
-                ctx,
-                scope,
-                draft,
-                tr(
-                    "Check the color: use a hex color such as #8a7cff or none.",
-                    "Controlla il colore: usa un valore esadecimale come #8a7cff oppure none.",
-                ),
-            )
-            .await;
-        }
+    let color = if ui::is_none_keyword(value) {
+        None
+    } else if CardColor::parse(value).is_ok() {
+        Some(value.to_ascii_lowercase())
+    } else {
+        return risk_error(
+            roles,
+            ctx,
+            scope,
+            draft,
+            tr(
+                "Check the color: use a hex color such as #8a7cff or none.",
+                "Controlla il colore: usa un valore esadecimale come #8a7cff oppure none.",
+            ),
+        )
+        .await;
     };
     draft.color = color;
     let second = draft.risks_confirmed;
@@ -826,14 +844,15 @@ async fn panel_picture_submit(
         return Ok(session::stale());
     };
     let value = ctx.text_option("picture").unwrap_or_default().trim();
-    let picture = match value {
-        "" | "none" => None,
-        value => match artwork::media_key(value) {
+    let picture = if ui::is_none_keyword(value) {
+        None
+    } else {
+        match artwork::media_key(value) {
             Some(key) => Some(key),
             None => {
                 return risk_error(roles, ctx, scope, draft, ui::invalid_image()).await;
             }
-        },
+        }
     };
     draft.picture = picture;
     let second = draft.risks_confirmed;
@@ -926,7 +945,8 @@ fn risk_review(
         .with_button(ui::button(
             &format!("roles:panel:picture-form:{nonce}"),
             tr("Image", "Immagine"),
-        ));
+        ))
+        .with_button(ui::button("roles:panel", tr("Cancel", "Annulla")));
     let reply = if critical && !second {
         reply
     } else {
@@ -964,10 +984,12 @@ async fn acknowledge(
         let id = ctx.interaction_id();
         return Ok(roles.settings.navigation.private_page(
             ctx,
-            ui::private(card).with_button(ui::primary(
-                &format!("roles:panel:ack2:{id}"),
-                tr("Confirm dangerous roles", "Conferma ruoli pericolosi"),
-            )),
+            ui::private(card)
+                .with_button(ui::primary(
+                    &format!("roles:panel:ack2:{id}"),
+                    tr("Confirm dangerous roles", "Conferma ruoli pericolosi"),
+                ))
+                .with_button(ui::button("roles:panel", tr("Cancel", "Annulla"))),
         ));
     }
     Ok(risk_review(roles, ctx, scope, &draft, true, None))
@@ -1041,7 +1063,11 @@ async fn choose_channel(roles: &Roles, ctx: &Context, scope: &Scope, nonce: &str
                 "Editing keeps the existing public message in its channel. Delete the panel and publish a new one to move it.",
                 "La modifica conserva il messaggio pubblico nel suo canale. Elimina il pannello e pubblicane uno nuovo per spostarlo.",
             ),
-        ));
+        )
+        .with_button(ui::button(
+            "roles:panel",
+            tr("Public panels", "Pannelli pubblici"),
+        )));
     }
     draft.channel = channel;
     if !keep_draft(roles, scope, ctx, &draft).await {
@@ -1069,16 +1095,20 @@ async fn choose_channel(roles: &Roles, ctx: &Context, scope: &Scope, nonce: &str
         );
     }
     let id = ctx.interaction_id();
+    let card = ui::illustrated(card, roles.settings.channel_art.as_deref())
+        .expect("validated channel picture");
     Ok(roles.settings.navigation.private_page(
         ctx,
-        ui::private(card).with_button(ui::primary(
-            &format!("roles:panel:publish:{id}"),
-            if draft.editing_revision.is_some() {
-                tr("Save and update panel", "Salva e aggiorna il pannello")
-            } else {
-                tr("Publish panel", "Pubblica pannello")
-            },
-        )),
+        ui::private(card)
+            .with_button(ui::primary(
+                &format!("roles:panel:publish:{id}"),
+                if draft.editing_revision.is_some() {
+                    tr("Save and update panel", "Salva e aggiorna il pannello")
+                } else {
+                    tr("Publish panel", "Pubblica pannello")
+                },
+            ))
+            .with_button(ui::button("roles:panel", tr("Cancel", "Annulla"))),
     ))
 }
 
@@ -1116,7 +1146,11 @@ async fn publish(roles: &Roles, ctx: &Context, scope: &Scope, nonce: &str) -> Re
                 "A role or permission changed during configuration. Start the panel review again.",
                 "Un ruolo o un permesso è cambiato durante la configurazione. Ricomincia la revisione del pannello.",
             ),
-        ));
+        )
+        .with_button(ui::button(
+            "roles:panel",
+            tr("Public panels", "Pannelli pubblici"),
+        )));
     }
     let now = session::now();
     let store = PanelStore(roles.pool.clone());
@@ -1268,6 +1302,14 @@ async fn detail(roles: &Roles, ctx: &Context, scope: &Scope, id: &str) -> Result
     if items.len() > 8 {
         card = card.footer(format!("+{} {}", items.len() - 8, tr("Roles", "Ruoli")));
     }
+    let card = ui::illustrated(
+        card,
+        panel
+            .picture
+            .as_deref()
+            .or(roles.settings.roles_art.as_deref()),
+    )
+    .expect("validated panel picture");
     let mut reply = ui::private(card);
     if panel.state == PanelState::Active {
         reply = reply.with_button(ui::button(
@@ -1427,12 +1469,19 @@ async fn delete_review(
             "Quesadilla proverà a eliminare il messaggio pubblico e poi rimuoverà questa configurazione. I membri conservano i ruoli già ottenuti.",
         ))
         .field(session::display(&panel.title), panel.mode.label());
+    let card = ui::illustrated(card, roles.settings.roles_art.as_deref())
+        .expect("validated roles picture");
     Ok(roles.settings.navigation.private_page(
         ctx,
-        ui::private(card).with_button(ui::primary(
-            &format!("roles:panel:remove:{}:{}", panel.id, panel.revision),
-            tr("Confirm deletion", "Conferma eliminazione"),
-        )),
+        ui::private(card)
+            .with_button(ui::primary(
+                &format!("roles:panel:remove:{}:{}", panel.id, panel.revision),
+                tr("Confirm deletion", "Conferma eliminazione"),
+            ))
+            .with_button(ui::button(
+                &format!("roles:panel:open:{}", panel.id),
+                tr("Cancel", "Annulla"),
+            )),
     ))
 }
 
@@ -1470,7 +1519,11 @@ async fn remove(
                         "Check the channel before trying again. The panel is paused for manual verification.",
                         "Controlla il canale prima di riprovare. Il pannello è fermo per verifica manuale.",
                     ),
-                ));
+                )
+                .with_button(ui::button(
+                    &format!("roles:panel:open:{}", panel.id),
+                    tr("Open panel settings", "Apri gestione pannello"),
+                )));
             }
         }
     } else {

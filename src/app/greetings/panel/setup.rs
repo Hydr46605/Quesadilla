@@ -323,7 +323,11 @@ impl Panel {
                 tr("No changes.", "Nessuna modifica.").to_owned(),
             )
         };
-        let mut reply = ui::private(summary.field(tr("Server icons", "Icone"), status));
+        let summary = ui::illustrated(
+            summary.field(tr("Server icons", "Icone"), status),
+            self.settings.setup.as_deref(),
+        )?;
+        let mut reply = ui::private(summary);
         for card in previews {
             reply = reply.with_card(card);
         }
