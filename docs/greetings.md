@@ -230,11 +230,13 @@ the same owner and current administrator checks as `/setup` apply to staff.
 Private channels are the opt-in intake for new servers. Open `/setup` in the
 destination channel, select **Ticket**, then **Private channels**: choose a
 real category and a dedicated staff role, configure and publish the panel
-there. The bot needs Manage channels and Manage roles (or Administrator),
-and the Server members toggle must stay on. Do not reuse the verification
-or automatic roles: the frozen staff role reads every ticket channel,
-including archives. Existing desk configurations keep working unchanged and
-are described in the legacy section below.
+there. The panel editor supports custom title and text, optional artwork,
+an optional card color and an optional footer; leaving those fields unset
+keeps the standard panel. The bot needs Manage channels and Manage roles
+(or Administrator), and the Server members toggle must stay on. Do not
+reuse the verification or automatic roles: the frozen staff role reads
+every ticket channel, including archives. Existing desk configurations
+keep working unchanged and are described in the legacy section below.
 
 Each request opens its own channel visible to the requester, the staff role
 and up to five invited participants. Staff manage it from the channel or the
@@ -260,9 +262,15 @@ The clock starts on confirmed close; staff reopening or manual archiving
 cancels it. At the deadline the bot revalidates the owner, frozen
 configuration and exact channel rules, archives the ticket, verifies the text
 export receipt and compares the complete history again before deleting the
-source channel. Changed history, missing evidence or a policy change disarms
-the schedule. Existing tickets and legacy desk conversations are never
-deleted automatically.
+source channel. Changed history, a confirmed owner change or an approved-policy
+mismatch disarms the schedule. When deletion cannot be verified safely, the
+source remains in place; temporary deletion-evidence failures defer a later
+bounded attempt. A Matador rate limit during channel deletion consumes one of
+three durable automatic attempts; when those are exhausted the schedule stops
+and the ticket status carries manual-cleanup guidance. If Matador reports the
+recorded source channel as already absent, the cleanup is recorded as complete
+because the intended end state has been reached. Existing tickets and legacy
+desk conversations are never deleted automatically.
 
 Archiving keeps the private channel in place. With an archive category
 configured, the bot also creates one private archive entry channel for the

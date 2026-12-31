@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.18.0] - 2026-12-31
+
+### Ticket panels and automatic removal
+
+- Private-channel ticket panels can now use a custom card color and footer in
+  addition to the existing title, text and artwork. Older templates keep the
+  standard appearance, and invalid colors are rejected before they are saved.
+- Scheduled ticket removal now resumes unfinished archive and export phases
+  after a restart instead of stranding a closed ticket. The sweep keeps its
+  durable leases and per-item timeout, uses keyset pagination and skips
+  inactive servers without letting them consume the batch.
+- Temporary deletion-evidence failures defer the destructive step for a
+  later bounded attempt; confirmed owner, policy, template or history
+  mismatches still disarm the schedule without deleting the source channel.
+- A Matador rate limit during channel deletion consumes one of three durable
+  automatic attempts. When the budget is exhausted, automatic removal stops
+  and the ticket status carries manual-cleanup guidance. If Matador reports
+  the recorded source channel as already absent, the cleanup is recorded as
+  complete.
+- Migration 0025 adds the durable deletion rate-limit count used across
+  restarts.
+
+### Navigation, setup and localization
+
+- Automatic-removal delays and anti-raid thresholds now use Matador's native
+  menus. Compatibility routes keep already published button cards usable.
+- The setup hub and server settings surface verification, log channels,
+  recurring posts and bot updates directly. Previously dead-end picker and
+  error screens now provide a way back, and stale private pages are retired
+  when a replacement opens.
+- Missing artwork is restored across moderation, AutoMod, recurring posts,
+  role panels, setup and update panels. The first-run checklist keeps its
+  language choice in sync with the rest of setup without overwriting an
+  intervening language change.
+- Help now shows only commands that are actually registered. English and
+  Italian forms of the `default` and `none` editor keywords are accepted,
+  and the new interface vocabulary is included in all eight supported
+  languages.
+
 ## [2.17.1] - 2026-12-30
 
 ### Fixed
