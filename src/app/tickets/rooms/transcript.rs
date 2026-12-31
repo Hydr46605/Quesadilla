@@ -27,6 +27,7 @@ const EXPORT_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub enum Transcript {
     Text(String),
+    Deferred,
     /// History changed shape, is unreadable or violates the strict ordering
     /// checks. Never exported, never deleted.
     Refused,
@@ -41,12 +42,12 @@ fn escape(content: &str) -> String {
 /// Strict history read shared by the interactive recheck and the owned
 /// export task. Returns the ascending (id, author, content) lines only when
 /// the history is complete and well-formed.
-pub(super) async fn read_history(
+async fn read_history(
     client: &torero::Client,
     bot: &MatadorId,
     panel: u64,
     channel: &MatadorId,
-) -> Option<Vec<(u64, String, String)>> {
+) -> Result<Vec<(u64, String, String)>, HistoryError> {
     let mut seen = std::collections::BTreeMap::<u64, (String, String)>::new();
     let mut complete = false;
     let mut saw_panel = false;
@@ -55,9 +56,17 @@ pub(super) async fn read_history(
     for _ in 0..MAX_PAGES {
         let page = match cursor {
             None => MessagePage::Latest,
-            Some(before) => MessagePage::Before(MatadorId::parse(&before.to_string()).ok()?),
+            Some(before) => MessagePage::Before(
+                MatadorId::parse(&before.to_string()).map_err(|_| HistoryError::Refused)?,
+            ),
         };
-        let batch = client.messages(channel, page).await.ok()?;
+        let batch = client.messages(channel, page).await.map_err(|error| {
+            if retryable_read(&error) {
+                HistoryError::Deferred
+            } else {
+                HistoryError::Refused
+            }
+        })?;
         if batch.is_empty() {
             complete = true;
             break;
@@ -65,11 +74,15 @@ pub(super) async fn read_history(
         let mut minimum = u64::MAX;
         for message in &batch {
             if &message.channel_id != channel {
-                return None;
+                return Err(HistoryError::Refused);
             }
-            let id = message.id.as_str().parse::<u64>().ok()?;
+            let id = message
+                .id
+                .as_str()
+                .parse::<u64>()
+                .map_err(|_| HistoryError::Refused)?;
             if cursor.is_some_and(|last| id >= last) {
-                return None;
+                return Err(HistoryError::Refused);
             }
             minimum = minimum.min(id);
             if id == panel {
@@ -77,33 +90,57 @@ pub(super) async fn read_history(
                 let author_bot = message.author.as_ref().is_some_and(|a| a.id == *bot);
                 let empty = message.content.as_deref().unwrap_or("").is_empty();
                 if !author_bot || !empty || saw_panel {
-                    return None;
+                    return Err(HistoryError::Refused);
                 }
                 saw_panel = true;
                 continue;
             }
-            let author = message.author.as_ref()?.id.as_str().to_owned();
-            let content = message.content.as_deref()?;
+            let author = message
+                .author
+                .as_ref()
+                .ok_or(HistoryError::Refused)?
+                .id
+                .as_str()
+                .to_owned();
+            let content = message.content.as_deref().ok_or(HistoryError::Refused)?;
             if content.trim().is_empty() || content.contains('\0') {
-                return None;
+                return Err(HistoryError::Refused);
             }
-            bytes = bytes.checked_add(content.len())?;
+            bytes = bytes
+                .checked_add(content.len())
+                .ok_or(HistoryError::Refused)?;
             if bytes > MAX_BYTES {
-                return None;
+                return Err(HistoryError::Refused);
             }
             if seen.insert(id, (author, content.to_owned())).is_some() {
-                return None;
+                return Err(HistoryError::Refused);
             }
             if seen.len() > MAX_MESSAGES {
-                return None;
+                return Err(HistoryError::Refused);
             }
         }
         cursor = Some(minimum);
     }
     if !complete || !saw_panel {
-        return None;
+        return Err(HistoryError::Refused);
     }
-    Some(seen.into_iter().map(|(id, (a, c))| (id, a, c)).collect())
+    Ok(seen.into_iter().map(|(id, (a, c))| (id, a, c)).collect())
+}
+
+enum HistoryError {
+    Deferred,
+    Refused,
+}
+
+fn retryable_read(error: &torero::Error) -> bool {
+    matches!(
+        error,
+        torero::Error::HttpTransport(_)
+            | torero::Error::MatadorApi {
+                status: 429 | 500..=599,
+                ..
+            }
+    )
 }
 
 /// Render the bounded plain-text transcript. Exceeding the byte budget
@@ -151,15 +188,25 @@ impl Desk {
     /// Interactive transcript read used by the deletion recheck.
     pub async fn transcript(&self, room: &Room, channel: &MatadorId) -> Transcript {
         let result = async {
-            let panel = room.panel.as_deref()?.parse::<u64>().ok()?;
-            let bot = self.settings.admins.directory.bot_id()?;
+            let panel = room
+                .panel
+                .as_deref()
+                .and_then(|id| id.parse::<u64>().ok())
+                .ok_or(HistoryError::Refused)?;
+            let bot = self
+                .settings
+                .admins
+                .directory
+                .bot_id()
+                .ok_or(HistoryError::Deferred)?;
             let lines = read_history(&self.client, &bot, panel, channel).await?;
-            render_transcript(room, &lines)
+            render_transcript(room, &lines).ok_or(HistoryError::Refused)
         }
         .await;
         match result {
-            Some(text) => Transcript::Text(text),
-            None => Transcript::Refused,
+            Ok(text) => Transcript::Text(text),
+            Err(HistoryError::Deferred) => Transcript::Deferred,
+            Err(HistoryError::Refused) => Transcript::Refused,
         }
     }
 }
@@ -368,7 +415,7 @@ impl Desk {
                 .await;
                 // Timeout or panic both leave pending='export' for manual
                 // verification: the write outcome is unknown.
-                let _ = done.send(matches!(outcome, Ok(true)));
+                let _ = done.send(matches!(outcome, Ok(ExportOutcome::Exported)));
             })
             .await;
         });
@@ -432,7 +479,14 @@ pub(super) struct ExportJob {
     pub(super) reserved: i64,
 }
 
-pub(super) async fn export_run(job: ExportJob) -> bool {
+pub(super) enum ExportOutcome {
+    Exported,
+    Deferred,
+    Refused,
+    Unconfirmed,
+}
+
+pub(super) async fn export_run(job: ExportJob) -> ExportOutcome {
     let ExportJob {
         pool,
         client,
@@ -450,20 +504,32 @@ pub(super) async fn export_run(job: ExportJob) -> bool {
         .and_then(|raw| MatadorId::parse(raw).ok())
     else {
         let _ = rooms.export_clear(&scope, &room, reserved).await;
-        return false;
+        return ExportOutcome::Refused;
     };
     let read = async {
-        let panel = room.panel.as_deref()?.parse::<u64>().ok()?;
-        let bot = settings.admins.directory.bot_id()?;
+        let panel = room
+            .panel
+            .as_deref()
+            .and_then(|id| id.parse::<u64>().ok())
+            .ok_or(HistoryError::Refused)?;
+        let bot = settings
+            .admins
+            .directory
+            .bot_id()
+            .ok_or(HistoryError::Deferred)?;
         let lines = read_history(&client, &bot, panel, &channel).await?;
-        render_transcript(&room, &lines)
+        render_transcript(&room, &lines).ok_or(HistoryError::Refused)
     };
-    let Some(text) = read.await else {
-        // Nothing was ever written, so the lock is released and a later
-        // explicit export may try again.
-        let _ = rooms.export_clear(&scope, &room, reserved).await;
-        refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
-        return false;
+    let text = match read.await {
+        Ok(text) => text,
+        Err(error) => {
+            let _ = rooms.export_clear(&scope, &room, reserved).await;
+            refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
+            return match error {
+                HistoryError::Deferred => ExportOutcome::Deferred,
+                HistoryError::Refused => ExportOutcome::Refused,
+            };
+        }
     };
     // The history read can be long; the destination evidence is re-read
     // immediately before the first write, so a drifted archive or a deleted
@@ -471,7 +537,7 @@ pub(super) async fn export_run(job: ExportJob) -> bool {
     if !destination_verified(&settings, &pool, &scope, &room, &destination, entry).await {
         let _ = rooms.export_clear(&scope, &room, reserved).await;
         refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
-        return false;
+        return ExportOutcome::Deferred;
     }
     let file = client
         .channel(&destination)
@@ -481,13 +547,13 @@ pub(super) async fn export_run(job: ExportJob) -> bool {
         )
         .await;
     let Ok(file) = file else {
-        return false;
+        return ExportOutcome::Unconfirmed;
     };
     // The upload itself can be slow; if the destination drifted during it the
     // file message must not follow. The lock stays: data may already be
     // visible, so the outcome needs manual verification.
     if !destination_verified(&settings, &pool, &scope, &room, &destination, entry).await {
-        return false;
+        return ExportOutcome::Unconfirmed;
     }
     let payload = torero::messages::MessagePayload::new(format!(
         "#{} {} · {}",
@@ -501,7 +567,7 @@ pub(super) async fn export_run(job: ExportJob) -> bool {
     .with_file(file);
     let sent = client.channel(&destination).send(&payload).await;
     let Ok(Some(receipt)) = sent.map(|m| m.map(|m| m.id.as_str().to_owned())) else {
-        return false;
+        return ExportOutcome::Unconfirmed;
     };
     if !matches!(
         rooms
@@ -509,12 +575,12 @@ pub(super) async fn export_run(job: ExportJob) -> bool {
             .await,
         Ok(true)
     ) {
-        return false;
+        return ExportOutcome::Unconfirmed;
     }
     // The interactive reply may already be sent; the durable panel reflects
     // the recorded export either way.
     refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
-    true
+    ExportOutcome::Exported
 }
 
 impl Desk {
@@ -621,7 +687,9 @@ impl Desk {
                 "The bot identity is unknown, so the archive receipt cannot be verified. Clean up manually.",
                 "L'identità del bot è sconosciuta, quindi la ricevuta archivio non può essere verificata. Pulisci manualmente.",
             ))),
-            DeleteOutcome::EvidenceLost | DeleteOutcome::ReceiptFailed => Ok(fail_closed(tr(
+            DeleteOutcome::EvidenceLost
+            | DeleteOutcome::ReceiptFailed
+            | DeleteOutcome::Deferred => Ok(fail_closed(tr(
                 "The archive receipt could not be verified. Nothing was deleted; clean up manually if needed.",
                 "La ricevuta archivio non ha potuto essere verificata. Non è stato eliminato nulla; pulisci manualmente se necessario.",
             ))),
@@ -699,13 +767,15 @@ impl Desk {
             // Drift anywhere stops the deletion.
             let evidence =
                 super::retention::evidence_kind(&self.settings, &self.tickets.0, scope, room).await;
-            let super::retention::Evidence::Valid(revision) = evidence else {
-                return Ok(DeleteOutcome::EvidenceLost);
+            let revision = match evidence {
+                super::retention::Evidence::Valid(revision) => revision,
+                super::retention::Evidence::Transient => return Ok(DeleteOutcome::Deferred),
+                super::retention::Evidence::Mismatch => return Ok(DeleteOutcome::EvidenceLost),
             };
             if !destination_verified(&self.settings, &self.tickets.0, scope, room, &archive, true)
                 .await
             {
-                return Ok(DeleteOutcome::EvidenceLost);
+                return Ok(DeleteOutcome::Deferred);
             }
             scheduled_revision = Some(revision);
         }
@@ -715,20 +785,28 @@ impl Desk {
             .client
             .messages(&archive, MessagePage::Around(receipt_id.clone()))
             .await;
-        let verified = around
-            .map(|batch| {
-                batch.iter().any(|message| {
-                    message.id == receipt_id
-                        && message.channel_id == archive
-                        && message.author.as_ref().is_some_and(|a| a.id == bot)
-                })
-            })
-            .unwrap_or(false);
+        let verified = match around {
+            Ok(batch) => batch.iter().any(|message| {
+                message.id == receipt_id
+                    && message.channel_id == archive
+                    && message.author.as_ref().is_some_and(|a| a.id == bot)
+            }),
+            Err(error) if matches!(origin, DeleteOrigin::Scheduled) && retryable_read(&error) => {
+                return Ok(DeleteOutcome::Deferred);
+            }
+            Err(_) => false,
+        };
         if !verified {
             return Ok(DeleteOutcome::ReceiptFailed);
         }
-        let Transcript::Text(current) = self.transcript(room, &channel).await else {
-            return Ok(DeleteOutcome::HistoryUnreadable);
+        let current = match self.transcript(room, &channel).await {
+            Transcript::Text(current) => current,
+            Transcript::Deferred if matches!(origin, DeleteOrigin::Scheduled) => {
+                return Ok(DeleteOutcome::Deferred);
+            }
+            Transcript::Deferred | Transcript::Refused => {
+                return Ok(DeleteOutcome::HistoryUnreadable);
+            }
         };
         if current != saved {
             return Ok(DeleteOutcome::HistoryChanged);
@@ -739,13 +817,15 @@ impl Desk {
             // before taking the destructive reservation.
             let evidence =
                 super::retention::evidence_kind(&self.settings, &self.tickets.0, scope, room).await;
-            let super::retention::Evidence::Valid(revision) = evidence else {
-                return Ok(DeleteOutcome::EvidenceLost);
+            let revision = match evidence {
+                super::retention::Evidence::Valid(revision) => revision,
+                super::retention::Evidence::Transient => return Ok(DeleteOutcome::Deferred),
+                super::retention::Evidence::Mismatch => return Ok(DeleteOutcome::EvidenceLost),
             };
             if !destination_verified(&self.settings, &self.tickets.0, scope, room, &archive, true)
                 .await
             {
-                return Ok(DeleteOutcome::EvidenceLost);
+                return Ok(DeleteOutcome::Deferred);
             }
             scheduled_revision = Some(revision);
         }
@@ -770,10 +850,15 @@ impl Desk {
         let Some(reserved) = reserved else {
             return Ok(DeleteOutcome::RaceLost);
         };
-        if self.client.channel(&channel).delete().await.is_err() {
-            // Ambiguous destructive outcome: the lock stays held, the ticket
-            // shows manual verification needed, and nothing retries blindly.
-            return Ok(DeleteOutcome::Ambiguous);
+        match self.client.channel(&channel).delete().await {
+            Ok(()) | Err(torero::Error::MatadorApi { status: 404, .. }) => {}
+            Err(torero::Error::MatadorApi { status: 429, .. })
+                if matches!(origin, DeleteOrigin::Scheduled) =>
+            {
+                rooms.defer_delete(scope, room, reserved).await?;
+                return Ok(DeleteOutcome::Deferred);
+            }
+            Err(_) => return Ok(DeleteOutcome::Ambiguous),
         }
         if !rooms.delete_finish(scope, room, reserved).await? {
             return Ok(DeleteOutcome::FinishLost);
@@ -813,6 +898,7 @@ pub(in crate::app) enum DeleteOutcome {
     ReceiptFailed,
     HistoryUnreadable,
     HistoryChanged,
+    Deferred,
     RaceLost,
     Ambiguous,
     FinishLost,
@@ -864,7 +950,9 @@ mod tests {
     }
 
     async fn read(api: &MockServer) -> Option<Vec<(u64, String, String)>> {
-        read_history(&client(api), &bot(), 901, &channel()).await
+        read_history(&client(api), &bot(), 901, &channel())
+            .await
+            .ok()
     }
 
     #[tokio::test]

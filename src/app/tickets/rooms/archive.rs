@@ -29,10 +29,6 @@ pub async fn archive_entry(
     if archived.archive_channel.is_some() {
         return;
     }
-    let rooms = Rooms(pool.clone());
-    if !matches!(rooms.archive_attempt(scope, archived).await, Ok(true)) {
-        return;
-    }
     let report = |issue: &str| {
         tracing::warn!(ticket = %archived.id, issue, "archive entry not created");
     };
@@ -89,6 +85,10 @@ pub async fn archive_entry(
         report("rules could not be built");
         return;
     };
+    let rooms = Rooms(pool);
+    if !matches!(rooms.archive_attempt(scope, archived).await, Ok(true)) {
+        return;
+    }
     let name = format!("closed-{:04}", archived.number);
     let created = client
         .server(&scope.server)

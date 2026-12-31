@@ -13,7 +13,9 @@ use torero::ids::{MatadorId, ServerId};
 use super::super::Desk;
 use super::archive;
 use super::store::{Expiry, Room, Rooms};
-use super::transcript::{DeleteOrigin, DeleteOutcome, ExportJob, destination_verified};
+use super::transcript::{
+    DeleteOrigin, DeleteOutcome, ExportJob, ExportOutcome, destination_verified,
+};
 use crate::app::logbook::TicketEvent;
 use crate::app::session::{self, Scope};
 use crate::config::ServerSettings;
@@ -75,7 +77,10 @@ pub(super) async fn evidence_kind(
     let Some(server) = settings.admins.directory.server(&scope.server) else {
         return Evidence::Transient;
     };
-    if server.owner_id() != Some(&retention.owner) {
+    let Some(owner) = server.owner_id() else {
+        return Evidence::Transient;
+    };
+    if owner != &retention.owner {
         return Evidence::Mismatch;
     }
     if !room.config.transcript {
@@ -132,13 +137,39 @@ impl Desk {
     /// worker, owns the row.
     pub(in crate::app) async fn sweep_due(&self, now: i64) -> sqlx::Result<()> {
         let rooms = Rooms(self.tickets.0.clone());
-        for (server, ticket, channel) in rooms.due(now).await? {
-            let item = self.sweep_one(&server, &ticket, &channel, now);
-            if tokio::time::timeout(Duration::from_secs(90), item)
-                .await
-                .is_err()
-            {
-                tracing::warn!(ticket = %ticket, "retention work item timed out");
+        if self.settings.admins.directory.bot_id().is_none() {
+            return Ok(());
+        }
+        // Rows for other shards or servers must not occupy all eight slots.
+        let mut after = (i64::MIN, String::new(), String::new());
+        let mut processed = 0;
+        'pages: loop {
+            let page = rooms.due(now, &after).await?;
+            let full = page.len() == 8;
+            for (next, server, ticket, channel) in page {
+                after = (next, server.clone(), ticket.clone());
+                let Ok(server_id) = ServerId::parse(&server) else {
+                    continue;
+                };
+                if !self.settings.admins.serves(&server_id)
+                    || self.settings.admins.directory.server(&server_id).is_none()
+                {
+                    continue;
+                }
+                let item = self.sweep_one(&server, &ticket, &channel, now);
+                if tokio::time::timeout(Duration::from_secs(90), item)
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(ticket = %ticket, "retention work item timed out");
+                }
+                processed += 1;
+                if processed == 8 {
+                    break 'pages;
+                }
+            }
+            if !full {
+                break;
             }
         }
         Ok(())
@@ -186,7 +217,7 @@ impl Desk {
             return Ok(());
         };
         if room.config.retention.is_none() {
-            rooms.disarm(server, ticket).await?;
+            rooms.disarm(&scope, &room).await?;
             return Ok(());
         }
         if !rooms.lease(server, ticket, room.revision, now).await? {
@@ -194,15 +225,6 @@ impl Desk {
         }
         let lang = self.settings.languages.lookup(Some(&scope.server)).await;
         lang.scope(async move {
-            match evidence_kind(&self.settings, &self.tickets.0, &scope, &room).await {
-                Evidence::Mismatch => {
-                    rooms.disarm(server, ticket).await?;
-                    tracing::warn!(ticket = %ticket, "retention schedule cancelled: policy or owner changed");
-                    return Ok(());
-                }
-                Evidence::Transient => return Ok(()),
-                Evidence::Valid(_) => {}
-            }
             // Adjacent phases run in the same work item while the proofs
             // hold; the room, the deadline evidence and the policy are
             // reloaded and revalidated between phases so each step acts on
@@ -217,10 +239,14 @@ impl Desk {
                 {
                     return Ok(());
                 }
-                let Evidence::Valid(revision) =
-                    evidence_kind(&self.settings, &self.tickets.0, &scope, &room).await
-                else {
-                    return Ok(());
+                let revision = match evidence_kind(&self.settings, &self.tickets.0, &scope, &room).await {
+                    Evidence::Mismatch => {
+                        rooms.disarm(&scope, &room).await?;
+                        tracing::warn!(ticket = %ticket, "retention schedule cancelled: policy or owner changed");
+                        return Ok(());
+                    }
+                    Evidence::Transient => return Ok(()),
+                    Evidence::Valid(revision) => revision,
                 };
                 let advanced = match room.state.as_str() {
                     "closed" => self.retention_archive(&scope, &room, revision).await?,
@@ -318,9 +344,8 @@ impl Desk {
     /// persisted and both channels verify. An archived row that restarted
     /// before its entry was created gets exactly one unattended creation
     /// here, never when the attempt marker is already 'pending'. A completed
-    /// run that recorded nothing and released its lock proves the history
-    /// cannot be exported: the schedule is disarmed instead of re-reading a
-    /// malformed history every round. Ambiguous outcomes keep
+    /// refusal from unreadable history disarms the schedule; a transient
+    /// read failure leaves it ready for another lease. Ambiguous outcomes keep
     /// pending='export' and stop the pipeline.
     async fn retention_export(&self, scope: &Scope, room: &Room) -> sqlx::Result<bool> {
         let rooms = Rooms(self.tickets.0.clone());
@@ -382,45 +407,40 @@ impl Desk {
             entry: true,
             reserved,
         };
-        let exported =
-            tokio::time::timeout(Duration::from_secs(60), super::transcript::export_run(job))
-                .await
-                .unwrap_or(false);
+        let outcome =
+            tokio::time::timeout(Duration::from_secs(60), super::transcript::export_run(job)).await;
         drop(permit);
-        if exported {
-            return Ok(true);
-        }
-        // A finished run that recorded nothing and released the lock will
-        // never succeed unattended: stop scheduling this ticket.
-        if let Ok(Some(current)) = rooms.find(scope, &room.id).await
-            && current.pending.is_none()
+        if matches!(outcome, Ok(ExportOutcome::Refused))
+            && let Some(current) = rooms.find(scope, &room.id).await?
+            && current.revision == reserved + 1
             && current.exported.is_none()
         {
-            rooms.disarm(scope.server.as_str(), &room.id).await?;
+            rooms.disarm(scope, &current).await?;
             tracing::warn!(ticket = %room.id, "retention schedule cancelled: transcript cannot be exported");
         }
-        Ok(false)
+        Ok(matches!(outcome, Ok(ExportOutcome::Exported)))
     }
 
     /// Timed deletion: the shared verified core re-checks the receipt, the
     /// complete history, the owner, the policy and both channels' rules, then
-    /// reserves under the current template revision. Evidence failures disarm
-    /// the schedule and surface through staff controls; ambiguous deletions
-    /// stay locked forever.
+    /// reserves under the current template revision. Confirmed evidence
+    /// failures disarm the schedule; ambiguous deletions stay locked.
     async fn retention_delete(&self, scope: &Scope, room: &Room) -> sqlx::Result<bool> {
         let rooms = Rooms(self.tickets.0.clone());
         let outcome = self
             .delete_verified(scope, room, DeleteOrigin::Scheduled)
             .await?;
         match outcome {
-            DeleteOutcome::Deleted => Ok(false),
-            DeleteOutcome::RaceLost => Ok(false),
+            DeleteOutcome::Deleted
+            | DeleteOutcome::RaceLost
+            | DeleteOutcome::Deferred
+            | DeleteOutcome::NoBot => Ok(false),
             DeleteOutcome::Ambiguous | DeleteOutcome::FinishLost => {
                 tracing::warn!(ticket = %room.id, "scheduled deletion outcome uncertain: manual verification required");
                 Ok(false)
             }
             _ => {
-                rooms.disarm(scope.server.as_str(), &room.id).await?;
+                rooms.disarm(scope, room).await?;
                 tracing::warn!(ticket = %room.id, "retention schedule cancelled: deletion evidence no longer verifies");
                 Ok(false)
             }
@@ -485,25 +505,47 @@ mod tests {
         )
     }
 
-    async fn feed(directory: torero::ServerCache, ready: &str) {
+    async fn feed(
+        directory: torero::ServerCache,
+        ready: &str,
+    ) -> tokio::sync::mpsc::Sender<String> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let gateway =
             Gateway::with_origin(url.parse().unwrap(), BotToken::parse("fixture").unwrap())
                 .unwrap()
-                .with_server_cache(directory)
-                .with_server_snapshots();
+                .with_server_cache(directory.clone());
         tokio::spawn(async move {
             let _ = gateway.listen(|_| async {}).await;
         });
         let ready = ready.to_owned();
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(4);
         tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             let mut socket = accept_async(stream).await.unwrap();
-            let _ = socket.send(WsMessage::text(ready)).await;
-            while socket.next().await.is_some() {}
+            socket.send(WsMessage::text(ready)).await.unwrap();
+            loop {
+                tokio::select! {
+                    update = rx.recv() => match update {
+                        Some(update) => socket.send(WsMessage::text(update)).await.unwrap(),
+                        None => break,
+                    },
+                    message = socket.next() => if message.is_none() { break },
+                }
+            }
         });
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        wait_for(|| directory.status() == torero::CacheStatus::Ready).await;
+        tx
+    }
+
+    async fn wait_for(mut condition: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !condition() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
     }
 
     fn config_with_retention(hours: i64) -> RoomConfig {
@@ -628,7 +670,7 @@ mod tests {
 
     async fn schedule_row(pool: &sqlx::AnyPool) -> (String, Option<i64>, Option<String>) {
         let row = sqlx::query(
-            "SELECT state,delete_after,pending FROM ticket_channels WHERE ticket_id='t1'",
+            "SELECT state,delete_after,pending FROM ticket_channels WHERE server_id='10' AND ticket_id='t1'",
         )
         .fetch_one(pool)
         .await
@@ -640,19 +682,26 @@ mod tests {
         )
     }
 
-    async fn harness(owner: &str) -> (Desk, sqlx::AnyPool, MockServer) {
+    async fn harness(
+        owner: &str,
+    ) -> (
+        Desk,
+        sqlx::AnyPool,
+        MockServer,
+        tokio::sync::mpsc::Sender<String>,
+    ) {
         let api = MockServer::start().await;
         let app = app_config(Some(&api.uri()));
         let settings = Arc::new(app_config(None).servers.unwrap());
         let directory = settings.admins.directory.clone();
-        feed(directory, &ready(owner)).await;
+        let updates = feed(directory, &ready(owner)).await;
         let store = crate::app::greetings::store::Store::open("sqlite::memory:")
             .await
             .unwrap();
         let pool = store.pool();
         let client = Client::with_origin(app.base_url, app.token).unwrap();
         let desk = desk(&settings, pool.clone(), client);
-        (desk, pool, api)
+        (desk, pool, api, updates)
     }
 
     fn no_deletes(requests: &[wiremock::Request]) -> bool {
@@ -663,7 +712,7 @@ mod tests {
 
     #[tokio::test]
     async fn sweep_deletes_exactly_once_when_evidence_holds() {
-        let (desk, pool, api) = harness("20").await;
+        let (desk, pool, api, _updates) = harness("20").await;
         let config = config_with_retention(1);
         seed(&pool, &config, None, &transcript_text(&config)).await;
         mount_evidence(&api).await;
@@ -690,8 +739,191 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn overdue_closed_ticket_restarts_archives_exports_and_deletes() {
+        use crate::app::greetings::store::Store;
+
+        let api = MockServer::start().await;
+        let file = std::env::temp_dir().join(format!(
+            "quesadilla-retention-{}-{}.sqlite3",
+            std::process::id(),
+            api.address().port()
+        ));
+        assert!(!file.exists());
+        let url = format!("sqlite://{}?mode=rwc", file.display());
+        let config = config_with_retention(1);
+        let store = Store::open(&url).await.unwrap();
+        let pool = store.pool();
+        seed(&pool, &config, None, &transcript_text(&config)).await;
+        sqlx::query("UPDATE ticket_channels SET state='closed',archive_channel=NULL,transcript=NULL,exported=NULL,export_destination=NULL")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        drop(store);
+
+        let app = app_config(Some(&api.uri()));
+        let settings = Arc::new(app_config(None).servers.unwrap());
+        let directory = settings.admins.directory.clone();
+        let mut initial: serde_json::Value = serde_json::from_str(&ready("20")).unwrap();
+        let channels = initial["d"]["servers"][0]["channels"]
+            .as_array_mut()
+            .unwrap();
+        channels.pop().unwrap();
+        channels[2]["overwrites"][1]["allow"] = json!("66560");
+        channels[2]["overwrites"][1]["deny"] = json!("2048");
+        let updates = feed(directory.clone(), &initial.to_string()).await;
+        let store = Store::open(&url).await.unwrap();
+        let pool = store.pool();
+        let desk = Arc::new(desk(
+            &settings,
+            pool.clone(),
+            Client::with_origin(app.base_url, app.token).unwrap(),
+        ));
+        let now = session::now();
+        let (state, due, pending) = schedule_row(&pool).await;
+        assert_eq!(state, "closed");
+        assert!(due.unwrap() < now);
+        assert_eq!(pending, None);
+
+        let fresh: serde_json::Value = serde_json::from_str(&ready("20")).unwrap();
+        let server = &fresh["d"]["servers"][0];
+        Mock::given(method("PUT"))
+            .and(path("/api/v1/channels/900/overwrites/42"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/servers/10/channels"))
+            .respond_with(ResponseTemplate::new(201).set_body_json(&server["channels"][3]))
+            .expect(1)
+            .mount(&api)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/channels/910/messages"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"id":"911","channel_id":"910"})),
+            )
+            .expect(2)
+            .mount(&api)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/channels/910/files"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"920"})))
+            .expect(1)
+            .mount(&api)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path("/api/v1/channels/900"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&api)
+            .await;
+        mount_evidence(&api).await;
+
+        start(Arc::downgrade(&desk));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let entry: Option<String> = sqlx::query_scalar(
+                    "SELECT archive_channel FROM ticket_channels WHERE server_id='10'",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                if entry.as_deref() == Some("910") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        wait_for(|| Arc::strong_count(&desk) == 1).await;
+        assert_eq!(schedule_row(&pool).await, ("archived".into(), due, None));
+        assert!(no_deletes(&api.received_requests().await.unwrap()));
+        updates
+            .send(json!({"t":"SERVER_UPDATE","d":server}).to_string())
+            .await
+            .unwrap();
+        wait_for(|| {
+            directory
+                .server(&ServerId::parse("10").unwrap())
+                .is_some_and(|snapshot| {
+                    snapshot
+                        .channel_description(&MatadorId::parse("910").unwrap())
+                        .is_some()
+                })
+        })
+        .await;
+        let lease_end: i64 = sqlx::query_scalar("SELECT cleanup_next FROM ticket_channels")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        desk.sweep_due(lease_end).await.unwrap();
+        assert_eq!(schedule_row(&pool).await, ("removed".into(), None, None));
+        api.verify().await;
+        pool.close().await;
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[tokio::test]
+    async fn sweep_skips_unserved_tickets_retries_read_then_accepts_delete_404() {
+        let (desk, pool, api, _updates) = harness("20").await;
+        let config = config_with_retention(1);
+        seed(&pool, &config, None, &transcript_text(&config)).await;
+        for server in 11..=18 {
+            sqlx::query(
+                "INSERT INTO ticket_channels(server_id,ticket_id,requester,case_number,subject,body,topic,settings,staff_role,channel_id,panel_id,state,revision,updated_at,delete_after,cleanup_next)
+                 SELECT $1,ticket_id,requester,case_number,subject,body,topic,settings,staff_role,channel_id,panel_id,state,revision,updated_at,delete_after-1,cleanup_next-1
+                 FROM ticket_channels WHERE server_id='10'",
+            )
+            .bind(server.to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let unavailable = Mock::given(method("GET"))
+            .and(path("/api/v1/channels/910/messages"))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(1)
+            .mount_as_scoped(&api)
+            .await;
+        desk.sweep_due(session::now()).await.unwrap();
+        let (state, due, pending) = schedule_row(&pool).await;
+        assert_eq!(state, "archived");
+        assert!(due.is_some());
+        assert_eq!(pending, None);
+        assert!(no_deletes(&api.received_requests().await.unwrap()));
+        drop(unavailable);
+        mount_evidence(&api).await;
+        let lease_end: i64 =
+            sqlx::query_scalar("SELECT cleanup_next FROM ticket_channels WHERE server_id='10'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let rate_limited = Mock::given(method("DELETE"))
+            .and(path("/api/v1/channels/900"))
+            .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "90"))
+            .expect(1)
+            .mount_as_scoped(&api)
+            .await;
+        desk.sweep_due(lease_end).await.unwrap();
+        assert_eq!(schedule_row(&pool).await, ("archived".into(), due, None));
+        drop(rate_limited);
+        Mock::given(method("DELETE"))
+            .and(path("/api/v1/channels/900"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&api)
+            .await;
+        desk.sweep_due(lease_end + 120).await.unwrap();
+        assert_eq!(schedule_row(&pool).await, ("removed".into(), None, None));
+        api.verify().await;
+    }
+
+    #[tokio::test]
     async fn sweep_stops_and_disarms_when_template_no_longer_matches() {
-        let (desk, pool, api) = harness("20").await;
+        let (desk, pool, api, _updates) = harness("20").await;
         let config = config_with_retention(1);
         let mut drifted = config.clone();
         drifted.prefix = "drifted".into();
@@ -709,7 +941,7 @@ mod tests {
 
     #[tokio::test]
     async fn sweep_stops_and_disarms_when_history_changed() {
-        let (desk, pool, api) = harness("20").await;
+        let (desk, pool, api, _updates) = harness("20").await;
         let config = config_with_retention(1);
         seed(&pool, &config, None, "corrupted").await;
         mount_evidence(&api).await;
@@ -725,7 +957,7 @@ mod tests {
 
     #[tokio::test]
     async fn sweep_stops_and_disarms_when_owner_changed() {
-        let (desk, pool, api) = harness("21").await;
+        let (desk, pool, api, _updates) = harness("21").await;
         let config = config_with_retention(1);
         seed(&pool, &config, None, &transcript_text(&config)).await;
         mount_evidence(&api).await;

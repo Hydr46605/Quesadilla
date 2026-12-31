@@ -817,17 +817,22 @@ impl Rooms {
         Ok(())
     }
 
-    /// One server page of due tickets for the retention sweep, oldest first.
-    /// Rows already locked by a transition or without a source channel never
-    /// enter the unattended pipeline.
-    pub async fn due(&self, now: i64) -> Result<Vec<(String, String, String)>> {
-        sqlx::query_as::<_, (String, String, String)>(
-            "SELECT server_id,ticket_id,channel_id FROM ticket_channels
+    pub async fn due(
+        &self,
+        now: i64,
+        after: &(i64, String, String),
+    ) -> Result<Vec<(i64, String, String, String)>> {
+        sqlx::query_as(
+            "SELECT cleanup_next,server_id,ticket_id,channel_id FROM ticket_channels
              WHERE cleanup_next<=$1 AND delete_after<=$1 AND pending IS NULL
              AND state IN ('closed','archived') AND channel_id IS NOT NULL
+             AND (cleanup_next,server_id,ticket_id)>($2,$3,$4)
              ORDER BY cleanup_next,server_id,ticket_id LIMIT 8",
         )
         .bind(now)
+        .bind(after.0)
+        .bind(&after.1)
+        .bind(&after.2)
         .fetch_all(&self.0)
         .await
     }
@@ -839,7 +844,7 @@ impl Rooms {
             "UPDATE ticket_channels SET cleanup_next=$1
              WHERE server_id=$2 AND ticket_id=$3 AND revision=$4 AND delete_after<=$5 AND cleanup_next<=$5 AND pending IS NULL",
         )
-        .bind(now + 120)
+        .bind(now.max(session::now()) + 120)
         .bind(server)
         .bind(ticket)
         .bind(revision)
@@ -851,13 +856,28 @@ impl Rooms {
 
     /// Disarm one ticket without touching anything else, used when the policy
     /// or ownership evidence no longer matches the approved schedule.
-    pub async fn disarm(&self, server: &str, ticket: &str) -> Result<()> {
+    pub async fn disarm(&self, scope: &Scope, room: &Room) -> Result<()> {
         sqlx::query(
             "UPDATE ticket_channels SET delete_after=NULL,cleanup_next=NULL
-             WHERE server_id=$1 AND ticket_id=$2",
+             WHERE server_id=$1 AND ticket_id=$2 AND revision=$3 AND pending IS NULL",
         )
-        .bind(server)
-        .bind(ticket)
+        .bind(scope.server.as_str())
+        .bind(&room.id)
+        .bind(room.revision)
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn defer_delete(&self, scope: &Scope, room: &Room, revision: i64) -> Result<()> {
+        sqlx::query(
+            "UPDATE ticket_channels SET pending=NULL,revision=revision+1,updated_at=$1
+             WHERE server_id=$2 AND ticket_id=$3 AND revision=$4 AND pending='delete'",
+        )
+        .bind(session::now())
+        .bind(scope.server.as_str())
+        .bind(&room.id)
+        .bind(revision)
         .execute(&self.0)
         .await?;
         Ok(())
