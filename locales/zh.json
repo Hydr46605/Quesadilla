@@ -489,7 +489,7 @@
   "Matador filters messages directly. Select a filter to review a change.": "Matador 直接过滤消息。选择过滤器预览更改。",
   "Matador image/GIF key or link, or none": "Matador 图片/GIF 键或链接，或 none",
   "Matador media link or key": "Matador 媒体链接或密钥",
-  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually, or reopen and close the ticket to reschedule.": "Matador 已三次对自动删除限流。请使用下方的“删除频道”手动删除，或重新打开并关闭工单以重新安排。",
+  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually.": "Matador 已三次对自动删除限流。请使用下方的“删除频道”手动删除。",
   "Matador refused the publication. The configuration is saved and paused.": "Matador拒绝发表。配置已保存并暂停。",
   "Matador refused the repair.": "Matador拒绝修理。",
   "Maybe later": "稍后再说",

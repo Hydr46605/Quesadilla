@@ -489,7 +489,7 @@
   "Matador filters messages directly. Select a filter to review a change.": "Matadorが直接処理します。変更するフィルターを選んでください。",
   "Matador image/GIF key or link, or none": "Matador の画像/GIFキーまたはリンク、または none",
   "Matador media link or key": "Matadorメディアのリンクかキー",
-  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually, or reopen and close the ticket to reschedule.": "Matador により自動削除が三回レート制限されました。下の「チャンネルを削除」で手動削除するか、チケットを再開して閉じ直すと再スケジュールされます。",
+  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually.": "Matador により自動削除が三回レート制限されました。下の「チャンネルを削除」で手動削除してください。",
   "Matador refused the publication. The configuration is saved and paused.": "Matadorは出版を拒否した。設定が保存され、一時停止されます。",
   "Matador refused the repair.": "Matadorは修理を拒否した。",
   "Maybe later": "後で",

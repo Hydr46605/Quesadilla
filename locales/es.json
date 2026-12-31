@@ -489,7 +489,7 @@
   "Matador filters messages directly. Select a filter to review a change.": "Matador filtra los mensajes. Elige un filtro para revisar un cambio.",
   "Matador image/GIF key or link, or none": "Clave o enlace de imagen/GIF de Matador, o none",
   "Matador media link or key": "Enlace o clave de Matador",
-  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually, or reopen and close the ticket to reschedule.": "Matador limitó la eliminación automática tres veces. Usa Eliminar canal abajo para quitarlo manualmente, o reabre y cierra el ticket para reprogramarla.",
+  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually.": "Matador limitó la eliminación automática tres veces. Usa Eliminar canal abajo para quitarlo manualmente.",
   "Matador refused the publication. The configuration is saved and paused.": "Matador rechazó la publicación. La configuración se guarda y se pausa.",
   "Matador refused the repair.": "Matador rechazó la reparación.",
   "Maybe later": "Más tarde",

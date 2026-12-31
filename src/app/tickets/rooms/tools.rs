@@ -960,8 +960,8 @@ impl Desk {
                             "Rimozione automatica sospesa",
                         ))
                         .text(tr(
-                            "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually, or reopen and close the ticket to reschedule.",
-                            "Matador ha limitato tre volte la rimozione automatica. Usa Elimina canale qui sotto per rimuoverlo manualmente, oppure riapri e richiudi il ticket per ripianificarla.",
+                            "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually.",
+                            "Matador ha limitato tre volte la rimozione automatica. Usa Elimina canale qui sotto per rimuoverlo manualmente.",
                         )),
                 );
             }

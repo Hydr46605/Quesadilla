@@ -489,7 +489,7 @@
   "Matador filters messages directly. Select a filter to review a change.": "Matador संदेश फ़िल्टर करता है। बदलाव देखने के लिए फ़िल्टर चुनें।",
   "Matador image/GIF key or link, or none": "Matador छवि/GIF कुंजी या लिंक, या none",
   "Matador media link or key": "Matador मीडिया लिंक या कुंजी",
-  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually, or reopen and close the ticket to reschedule.": "Matador ने स्वचालित हटाने को तीन बार सीमित किया। इसे मैन्युअल रूप से हटाने के लिए नीचे चैनल हटाएं का उपयोग करें, या पुनः शेड्यूल करने के लिए टिकट फिर से खोलें और बंद करें।",
+  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually.": "Matador ने स्वचालित हटाने को तीन बार सीमित किया। इसे मैन्युअल रूप से हटाने के लिए नीचे चैनल हटाएं का उपयोग करें।",
   "Matador refused the publication. The configuration is saved and paused.": "Matador ने प्रकाशन से इनकार कर दिया। कॉन्फ़िगरेशन सहेजा गया है और रोका गया है.",
   "Matador refused the repair.": "Matador ने मरम्मत से इनकार कर दिया।",
   "Maybe later": "बाद में",

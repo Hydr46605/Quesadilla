@@ -489,7 +489,7 @@
   "Matador filters messages directly. Select a filter to review a change.": "Повідомлення фільтрує Matador. Виберіть фільтр для перегляду змін.",
   "Matador image/GIF key or link, or none": "Ключ або посилання зображення/GIF Matador або none",
   "Matador media link or key": "Посилання або ключ медіа Matador",
-  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually, or reopen and close the ticket to reschedule.": "Matador тричі обмежив автовидалення. Скористайтеся «Видалити канал» нижче для ручного видалення або відкрийте й закрийте тікет знову для повторного планування.",
+  "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually.": "Matador тричі обмежив автовидалення. Скористайтеся «Видалити канал» нижче для ручного видалення.",
   "Matador refused the publication. The configuration is saved and paused.": "Matador відмовився від публікації. Конфігурацію збережено та призупинено.",
   "Matador refused the repair.": "Matador відмовився від ремонту.",
   "Maybe later": "Пізніше",
