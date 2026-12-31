@@ -233,14 +233,8 @@ impl Guard {
         let graph = Graph::load(&self.pool, &scope.server).await?;
         match name {
             "mass" if ctx.is_command() => self.mass(ctx, &scope, &graph).await,
-            "lockdown" => Ok(self
-                .settings
-                .navigation
-                .private_page(ctx, self.lockdown(ctx, &scope, &graph).await?)),
-            "guard" if arg == "lock" => Ok(self
-                .settings
-                .navigation
-                .private_page(ctx, self.lockdown(ctx, &scope, &graph).await?)),
+            "lockdown" => self.lockdown(ctx, &scope, &graph).await,
+            "guard" if arg == "lock" => self.lockdown(ctx, &scope, &graph).await,
             "guard"
                 if arg.starts_with("log:")
                     && (self.owner(ctx, &scope)

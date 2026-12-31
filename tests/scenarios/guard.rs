@@ -1189,6 +1189,62 @@ async fn security_log_updates_in_place_before_the_next_private_page_retires_it()
     );
 }
 
+#[tokio::test]
+async fn lockdown_reviews_and_receipts_are_not_retired_as_navigation() {
+    let http = MockServer::start().await;
+    let file = format!(
+        "lockdown-navigation-{}-{}.sqlite3",
+        std::process::id(),
+        http.address().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let database = format!("sqlite://{file}?mode=rwc");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    Mock::given(method("PATCH"))
+        .and(path("/api/v1/servers/10/roles/10"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&http)
+        .await;
+    let run = async {
+        let mut socket = start(&listener).await;
+        grant(&http, &mut socket, 1, 0, "lockdown").await;
+        let review = answer(&http, &mut socket, event(4, "lockdown", "21", "6")).await;
+        assert_eq!(review["buttons"][1]["id"], "guard:apply:4", "{review}");
+        let security = answer(&http, &mut socket, event(5, "guard", "21", "6")).await;
+        assert_eq!(security["private"], true, "{security}");
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let before_apply = http.received_requests().await.unwrap();
+        assert!(
+            before_apply.iter().all(|r| {
+                r.method.as_str() != "DELETE" || r.url.path() != "/api/v1/interactions/4/fixture"
+            }),
+            "an active lockdown review is not disposable navigation: {before_apply:?}"
+        );
+        let receipt = answer(&http, &mut socket, event(6, "guard:apply:4", "21", "6")).await;
+        assert_eq!(receipt["update"], true, "{receipt}");
+        let next = answer(&http, &mut socket, event(7, "guard", "21", "6")).await;
+        assert_eq!(next["private"], true, "{next}");
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        Ok(())
+    };
+    timeout(
+        TIMEOUT,
+        run_with_settings(&http, &listener, None, run, Some(("10:20", &database))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    remove_fixture(&file).await;
+    let requests = http.received_requests().await.unwrap();
+    assert!(
+        requests.iter().all(|r| {
+            r.method.as_str() != "DELETE" || r.url.path() != "/api/v1/interactions/4/fixture"
+        }),
+        "the in-place lockdown receipt must remain visible: {requests:?}"
+    );
+}
+
 /// The ticket root command, the faq command and a rapid burst of navigation
 /// clicks all flow through the same retirement queue: every superseded page
 /// is withdrawn exactly once, concurrently, well inside the interaction
