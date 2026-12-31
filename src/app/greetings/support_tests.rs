@@ -724,4 +724,10 @@ async fn checklist_language_button_returns_to_welcome_and_switches_language() {
             .starts_with("Cosa ti serve?"),
         "{italian}"
     );
+    let saved: String =
+        sqlx::query_scalar("SELECT language FROM server_language WHERE server_id='10'")
+            .fetch_one(&store.pool())
+            .await
+            .unwrap();
+    assert_eq!(saved, "it");
 }
