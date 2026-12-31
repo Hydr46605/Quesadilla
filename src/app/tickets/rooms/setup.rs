@@ -1,4 +1,4 @@
-use torero::components::Card;
+use torero::components::{Card, Menu, MenuChoice};
 use torero::ids::MatadorId;
 use torero::{Context, Reply};
 
@@ -28,6 +28,21 @@ fn explain() -> &'static str {
         "Each ticket gets a private channel. The bot needs Manage channels and Manage roles; the Server members toggle must stay on. The staff role reads every channel, including archives.",
         "Ogni ticket ha un canale privato. Il bot richiede Gestione canali e Gestione ruoli; l'interruttore Membri del server deve restare attivo. Il ruolo staff legge ogni canale, archivio incluso.",
     )
+}
+
+fn retention_menu(nonce: &str) -> Menu {
+    let choices = [0, 1, 24, 168]
+        .into_iter()
+        .map(|h| {
+            MenuChoice::new(h.to_string(), super::retention_label(h)).expect("retention choice")
+        })
+        .collect();
+    Menu::new(
+        ui::component(&format!("desk:room:retention:{nonce}")),
+        Some(tr("Automatic removal", "Rimozione automatica").into()),
+        choices,
+    )
+    .expect("retention menu")
 }
 
 fn slug_hint() -> &'static str {
@@ -252,43 +267,14 @@ impl Desk {
                 let next = ctx.interaction_id().as_str().to_owned();
                 Ok(self.room_destination(scope, &next, page))
             }
-            ["retention", nonce, hours] => {
-                let Ok(hours) = hours.parse::<i64>() else {
+            ["retention", nonce] if ctx.kind() == Some(InteractionKind::Menu) => {
+                let [value] = ctx.values() else {
                     return Ok(session::stale());
                 };
-                if !matches!(hours, 0 | 1 | 24 | 168) {
-                    return Ok(session::stale());
-                }
-                let Some(setup) = self.pending.take(scope, nonce).await else {
-                    return Ok(session::stale());
-                };
-                let Prompt::RoomSetup(mut picked) = setup else {
-                    return Ok(session::stale());
-                };
-                if hours > 0 {
-                    picked.hours = hours;
-                    if let Some(reason) = self.retention_block_reason(scope, &picked) {
-                        return Ok(back(ui::note(
-                            tr(
-                                "Automatic removal unavailable",
-                                "Rimozione automatica non disponibile",
-                            ),
-                            reason,
-                        )));
-                    }
-                } else {
-                    picked.hours = 0;
-                }
-                let done = picked.clone();
-                if !self
-                    .pending
-                    .offer(scope, ctx, Prompt::RoomSetup(picked))
-                    .await
-                {
-                    return Ok(session::stale());
-                }
-                Ok(self.room_summary(scope, &done, ctx.interaction_id().as_str()))
+                self.pick_retention(ctx, scope, nonce, value).await
             }
+            // Temporary fallback for in-flight pre-2.18 button cards; remove in 2.18.0.
+            ["retention", nonce, hours] => self.pick_retention(ctx, scope, nonce, hours).await,
             ["noarchive", nonce] | ["mode", nonce] => {
                 let Some(setup) = self.pending.take(scope, nonce).await else {
                     return Ok(session::stale());
@@ -454,13 +440,13 @@ impl Desk {
             ),
             self.settings.ticket_desk_scene(),
         );
-        picker::menu(
+        back(picker::menu(
             reply,
             items,
             tr("Choose a category", "Scegli una categoria"),
             &format!("desk:room:cat:{nonce}"),
             page,
-        )
+        ))
     }
 
     fn room_destination(&self, scope: &Scope, nonce: &str, page: usize) -> Reply {
@@ -482,7 +468,7 @@ impl Desk {
             ),
             self.settings.ticket_desk_scene(),
         );
-        picker::menu(
+        back(picker::menu(
             reply,
             items,
             tr(
@@ -491,7 +477,7 @@ impl Desk {
             ),
             &format!("desk:room:destination:{nonce}"),
             page,
-        )
+        ))
     }
 
     fn room_roles(&self, scope: &Scope, nonce: &str, page: usize) -> Reply {
@@ -513,13 +499,13 @@ impl Desk {
             ),
             self.settings.ticket_desk_scene(),
         );
-        picker::menu(
+        back(picker::menu(
             reply,
             items,
             tr("Choose the staff role", "Scegli il ruolo staff"),
             &format!("desk:room:role:{nonce}"),
             page,
-        )
+        ))
     }
 
     fn room_summary(&self, scope: &Scope, setup: &RoomSetup, nonce: &str) -> Reply {
@@ -635,23 +621,7 @@ impl Desk {
                 tr("Cancel", "Annulla"),
             ));
         if self.retention_block_reason(scope, setup).is_none() {
-            reply = reply
-                .with_button(ui::button(
-                    &format!("desk:room:retention:{nonce}:0"),
-                    tr("Removal: off", "Rimozione: disattiva"),
-                ))
-                .with_button(ui::button(
-                    &format!("desk:room:retention:{nonce}:1"),
-                    tr("Removal: 1 hour", "Rimozione: 1 ora"),
-                ))
-                .with_button(ui::button(
-                    &format!("desk:room:retention:{nonce}:24"),
-                    tr("Removal: 1 day", "Rimozione: 1 giorno"),
-                ))
-                .with_button(ui::button(
-                    &format!("desk:room:retention:{nonce}:168"),
-                    tr("Removal: 7 days", "Rimozione: 7 giorni"),
-                ));
+            reply = reply.with_menu(retention_menu(nonce));
         }
         if setup.archive_category.is_some() {
             reply = reply.with_button(ui::button(
@@ -660,6 +630,50 @@ impl Desk {
             ));
         }
         reply
+    }
+
+    async fn pick_retention(
+        &self,
+        ctx: &Context,
+        scope: &Scope,
+        nonce: &str,
+        value: &str,
+    ) -> sqlx::Result<Reply> {
+        let Ok(hours) = value.parse::<i64>() else {
+            return Ok(session::stale());
+        };
+        if !matches!(hours, 0 | 1 | 24 | 168) {
+            return Ok(session::stale());
+        }
+        let Some(setup) = self.pending.take(scope, nonce).await else {
+            return Ok(session::stale());
+        };
+        let Prompt::RoomSetup(mut picked) = setup else {
+            return Ok(session::stale());
+        };
+        if hours > 0 {
+            picked.hours = hours;
+            if let Some(reason) = self.retention_block_reason(scope, &picked) {
+                return Ok(back(ui::note(
+                    tr(
+                        "Automatic removal unavailable",
+                        "Rimozione automatica non disponibile",
+                    ),
+                    reason,
+                )));
+            }
+        } else {
+            picked.hours = 0;
+        }
+        let done = picked.clone();
+        if !self
+            .pending
+            .offer(scope, ctx, Prompt::RoomSetup(picked))
+            .await
+        {
+            return Ok(session::stale());
+        }
+        Ok(self.room_summary(scope, &done, ctx.interaction_id().as_str()))
     }
 
     /// Why retention cannot be enabled on this draft, or None when every
@@ -830,10 +844,10 @@ impl Desk {
             .filter(|p| valid_prefix(p))
             .map(str::to_owned);
         let Some(prefix) = valid else {
-            return Ok(ui::note(
+            return Ok(back(ui::note(
                 tr("Invalid prefix", "Prefisso non valido"),
                 slug_hint(),
-            ));
+            )));
         };
         setup.prefix = Some(prefix);
         if !self

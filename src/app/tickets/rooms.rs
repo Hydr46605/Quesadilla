@@ -53,6 +53,17 @@ pub fn valid_prefix(value: &str) -> bool {
         && !value.ends_with('-')
 }
 
+/// Human-readable label for a configured automatic-removal delay.
+pub(super) fn retention_label(hours: i64) -> &'static str {
+    use crate::app::language::tr;
+    match hours {
+        1 => tr("1 hour after closing", "1 ora dopo la chiusura"),
+        24 => tr("1 day after closing", "1 giorno dopo la chiusura"),
+        168 => tr("7 days after closing", "7 giorni dopo la chiusura"),
+        _ => tr("Off (kept indefinitely)", "Disattiva (conservati sempre)"),
+    }
+}
+
 impl super::Desk {
     /// Every `desk:room:` interaction, dispatched before any legacy route.
     pub async fn route_room(
@@ -85,7 +96,7 @@ impl super::Desk {
             // Menu kinds only for the paginated pickers, forms never, buttons
             // for everything else.
             let kind_ok = match args.first() {
-                Some(&"cat" | &"role" | &"destination") => matches!(
+                Some(&"cat" | &"role" | &"destination" | &"retention") => matches!(
                     ctx.kind(),
                     Some(InteractionKind::Menu | InteractionKind::Button)
                 ),

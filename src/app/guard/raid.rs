@@ -1,5 +1,5 @@
-use torero::components::Card;
-use torero::events::MemberEvent;
+use torero::components::{Card, Menu, MenuChoice};
+use torero::events::{InteractionKind, MemberEvent};
 
 use super::*;
 
@@ -98,6 +98,26 @@ pub(crate) fn paused() -> Reply {
     )
 }
 
+fn raid_menu(off: &str) -> Menu {
+    let choices = [0, 5, 10, 20]
+        .into_iter()
+        .map(|n| {
+            let label = if n == 0 {
+                off.to_string()
+            } else {
+                format!("{n} / 20 s")
+            };
+            MenuChoice::new(n.to_string(), label).expect("raid choice")
+        })
+        .collect();
+    Menu::new(
+        ui::component("guard:raid"),
+        Some("Anti-raid".into()),
+        choices,
+    )
+    .expect("raid menu")
+}
+
 fn protection() -> &'static str {
     tr(
         "Distinct joins in 20 s pause greetings, new tickets and role grants for 5 min. No automatic bans.",
@@ -124,7 +144,13 @@ impl Guard {
         let owner = self.owner(ctx, scope);
         let can = |p| g.allows(&self.settings, ctx.ids(), p);
         let manage = owner || can(Power::Raid);
-        if let Some(value) = arg.strip_prefix("raid:") {
+        // Temporary fallback for in-flight pre-2.18 button cards; remove in 2.18.0.
+        let selected = if arg == "raid" && ctx.kind() == Some(InteractionKind::Menu) {
+            ctx.values().first().map(String::as_str)
+        } else {
+            arg.strip_prefix("raid:")
+        };
+        if let Some(value) = selected {
             let Ok(n @ (0 | 5 | 10 | 20)) = value.parse::<i64>() else {
                 return Ok(session::stale());
             };
@@ -178,14 +204,7 @@ impl Guard {
                 .expect("validated guard picture"),
         );
         if manage {
-            for n in [5, 10, 20, 0] {
-                let name = if n == 0 {
-                    off.to_string()
-                } else {
-                    format!("{n} / 20 s")
-                };
-                reply = reply.with_button(ui::button(&format!("guard:raid:{n}"), &name));
-            }
+            reply = reply.with_menu(raid_menu(off));
         }
         if owner || can(Power::Log) {
             reply = reply.with_button(ui::button(
