@@ -696,3 +696,32 @@ async fn instant_utilities_validate_limits_without_storage() {
         Some("Heads" | "Tails")
     ));
 }
+
+#[tokio::test]
+async fn checklist_language_button_returns_to_welcome_and_switches_language() {
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let mut servers = config(None).servers.unwrap();
+    servers.admins.public = true;
+    let mut router = Router::new();
+    Panel::register(&mut router, store.clone(), Arc::new(servers)).unwrap();
+
+    let welcome = route(&router, interaction(1, "setup")).await;
+    assert!(welcome.to_string().contains("English"), "{welcome}");
+    let choose = route(&router, click(2, &welcome, "English")).await;
+    assert!(
+        choose["cards"][0]["title"]
+            .as_str()
+            .unwrap()
+            .starts_with("What do you need?")
+    );
+    let back = route(&router, click(3, &choose, "Language")).await;
+    assert!(back.to_string().contains("Italiano"), "{back}");
+    let italian = route(&router, click(4, &back, "Italiano")).await;
+    assert!(
+        italian["cards"][0]["title"]
+            .as_str()
+            .unwrap()
+            .starts_with("Cosa ti serve?"),
+        "{italian}"
+    );
+}

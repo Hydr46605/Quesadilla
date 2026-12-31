@@ -1938,3 +1938,139 @@ async fn retention_setup_close_arms_and_staff_reopen_cancels() {
         "reopening must cancel the deletion schedule"
     );
 }
+
+#[tokio::test]
+async fn retention_menu_selects_and_rejects_invalid_delays() {
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let api = MockServer::start().await;
+    let (router, _tx, _cache) = fed_router_owner(&store, &api).await;
+
+    // Walk room setup to the summary card with transcript + separate archive category.
+    let cats = route(&router, event(1, "desk:room:begin", "20")).await;
+    let cat_menu = cats["menus"][0]["id"].as_str().unwrap().to_owned();
+    let roles = route(&router, menu(2, &cat_menu, "20", "50")).await;
+    let role_menu = roles["menus"][0]["id"].as_str().unwrap().to_owned();
+    let summary = route(&router, menu(3, &role_menu, "20", "60")).await;
+    let _mode = route(&router, event(4, "desk:room:mode:3", "20")).await;
+    let dest = route(&router, event(5, "desk:room:destination:4:0", "20")).await;
+    let dest_menu = dest["menus"][0]["id"].as_str().unwrap().to_owned();
+    let archive_id = dest["menus"][0]["choices"][0]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let enabled = route(&router, menu(6, &dest_menu, "20", &archive_id)).await;
+
+    // Summary uses a native menu for automatic removal instead of a button row.
+    let menu_id = enabled["menus"][0]["id"].as_str().unwrap_or("");
+    assert_eq!(menu_id, "desk:room:retention:6", "{enabled}");
+    assert!(!summary.to_string().contains("Removal: 1 day"));
+
+    // Invalid menu value is rejected without crashing or mutating.
+    let stale = route(&router, menu(7, "desk:room:retention:6", "20", "99")).await;
+    assert!(stale.to_string().contains("Refresh required"), "{stale}");
+
+    // Valid menu value ("24") updates the summary to 1 day after closing.
+    let updated = route(&router, menu(8, "desk:room:retention:6", "20", "24")).await;
+    assert!(
+        updated.to_string().contains("1 day after closing"),
+        "{updated}"
+    );
+}
+
+#[tokio::test]
+async fn ticket_panel_color_footer_and_localized_keywords_round_trip() {
+    let store = Store::open("sqlite::memory:").await.unwrap();
+    let api = MockServer::start().await;
+    let (router, _tx, _cache) = fed_router_owner(&store, &api).await;
+
+    // Invalid color is rejected with a back button to ticket settings.
+    let color_form = route(&router, event(1, "desk:edit:color", "20")).await;
+    assert_eq!(color_form["form"]["id"], "desk:submit:1");
+    let mut bad_color = event(2, "desk:submit:1", "20");
+    bad_color["kind"] = json!("form");
+    bad_color["options"] = json!({"value": "not-a-color"});
+    let rejected = route(&router, bad_color).await;
+    assert_eq!(rejected["cards"][0]["title"], "Check the color");
+    assert!(rejected.to_string().contains("desk:settings"));
+
+    // Valid hex color saves and appears in settings and preview.
+    route(&router, event(3, "desk:edit:color", "20")).await;
+    let mut good_color = event(4, "desk:submit:3", "20");
+    good_color["kind"] = json!("form");
+    good_color["options"] = json!({"value": "#8A7CFF"});
+    let saved = route(&router, good_color).await;
+    assert!(saved.to_string().contains("#8a7cff"), "{saved}");
+
+    // Empty color submission does not wipe the saved color.
+    route(&router, event(5, "desk:edit:color", "20")).await;
+    let mut empty_color = event(6, "desk:submit:5", "20");
+    empty_color["kind"] = json!("form");
+    empty_color["options"] = json!({"value": "   "});
+    let rejected_empty = route(&router, empty_color).await;
+    assert_eq!(rejected_empty["cards"][0]["title"], "Check the color");
+    let preview = route(&router, event(7, "desk:edit:preview", "20")).await;
+    assert_eq!(preview["cards"][0]["color"], "#8a7cff", "{preview}");
+
+    // Custom footer appears on the header card while keeping the security warning on the menu card.
+    route(&router, event(8, "desk:edit:footer", "20")).await;
+    let mut footer_submit = event(9, "desk:submit:8", "20");
+    footer_submit["kind"] = json!("form");
+    footer_submit["options"] = json!({"footer": "Staff replies within 24h."});
+    route(&router, footer_submit).await;
+    let mut preview_ev = event(10, "desk:edit:preview", "20");
+    preview_ev["permissions"] = json!("1");
+    let preview = route(&router, preview_ev).await;
+    assert_eq!(
+        preview["cards"][0]["footer"], "Staff replies within 24h.",
+        "{preview}"
+    );
+    assert_eq!(
+        preview["cards"][1]["footer"], "Never share passwords or access codes.",
+        "{preview}"
+    );
+
+    // Publishing from preview returns the public panel with custom color, footer, and security notice.
+    assert!(
+        preview.to_string().contains("desk:edit:confirm:10"),
+        "{preview}"
+    );
+    let mut confirm_ev = event(11, "desk:edit:confirm:10", "20");
+    confirm_ev["permissions"] = json!("1");
+    let published = serde_json::to_value(
+        router
+            .route_owned(serde_json::from_value(confirm_ev).unwrap())
+            .await
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(published.get("private").is_none(), "{published}");
+    assert_eq!(published["cards"][0]["color"], "#8a7cff", "{published}");
+    assert_eq!(
+        published["cards"][0]["footer"], "Staff replies within 24h.",
+        "{published}"
+    );
+    assert_eq!(
+        published["cards"][1]["footer"], "Never share passwords or access codes.",
+        "{published}"
+    );
+
+    // Localized Italian keywords reset color ("nessuno") and footer ("predefinito").
+    route(&router, event(13, "desk:edit:color", "20")).await;
+    let mut reset_color = event(14, "desk:submit:13", "20");
+    reset_color["kind"] = json!("form");
+    reset_color["options"] = json!({"value": "nessuno"});
+    route(&router, reset_color).await;
+    route(&router, event(15, "desk:edit:footer", "20")).await;
+    let mut reset_footer = event(16, "desk:submit:15", "20");
+    reset_footer["kind"] = json!("form");
+    reset_footer["options"] = json!({"footer": "predefinito"});
+    route(&router, reset_footer).await;
+    let preview = route(&router, event(17, "desk:edit:preview", "20")).await;
+    assert!(preview["cards"][0].get("color").is_none(), "{preview}");
+    assert!(preview["cards"][0].get("footer").is_none(), "{preview}");
+    assert_eq!(
+        preview["cards"][1]["footer"], "Never share passwords or access codes.",
+        "{preview}"
+    );
+}
