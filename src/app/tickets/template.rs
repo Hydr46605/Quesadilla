@@ -49,6 +49,10 @@ pub(super) struct Template {
     pub title: Option<String>,
     pub text: Option<String>,
     pub picture: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub footer: Option<String>,
     pub slots: [Option<Topic>; MAX_TOPICS],
     pub agents: Vec<String>,
     #[serde(skip)]
@@ -216,7 +220,20 @@ impl Desk {
         {
             header = card;
         }
+        if let Some(color) = template.color.as_deref()
+            && let Ok(card) = header.clone().color(color)
+        {
+            header = card;
+        }
+        if let Some(footer) = template.footer.as_deref() {
+            header = header.footer(footer);
+        }
         let mut menu = Card::new().title(tr("Open a ticket", "Apri un ticket"));
+        if let Some(color) = template.color.as_deref()
+            && let Ok(card) = menu.clone().color(color)
+        {
+            menu = card;
+        }
         let mut choices = Vec::new();
         let action = format!("desk:open:{}:{}", scope.server, template.panel_version);
         let mut reply = Reply::default().without_previews().with_card(header);
@@ -247,5 +264,34 @@ impl Desk {
                 "Non inviare password o codici di accesso.",
             )))
             .with_button(ui::button("desk", tr("My tickets", "I miei ticket")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Template;
+
+    #[test]
+    fn legacy_template_json_deserializes_with_default_color_and_footer() {
+        let json = r#"{"compact":true,"panel_version":2,"title":"Help","text":null,"picture":null,"slots":[null,null,null,null,null,null],"agents":[]}"#;
+        let parsed: Template = serde_json::from_str(json).expect("legacy template parses");
+        assert!(parsed.compact);
+        assert_eq!(parsed.panel_version, 2);
+        assert_eq!(parsed.title.as_deref(), Some("Help"));
+        assert!(parsed.color.is_none());
+        assert!(parsed.footer.is_none());
+    }
+
+    #[test]
+    fn template_round_trips_custom_color_and_footer() {
+        let t = Template {
+            color: Some("#8a7cff".into()),
+            footer: Some("Staff replies within 24h.".into()),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&t).expect("serialize");
+        let back: Template = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.color.as_deref(), Some("#8a7cff"));
+        assert_eq!(back.footer.as_deref(), Some("Staff replies within 24h."));
     }
 }

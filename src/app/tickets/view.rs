@@ -121,6 +121,17 @@ fn status(ticket: &Ticket, scope: &Scope) -> &'static str {
     }
 }
 
+fn rooms_status_label(template: &super::Template) -> String {
+    let Some(cfg) = &template.rooms else {
+        return tr("Off", "Disattivato").to_owned();
+    };
+    let auto = match cfg.retention.as_ref() {
+        Some(r) => super::rooms::retention_label(r.hours),
+        None => tr("Off", "Disattivato"),
+    };
+    format!("{} · {} · {auto}", tr("On", "Attivo"), cfg.prefix)
+}
+
 fn intake(enabled: bool) -> &'static str {
     if enabled {
         tr("Accepting new tickets", "Si accettano nuove richieste")
@@ -183,11 +194,15 @@ impl Desk {
             .collect::<Vec<_>>()
             .join(" / ");
         let header = Card::new().title(intake(enabled)).text(description);
-        let panel=Card::new().title(tr("Public panel","Pannello pubblico"))
+        let mut panel=Card::new().title(tr("Public panel","Pannello pubblico"))
             .field(tr("Categories","Categorie"),categories)
             .field(tr("Layout","Formato"),if template.compact{tr("Menu","Menu")}else{tr("Buttons","Pulsanti")})
+            .field(tr("Private channels","Canali privati"),rooms_status_label(&template))
             .field(tr("Additional operators","Operatori aggiunti"),template.agents.len().to_string())
             .footer(tr("Open settings in the destination channel. Changes do not edit old posts.","Apri le impostazioni nel canale di destinazione. I pannelli già pubblicati non cambiano."));
+        if let Some(color) = template.color.as_deref() {
+            panel = panel.field(tr("Card color", "Colore della scheda"), color);
+        }
         Ok(ui::private(
             ui::illustrated(header, self.settings.ticket_desk_scene())
                 .expect("validated ticket picture"),
@@ -202,6 +217,14 @@ impl Desk {
             tr("Title and text", "Titolo e testo"),
         ))
         .with_button(ui::button("desk:edit:picture", tr("Artwork", "Immagine")))
+        .with_button(ui::button(
+            "desk:edit:color",
+            tr("Card color", "Colore della scheda"),
+        ))
+        .with_button(ui::button(
+            "desk:edit:footer",
+            tr("Footer", "Piè di pagina"),
+        ))
         .with_button(ui::button(
             &format!("desk:edit:layout:{}", template.revision),
             if template.compact {

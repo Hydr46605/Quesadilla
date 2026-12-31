@@ -925,12 +925,7 @@ impl Desk {
                 if room.delete_after.is_some()
                     && let Some(retention) = &room.config.retention
                 {
-                    let delay = match retention.hours {
-                        1 => tr("1 hour after closing", "1 ora dopo la chiusura"),
-                        24 => tr("1 day after closing", "1 giorno dopo la chiusura"),
-                        168 => tr("7 days after closing", "7 giorni dopo la chiusura"),
-                        _ => tr("After closing", "Dopo la chiusura"),
-                    };
+                    let delay = super::retention_label(retention.hours);
                     reply = reply.with_card(
                         Card::new()
                             .title(tr("Automatic removal", "Rimozione automatica"))
@@ -953,6 +948,22 @@ impl Desk {
                         tr("Reopen", "Riapri"),
                     ));
                 }
+            }
+            if room.pending.is_none()
+                && room.delete_after.is_none()
+                && room.delete_rate_limits >= super::store::MAX_DELETE_RATE_LIMITS
+            {
+                reply = reply.with_card(
+                    Card::new()
+                        .title(tr(
+                            "Automatic removal paused",
+                            "Rimozione automatica sospesa",
+                        ))
+                        .text(tr(
+                            "Matador rate-limited automatic deletion three times. Use Delete channel below to remove it manually, or reopen and close the ticket to reschedule.",
+                            "Matador ha limitato tre volte la rimozione automatica. Usa Elimina canale qui sotto per rimuoverlo manualmente, oppure riapri e richiudi il ticket per ripianificarla.",
+                        )),
+                );
             }
         }
         if room.state == "archived" {

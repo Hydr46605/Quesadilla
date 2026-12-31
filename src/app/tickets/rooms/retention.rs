@@ -629,6 +629,7 @@ mod tests {
             export_destination: Some("910".into()),
             delete_after: Some(now - 5),
             cleanup_next: Some(now - 5),
+            delete_rate_limits: 0,
         };
         let lines = vec![(950u64, "42".to_string(), "hello".to_string())];
         render_transcript(&room, &lines).expect("transcript renders")

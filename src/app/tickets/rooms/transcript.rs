@@ -1142,6 +1142,7 @@ mod tests {
             export_destination: None,
             delete_after: None,
             cleanup_next: None,
+            delete_rate_limits: 0,
         };
         let lines = vec![(949, "25".into(), "a\nb\r\n\"q\"".to_owned())];
         let text = render_transcript(&room, &lines).unwrap();
@@ -1189,6 +1190,7 @@ mod tests {
             export_destination: Some("950".into()),
             delete_after: None,
             cleanup_next: None,
+            delete_rate_limits: 0,
         };
         let status = crate::app::tickets::rooms::tools::export_status(&room).unwrap();
         assert!(

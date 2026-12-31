@@ -3,7 +3,7 @@ use sqlx::{AnyPool, Result};
 use super::RoomConfig;
 use crate::app::session::{self, Scope};
 
-const MAX_DELETE_RATE_LIMITS: i64 = 3;
+pub(super) const MAX_DELETE_RATE_LIMITS: i64 = 3;
 const SWEEP_LEASE_SECONDS: i64 = 120;
 
 #[derive(Clone)]
@@ -31,6 +31,7 @@ pub struct Room {
     pub export_destination: Option<String>,
     pub delete_after: Option<i64>,
     pub cleanup_next: Option<i64>,
+    pub delete_rate_limits: i64,
 }
 
 impl Room {
@@ -68,6 +69,7 @@ struct Row {
     export_destination: Option<String>,
     delete_after: Option<i64>,
     cleanup_next: Option<i64>,
+    delete_rate_limits: i64,
 }
 
 fn row(
@@ -94,6 +96,7 @@ fn row(
         export_destination,
         delete_after,
         cleanup_next,
+        delete_rate_limits,
     }: Row,
 ) -> Option<Room> {
     let parsed: serde_json::Value = serde_json::from_str(&settings).ok()?;
@@ -123,12 +126,13 @@ fn row(
         export_destination,
         delete_after,
         cleanup_next,
+        delete_rate_limits,
     })
 }
 
 macro_rules! select {
     ($tail:literal) => {
-        concat!("SELECT ticket_id AS id,requester,case_number AS number,subject,body,topic,settings,staff_role,channel_id AS channel,panel_id AS panel,assigned,state,pending,reason,revision,updated_at AS updated,priority,archive_channel,exported,export_destination,delete_after,cleanup_next FROM ticket_channels ", $tail)
+        concat!("SELECT ticket_id AS id,requester,case_number AS number,subject,body,topic,settings,staff_role,channel_id AS channel,panel_id AS panel,assigned,state,pending,reason,revision,updated_at AS updated,priority,archive_channel,exported,export_destination,delete_after,cleanup_next,delete_rate_limits FROM ticket_channels ", $tail)
     };
 }
 

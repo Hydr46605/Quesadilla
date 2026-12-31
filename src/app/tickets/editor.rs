@@ -1,6 +1,6 @@
 use sqlx::Result;
 use torero::commands::PermissionMask;
-use torero::components::{Card, Form, FormField};
+use torero::components::{Card, CardColor, Form, FormField};
 use torero::ids::MatadorId;
 use torero::{Context, Reply};
 
@@ -13,6 +13,8 @@ use crate::config::artwork;
 pub(super) enum Edit {
     Copy,
     Picture,
+    Color,
+    Footer,
     Topic(usize),
     Agent,
     Access(String, bool),
@@ -37,7 +39,7 @@ fn back(reply: Reply) -> Reply {
     ))
 }
 
-fn configure(template: &Template) -> Reply {
+fn configure(template: &Template, picture: Option<&str>) -> Reply {
     let mut card = Card::new()
         .title(tr("Ticket categories", "Categorie dei ticket"))
         .text(tr(
@@ -61,10 +63,11 @@ fn configure(template: &Template) -> Reply {
             tr("Add category", "Aggiungi categoria"),
         ));
     }
+    let card = ui::illustrated(card, picture).expect("validated ticket picture");
     back(reply.with_card(card))
 }
 
-fn agents(template: &Template) -> Reply {
+fn agents(template: &Template, picture: Option<&str>) -> Reply {
     let mut card=Card::new().title(tr("Ticket operators","Operatori dei ticket"))
         .text(tr("Operators can read all tickets and internal notes, but cannot change server settings. Admins always have access.",
         "Gli operatori leggono tutti i ticket e le note interne, ma non possono configurare il server. Gli amministratori hanno già accesso."));
@@ -82,6 +85,7 @@ fn agents(template: &Template) -> Reply {
             tr("Add operator", "Aggiungi operatore"),
         ));
     }
+    let card = ui::illustrated(card, picture).expect("validated ticket picture");
     back(reply.with_card(card))
 }
 
@@ -188,7 +192,7 @@ impl Desk {
         let rev = template.revision;
         let topics = template.topics();
         let reply = match args {
-            ["categories"] => configure(&template),
+            ["categories"] => configure(&template, self.settings.ticket_desk_scene()),
             ["layout", version] if version.parse::<i64>().ok() == Some(rev) => {
                 template.compact = !template.compact;
                 if !self.tickets.save_template(scope, &mut template).await? {
@@ -196,10 +200,10 @@ impl Desk {
                 }
                 self.settings_view(scope).await?
             }
-            ["team"] => agents(&template),
+            ["team"] => agents(&template, self.settings.ticket_desk_scene()),
             ["cancel", nonce] => {
                 self.pending.take(scope, nonce).await;
-                agents(&template)
+                agents(&template, self.settings.ticket_desk_scene())
             }
             ["remove", person] if template.agents.iter().any(|a| a == person) => {
                 self.review_agent(ctx, scope, rev, person, false).await
@@ -251,7 +255,7 @@ impl Desk {
                 if !self.tickets.save_template(scope, &mut template).await? {
                     return Ok(session::stale());
                 }
-                configure(&template)
+                configure(&template, self.settings.ticket_desk_scene())
             }
             ["preview"] => {
                 let panel = self.panel(scope, &template);
@@ -329,7 +333,7 @@ impl Desk {
                         {
                             return Ok(session::stale());
                         }
-                        agents(&template)
+                        agents(&template, self.settings.ticket_desk_scene())
                     }
                     _ => session::stale(),
                 }
@@ -365,6 +369,36 @@ impl Desk {
                                 tr(
                                     "Media key, link, default or none",
                                     "Chiave, link, default o nessuna",
+                                ),
+                                false,
+                            )],
+                        ),
+                    ),
+                    ["color"] => (
+                        Edit::Color,
+                        form(
+                            ctx,
+                            tr("Card color", "Colore della scheda"),
+                            &[(
+                                "value",
+                                tr(
+                                    "Hex color #RRGGBB or none",
+                                    "Colore esadecimale #RRGGBB oppure none",
+                                ),
+                                false,
+                            )],
+                        ),
+                    ),
+                    ["footer"] => (
+                        Edit::Footer,
+                        form(
+                            ctx,
+                            tr("Panel footer", "Piè di pagina del pannello"),
+                            &[(
+                                "footer",
+                                tr(
+                                    "Footer text (120) or default",
+                                    "Testo piè di pagina (120) o default",
                                 ),
                                 false,
                             )],
@@ -441,8 +475,8 @@ impl Desk {
             }
             Edit::Picture => {
                 template.picture = match single(ctx, "picture", 300) {
-                    Some("default") => None,
-                    Some("none" | "nessuna") => Some("none".into()),
+                    Some(raw) if ui::is_default_keyword(raw) => None,
+                    Some(raw) if ui::is_none_keyword(raw) => Some("none".into()),
                     Some(raw) if artwork::media_key(raw).is_some() => artwork::media_key(raw),
                     _ => {
                         return Ok(back(ui::note(
@@ -450,6 +484,38 @@ impl Desk {
                             ui::invalid_image(),
                         )));
                     }
+                };
+            }
+            Edit::Color => {
+                let raw = ctx.text_option("value").unwrap_or_default().trim();
+                if raw.is_empty() {
+                    return Ok(back(ui::note(
+                        tr("Check the color", "Controlla il colore"),
+                        tr(
+                            "Use a hex color such as #8a7cff or none.",
+                            "Usa un colore esadecimale come #8a7cff oppure none.",
+                        ),
+                    )));
+                }
+                template.color = if ui::is_none_keyword(raw) {
+                    None
+                } else if CardColor::parse(raw).is_ok() {
+                    Some(raw.to_ascii_lowercase())
+                } else {
+                    return Ok(back(ui::note(
+                        tr("Check the color", "Controlla il colore"),
+                        tr(
+                            "Use a hex color such as #8a7cff or none.",
+                            "Usa un colore esadecimale come #8a7cff oppure none.",
+                        ),
+                    )));
+                };
+            }
+            Edit::Footer => {
+                template.footer = match single(ctx, "footer", 120) {
+                    Some(raw) if ui::is_default_keyword(raw) => None,
+                    Some(raw) => Some(raw.into()),
+                    None => return Ok(invalid()),
                 };
             }
             Edit::Topic(i) => {
