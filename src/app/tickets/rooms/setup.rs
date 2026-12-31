@@ -273,7 +273,7 @@ impl Desk {
                 };
                 self.pick_retention(ctx, scope, nonce, value).await
             }
-            // Temporary fallback for in-flight pre-2.18 button cards; remove in 2.18.0.
+            // Temporary fallback for in-flight button cards published before native menus.
             ["retention", nonce, hours] => self.pick_retention(ctx, scope, nonce, hours).await,
             ["noarchive", nonce] | ["mode", nonce] => {
                 let Some(setup) = self.pending.take(scope, nonce).await else {

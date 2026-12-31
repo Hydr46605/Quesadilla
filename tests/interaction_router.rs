@@ -52,6 +52,8 @@ async fn help_uses_the_registered_names_and_omits_permission_gated_commands() {
             assert!(help.contains(&format!("/{name}")));
         }
     }
+    assert!(!help.contains("/posts"));
+    assert!(!help.contains("/updates"));
 }
 
 #[tokio::test]

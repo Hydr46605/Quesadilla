@@ -144,7 +144,7 @@ impl Guard {
         let owner = self.owner(ctx, scope);
         let can = |p| g.allows(&self.settings, ctx.ids(), p);
         let manage = owner || can(Power::Raid);
-        // Temporary fallback for in-flight pre-2.18 button cards; remove in 2.18.0.
+        // Temporary fallback for in-flight button cards published before native menus.
         let selected = if arg == "raid" && ctx.kind() == Some(InteractionKind::Menu) {
             ctx.values().first().map(String::as_str)
         } else {

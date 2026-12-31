@@ -79,10 +79,12 @@ impl Panel {
         if state.revision == 0 || language != Language::current() {
             let changed = sqlx::query(
                 "INSERT INTO server_language(server_id,language) VALUES($1,$2)
-                 ON CONFLICT(server_id) DO UPDATE SET language=excluded.language",
+                 ON CONFLICT(server_id) DO UPDATE SET language=excluded.language
+                 WHERE server_language.language=$3",
             )
             .bind(server.as_str())
             .bind(language.code())
+            .bind(Language::current().code())
             .execute(&mut *tx)
             .await?;
             if changed.rows_affected() != 1 {

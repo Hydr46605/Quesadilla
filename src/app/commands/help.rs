@@ -150,14 +150,6 @@ fn home(
                 ),
             )
             .field(
-                "/posts",
-                icons.text(Icon::Notice, tr("Recurring posts", "Post ricorrenti")),
-            )
-            .field(
-                "/updates",
-                icons.text(Icon::Info, tr("Bot updates", "Aggiornamenti bot")),
-            )
-            .field(
                 "/backup",
                 icons.text(
                     Icon::Archive,
