@@ -3,6 +3,9 @@ use sqlx::{AnyPool, Result};
 use super::RoomConfig;
 use crate::app::session::{self, Scope};
 
+const MAX_DELETE_RATE_LIMITS: i64 = 3;
+const SWEEP_LEASE_SECONDS: i64 = 120;
+
 #[derive(Clone)]
 pub struct Room {
     pub id: String,
@@ -444,6 +447,7 @@ impl Rooms {
                 WHEN $7='arm' THEN $2+$8
                 WHEN $7='keep' THEN cleanup_next
                 ELSE NULL END,
+             delete_rate_limits=CASE WHEN $7='keep' THEN delete_rate_limits ELSE 0 END,
              revision=revision+1,updated_at=$2
              WHERE server_id=$3 AND ticket_id=$4 AND pending=$5 AND revision=$6",
         )
@@ -839,15 +843,15 @@ impl Rooms {
 
     /// Compare-and-swap lease on one due ticket: moves cleanup_next forward so
     /// a second sweeper or a restart cannot pick the same work concurrently.
-    pub async fn lease(&self, server: &str, ticket: &str, revision: i64, now: i64) -> Result<bool> {
+    pub async fn lease(&self, scope: &Scope, room: &Room, now: i64) -> Result<bool> {
         let changed = sqlx::query(
             "UPDATE ticket_channels SET cleanup_next=$1
              WHERE server_id=$2 AND ticket_id=$3 AND revision=$4 AND delete_after<=$5 AND cleanup_next<=$5 AND pending IS NULL",
         )
-        .bind(now.max(session::now()) + 120)
-        .bind(server)
-        .bind(ticket)
-        .bind(revision)
+        .bind(now.max(session::now()) + SWEEP_LEASE_SECONDS)
+        .bind(scope.server.as_str())
+        .bind(&room.id)
+        .bind(room.revision)
         .bind(now)
         .execute(&self.0)
         .await?;
@@ -869,18 +873,32 @@ impl Rooms {
         Ok(())
     }
 
-    pub async fn defer_delete(&self, scope: &Scope, room: &Room, revision: i64) -> Result<()> {
-        sqlx::query(
-            "UPDATE ticket_channels SET pending=NULL,revision=revision+1,updated_at=$1
-             WHERE server_id=$2 AND ticket_id=$3 AND revision=$4 AND pending='delete'",
+    // One conditional write releases the reservation and either keeps the sweep backoff or stops retries.
+    pub async fn record_delete_rate_limit(
+        &self,
+        scope: &Scope,
+        room: &Room,
+        revision: i64,
+    ) -> Result<bool> {
+        let count = sqlx::query_scalar::<_, i64>(
+            "UPDATE ticket_channels SET pending=NULL,revision=revision+1,updated_at=$1,
+             delete_rate_limits=delete_rate_limits+1,
+             delete_after=CASE WHEN delete_rate_limits+1 >= $5 THEN NULL ELSE delete_after END,
+             cleanup_next=CASE WHEN delete_rate_limits+1 >= $5 THEN NULL ELSE cleanup_next END
+             WHERE server_id=$2 AND ticket_id=$3 AND revision=$4 AND pending='delete'
+             RETURNING delete_rate_limits",
         )
         .bind(session::now())
         .bind(scope.server.as_str())
         .bind(&room.id)
         .bind(revision)
-        .execute(&self.0)
+        .bind(MAX_DELETE_RATE_LIMITS)
+        .fetch_optional(&self.0)
         .await?;
-        Ok(())
+        if count == Some(MAX_DELETE_RATE_LIMITS) {
+            tracing::warn!(ticket = %room.id, "retention stopped: deletion rate-limit budget exhausted");
+        }
+        Ok(count.is_some())
     }
 
     pub async fn abandon(&self, scope: &Scope, room: &Room) -> Result<bool> {

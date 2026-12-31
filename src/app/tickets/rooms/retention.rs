@@ -20,6 +20,12 @@ use crate::app::logbook::TicketEvent;
 use crate::app::session::{self, Scope};
 use crate::config::ServerSettings;
 
+struct DueTicket {
+    scope: Scope,
+    id: String,
+    cutoff: i64,
+}
+
 /// One sweep worker per desk. Ticks are skipped rather than coalesced so a
 /// slow round never queues overlapping work; when the desk is dropped the
 /// worker terminates instead of holding the pool.
@@ -135,6 +141,7 @@ impl Desk {
     /// Items run sequentially under a hard per-item timeout; a slow or
     /// unreachable server never starves the others because the lease, not the
     /// worker, owns the row.
+    // Keep the cursor and item budget together so skipped rows cannot consume the batch.
     pub(in crate::app) async fn sweep_due(&self, now: i64) -> sqlx::Result<()> {
         let rooms = Rooms(self.tickets.0.clone());
         if self.settings.admins.directory.bot_id().is_none() {
@@ -143,29 +150,23 @@ impl Desk {
         // Rows for other shards or servers must not occupy all eight slots.
         let mut after = (i64::MIN, String::new(), String::new());
         let mut processed = 0;
-        'pages: loop {
+        loop {
             let page = rooms.due(now, &after).await?;
             let full = page.len() == 8;
             for (next, server, ticket, channel) in page {
                 after = (next, server.clone(), ticket.clone());
-                let Ok(server_id) = ServerId::parse(&server) else {
+                let Some(scope) = self.sweep_scope(&server, &channel).await else {
                     continue;
                 };
-                if !self.settings.admins.serves(&server_id)
-                    || self.settings.admins.directory.server(&server_id).is_none()
-                {
-                    continue;
-                }
-                let item = self.sweep_one(&server, &ticket, &channel, now);
-                if tokio::time::timeout(Duration::from_secs(90), item)
-                    .await
-                    .is_err()
-                {
-                    tracing::warn!(ticket = %ticket, "retention work item timed out");
-                }
+                self.sweep_one(DueTicket {
+                    scope,
+                    id: ticket,
+                    cutoff: now,
+                })
+                .await;
                 processed += 1;
                 if processed == 8 {
-                    break 'pages;
+                    return Ok(());
                 }
             }
             if !full {
@@ -175,94 +176,80 @@ impl Desk {
         Ok(())
     }
 
-    async fn sweep_one(&self, server: &str, ticket: &str, channel: &str, now: i64) {
-        let run = self.sweep_inner(server, ticket, channel, now);
-        if let Err(error) = run.await {
-            tracing::warn!(ticket = %ticket, %error, "retention work item failed");
+    async fn sweep_one(&self, ticket: DueTicket) {
+        let result = tokio::time::timeout(Duration::from_secs(90), self.sweep_inner(&ticket)).await;
+        match result {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(ticket = %ticket.id, %error, "retention work item failed")
+            }
+            Err(_) => tracing::warn!(ticket = %ticket.id, "retention work item timed out"),
         }
     }
 
-    async fn sweep_inner(
-        &self,
-        server: &str,
-        ticket: &str,
-        channel: &str,
-        now: i64,
-    ) -> sqlx::Result<()> {
-        let (Ok(server_id), Ok(channel_id), Some(bot)) = (
-            ServerId::parse(server),
-            MatadorId::parse(channel),
-            self.settings.admins.directory.bot_id(),
-        ) else {
-            return Ok(());
-        };
-        // The bot-scoped identity is used only for storage and permission
-        // operations; nothing here impersonates an administrator or fabricates
-        // an interaction.
+    async fn sweep_scope(&self, server: &str, channel: &str) -> Option<Scope> {
+        let server = ServerId::parse(server).ok()?;
+        let admins = &self.settings.admins;
+        if !admins.serves(&server) || admins.directory.server(&server)?.owner_id().is_none() {
+            return None;
+        }
         let scope = Scope {
-            server: server_id,
-            person: bot,
-            channel: channel_id,
+            server,
+            person: admins.directory.bot_id()?,
+            channel: MatadorId::parse(channel).ok()?,
             admin: false,
         };
-        // Inactive or unserved rows are skipped before any lease so they
-        // never stall the round behind rows this bot no longer serves.
-        if !self.settings.admins.serves(&scope.server)
-            || !scope.activated(&self.settings, &self.tickets.0).await
-        {
-            return Ok(());
-        }
+        scope
+            .activated(&self.settings, &self.tickets.0)
+            .await
+            .then_some(scope)
+    }
+
+    async fn sweep_inner(&self, ticket: &DueTicket) -> sqlx::Result<()> {
+        let scope = &ticket.scope;
         let rooms = Rooms(self.tickets.0.clone());
-        let Some(room) = rooms.find(&scope, ticket).await? else {
+        let Some(room) = rooms.find(scope, &ticket.id).await? else {
             return Ok(());
         };
-        if room.config.retention.is_none() {
-            rooms.disarm(&scope, &room).await?;
-            return Ok(());
-        }
-        if !rooms.lease(server, ticket, room.revision, now).await? {
+        if !rooms.lease(scope, &room, ticket.cutoff).await? {
             return Ok(());
         }
         let lang = self.settings.languages.lookup(Some(&scope.server)).await;
-        lang.scope(async move {
-            // Adjacent phases run in the same work item while the proofs
-            // hold; the room, the deadline evidence and the policy are
-            // reloaded and revalidated between phases so each step acts on
-            // confirmed state only.
-            for _ in 0..3 {
-                let Some(room) = rooms.find(&scope, ticket).await? else {
-                    return Ok(());
-                };
-                if room.pending.is_some()
-                    || room.delete_after.is_none()
-                    || room.cleanup_next.is_none()
-                {
-                    return Ok(());
-                }
-                let revision = match evidence_kind(&self.settings, &self.tickets.0, &scope, &room).await {
-                    Evidence::Mismatch => {
-                        rooms.disarm(&scope, &room).await?;
-                        tracing::warn!(ticket = %ticket, "retention schedule cancelled: policy or owner changed");
-                        return Ok(());
-                    }
-                    Evidence::Transient => return Ok(()),
-                    Evidence::Valid(revision) => revision,
-                };
-                let advanced = match room.state.as_str() {
-                    "closed" => self.retention_archive(&scope, &room, revision).await?,
-                    "archived" if room.exported.is_none() => {
-                        self.retention_export(&scope, &room).await?
-                    }
-                    "archived" => self.retention_delete(&scope, &room).await?,
-                    _ => false,
-                };
-                if !advanced {
-                    return Ok(());
-                }
+        lang.scope(self.sweep_phases(&rooms, ticket)).await
+    }
+
+    async fn sweep_phases(&self, rooms: &Rooms, ticket: &DueTicket) -> sqlx::Result<()> {
+        for _ in 0..3 {
+            let Some(room) = rooms.find(&ticket.scope, &ticket.id).await? else {
+                break;
+            };
+            if room.pending.is_some() || room.delete_after.is_none() || room.cleanup_next.is_none()
+            {
+                break;
             }
-            Ok(())
-        })
-        .await
+            if !self.sweep_phase(rooms, &ticket.scope, &room).await? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    async fn sweep_phase(&self, rooms: &Rooms, scope: &Scope, room: &Room) -> sqlx::Result<bool> {
+        let revision = match evidence_kind(&self.settings, &self.tickets.0, scope, room).await {
+            Evidence::Valid(revision) => revision,
+            Evidence::Transient => return Ok(false),
+            Evidence::Mismatch => {
+                rooms.disarm(scope, room).await?;
+                tracing::warn!(ticket = %room.id, "retention schedule cancelled: policy or owner changed");
+                return Ok(false);
+            }
+        };
+        match room.state.as_str() {
+            "closed" => self.retention_archive(scope, room, revision).await,
+            "archived" if room.exported.is_none() => self.retention_export(scope, room).await,
+            "archived" => self.retention_delete(scope, room).await,
+            _ => Ok(false),
+        }
     }
 
     /// Timed archive: reserve under the current policy revision, move every
@@ -472,9 +459,13 @@ mod tests {
     use crate::config::{AppConfig, EnvironmentValues};
 
     fn app_config(origin: Option<&str>) -> AppConfig {
+        config_for(origin, "10:20")
+    }
+
+    fn config_for(origin: Option<&str>, admins: &str) -> AppConfig {
         AppConfig::parse(EnvironmentValues {
             token: Some("fixture"),
-            config_admins: Some("10:20"),
+            config_admins: Some(admins),
             home_picture: Some("home-art"),
             base_url: origin,
             ..Default::default()
@@ -711,6 +702,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn inactive_public_server_does_not_starve_an_activated_server() {
+        let api = MockServer::start().await;
+        let app = config_for(Some(&api.uri()), "public,10:20");
+        let settings = Arc::new(app.servers.unwrap());
+        let mut snapshot: serde_json::Value = serde_json::from_str(&ready("20")).unwrap();
+        snapshot["d"]["servers"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"11","owner_id":"21"}));
+        let directory = settings.admins.directory.clone();
+        let _updates = feed(directory.clone(), &snapshot.to_string()).await;
+        assert!(directory.server(&ServerId::parse("11").unwrap()).is_some());
+        let store = crate::app::greetings::store::Store::open("sqlite::memory:")
+            .await
+            .unwrap();
+        let pool = store.pool();
+        let desk = desk(
+            &settings,
+            pool.clone(),
+            Client::with_origin(app.base_url, app.token).unwrap(),
+        );
+        let config = config_with_retention(1);
+        seed(&pool, &config, None, &transcript_text(&config)).await;
+        for id in 1..=8 {
+            sqlx::query(
+                "INSERT INTO ticket_channels(server_id,ticket_id,requester,case_number,subject,body,topic,settings,staff_role,channel_id,panel_id,state,revision,updated_at,delete_after,cleanup_next)
+                 SELECT '11',$1,requester,$2,subject,body,topic,settings,staff_role,$3,panel_id,state,revision,updated_at,delete_after-1,cleanup_next-1
+                 FROM ticket_channels WHERE server_id='10'",
+            )
+            .bind(id.to_string())
+            .bind(id)
+            .bind((1000 + id).to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        mount_evidence(&api).await;
+        Mock::given(method("DELETE"))
+            .and(path("/api/v1/channels/900"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&api)
+            .await;
+        desk.sweep_due(session::now()).await.unwrap();
+        assert_eq!(schedule_row(&pool).await, ("removed".into(), None, None));
+    }
+
+    #[tokio::test]
     async fn sweep_deletes_exactly_once_when_evidence_holds() {
         let (desk, pool, api, _updates) = harness("20").await;
         let config = config_with_retention(1);
@@ -919,6 +957,46 @@ mod tests {
         desk.sweep_due(lease_end + 120).await.unwrap();
         assert_eq!(schedule_row(&pool).await, ("removed".into(), None, None));
         api.verify().await;
+    }
+
+    #[tokio::test]
+    async fn repeated_delete_rate_limits_exhaust_the_persisted_budget() {
+        let (desk, pool, api, _updates) = harness("20").await;
+        let config = config_with_retention(1);
+        seed(&pool, &config, None, &transcript_text(&config)).await;
+        mount_evidence(&api).await;
+        Mock::given(method("DELETE"))
+            .and(path("/api/v1/channels/900"))
+            .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "90"))
+            .expect(3)
+            .mount(&api)
+            .await;
+        let mut now = session::now();
+        for expected in 1..=3 {
+            desk.sweep_due(now).await.unwrap();
+            let (count, next) = delete_retry_state(&pool).await;
+            assert_eq!(count, expected);
+            assert_eq!(schedule_row(&pool).await.2, None);
+            if let Some(next) = next {
+                assert!(next > now);
+                desk.sweep_due(next - 1).await.unwrap();
+                assert_eq!(delete_retry_state(&pool).await, (count, Some(next)));
+                now = next;
+            }
+        }
+        desk.sweep_due(now + 120).await.unwrap();
+        assert_eq!(delete_retry_state(&pool).await, (3, None));
+        assert_eq!(schedule_row(&pool).await, ("archived".into(), None, None));
+        api.verify().await;
+    }
+
+    async fn delete_retry_state(pool: &sqlx::AnyPool) -> (i64, Option<i64>) {
+        sqlx::query_as(
+            "SELECT delete_rate_limits,cleanup_next FROM ticket_channels WHERE server_id='10'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
     }
 
     #[tokio::test]

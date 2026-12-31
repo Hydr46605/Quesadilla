@@ -6,7 +6,7 @@ use tokio::sync::oneshot;
 use torero::commands::PermissionMask;
 use torero::components::Card;
 use torero::ids::MatadorId;
-use torero::messages::MessagePage;
+use torero::messages::{Attachment, MessagePage, MessagePayload};
 use torero::resources::{Overwrite, Target};
 use torero::{Context, Reply};
 
@@ -487,100 +487,125 @@ pub(super) enum ExportOutcome {
 }
 
 pub(super) async fn export_run(job: ExportJob) -> ExportOutcome {
-    let ExportJob {
-        pool,
-        client,
-        settings,
-        scope,
-        room,
-        destination,
-        entry,
-        reserved,
-    } = job;
-    let rooms = Rooms(pool.clone());
-    let Some(channel) = room
+    let rooms = Rooms(job.pool.clone());
+    let Some(channel) = job
+        .room
         .channel
         .as_deref()
         .and_then(|raw| MatadorId::parse(raw).ok())
     else {
-        let _ = rooms.export_clear(&scope, &room, reserved).await;
+        let _ = rooms
+            .export_clear(&job.scope, &job.room, job.reserved)
+            .await;
         return ExportOutcome::Refused;
     };
-    let read = async {
-        let panel = room
+    match job.read(&channel).await {
+        Ok(text) if job.destination_verified().await => job.deliver(&rooms, text).await,
+        Ok(_) | Err(HistoryError::Deferred) => job.clear(&rooms, ExportOutcome::Deferred).await,
+        Err(HistoryError::Refused) => job.clear(&rooms, ExportOutcome::Refused).await,
+    }
+}
+
+impl ExportJob {
+    async fn read(&self, channel: &MatadorId) -> Result<String, HistoryError> {
+        let panel = self
+            .room
             .panel
             .as_deref()
             .and_then(|id| id.parse::<u64>().ok())
             .ok_or(HistoryError::Refused)?;
-        let bot = settings
+        let bot = self
+            .settings
             .admins
             .directory
             .bot_id()
             .ok_or(HistoryError::Deferred)?;
-        let lines = read_history(&client, &bot, panel, &channel).await?;
-        render_transcript(&room, &lines).ok_or(HistoryError::Refused)
-    };
-    let text = match read.await {
-        Ok(text) => text,
-        Err(error) => {
-            let _ = rooms.export_clear(&scope, &room, reserved).await;
-            refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
-            return match error {
-                HistoryError::Deferred => ExportOutcome::Deferred,
-                HistoryError::Refused => ExportOutcome::Refused,
-            };
+        let lines = read_history(&self.client, &bot, panel, channel).await?;
+        render_transcript(&self.room, &lines).ok_or(HistoryError::Refused)
+    }
+
+    async fn destination_verified(&self) -> bool {
+        destination_verified(
+            &self.settings,
+            &self.pool,
+            &self.scope,
+            &self.room,
+            &self.destination,
+            self.entry,
+        )
+        .await
+    }
+
+    async fn clear(&self, rooms: &Rooms, outcome: ExportOutcome) -> ExportOutcome {
+        let _ = rooms
+            .export_clear(&self.scope, &self.room, self.reserved)
+            .await;
+        self.refresh(rooms).await;
+        outcome
+    }
+
+    async fn deliver(&self, rooms: &Rooms, text: String) -> ExportOutcome {
+        let Some(receipt) = self.send(&text).await else {
+            return ExportOutcome::Unconfirmed;
+        };
+        if !self.record(rooms, &receipt, &text).await {
+            return ExportOutcome::Unconfirmed;
         }
-    };
-    // The history read can be long; the destination evidence is re-read
-    // immediately before the first write, so a drifted archive or a deleted
-    // staff role stops the export before anything is sent.
-    if !destination_verified(&settings, &pool, &scope, &room, &destination, entry).await {
-        let _ = rooms.export_clear(&scope, &room, reserved).await;
-        refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
-        return ExportOutcome::Deferred;
+        self.refresh(rooms).await;
+        ExportOutcome::Exported
     }
-    let file = client
-        .channel(&destination)
-        .upload(
-            &format!("ticket-{:04}.txt", room.number),
-            text.clone().into_bytes(),
+
+    async fn record(&self, rooms: &Rooms, receipt: &MatadorId, text: &str) -> bool {
+        matches!(
+            rooms
+                .export_finish(
+                    &self.scope,
+                    &self.room,
+                    self.reserved,
+                    receipt.as_str(),
+                    text
+                )
+                .await,
+            Ok(true)
         )
-        .await;
-    let Ok(file) = file else {
-        return ExportOutcome::Unconfirmed;
-    };
-    // The upload itself can be slow; if the destination drifted during it the
-    // file message must not follow. The lock stays: data may already be
-    // visible, so the outcome needs manual verification.
-    if !destination_verified(&settings, &pool, &scope, &room, &destination, entry).await {
-        return ExportOutcome::Unconfirmed;
     }
-    let payload = torero::messages::MessagePayload::new(format!(
-        "#{} {} · {}",
-        room.number,
-        session::display(&room.subject),
-        tr(
-            "Text transcript. Attachments are not included.",
-            "Trascrizione testuale. Gli allegati non sono inclusi."
-        )
-    ))
-    .with_file(file);
-    let sent = client.channel(&destination).send(&payload).await;
-    let Ok(Some(receipt)) = sent.map(|m| m.map(|m| m.id.as_str().to_owned())) else {
-        return ExportOutcome::Unconfirmed;
-    };
-    if !matches!(
-        rooms
-            .export_finish(&scope, &room, reserved, &receipt, &text)
-            .await,
-        Ok(true)
-    ) {
-        return ExportOutcome::Unconfirmed;
+
+    async fn send(&self, text: &str) -> Option<MatadorId> {
+        let channel = self.client.channel(&self.destination);
+        let file = channel
+            .upload(
+                &format!("ticket-{:04}.txt", self.room.number),
+                text.as_bytes().to_vec(),
+            )
+            .await
+            .ok()?;
+        // After upload, drift keeps the reservation for manual verification.
+        if !self.destination_verified().await {
+            return None;
+        }
+        channel
+            .send(&self.payload(file))
+            .await
+            .ok()?
+            .map(|message| message.id)
     }
-    // The interactive reply may already be sent; the durable panel reflects
-    // the recorded export either way.
-    refresh_panel_now(&client, &settings, &rooms, &scope, &room).await;
-    ExportOutcome::Exported
+
+    fn payload(&self, file: Attachment) -> MessagePayload {
+        MessagePayload::new(format!(
+            "#{} {} · {}",
+            self.room.number,
+            session::display(&self.room.subject),
+            tr(
+                "Text transcript. Attachments are not included.",
+                "Trascrizione testuale. Gli allegati non sono inclusi."
+            )
+        ))
+        .with_file(file)
+    }
+
+    async fn refresh(&self, rooms: &Rooms) {
+        refresh_panel_now(&self.client, &self.settings, rooms, &self.scope, &self.room).await;
+    }
 }
 
 impl Desk {
@@ -855,8 +880,14 @@ impl Desk {
             Err(torero::Error::MatadorApi { status: 429, .. })
                 if matches!(origin, DeleteOrigin::Scheduled) =>
             {
-                rooms.defer_delete(scope, room, reserved).await?;
-                return Ok(DeleteOutcome::Deferred);
+                return if rooms
+                    .record_delete_rate_limit(scope, room, reserved)
+                    .await?
+                {
+                    Ok(DeleteOutcome::Deferred)
+                } else {
+                    Ok(DeleteOutcome::RaceLost)
+                };
             }
             Err(_) => return Ok(DeleteOutcome::Ambiguous),
         }
