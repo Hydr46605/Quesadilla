@@ -1135,6 +1135,60 @@ async fn verification_zero_base_review_pages_then_applies_only_at_the_end() {
     remove_fixture(&file).await;
 }
 
+#[tokio::test]
+async fn security_log_updates_in_place_before_the_next_private_page_retires_it() {
+    let http = MockServer::start().await;
+    let file = format!(
+        "security-log-navigation-{}-{}.sqlite3",
+        std::process::id(),
+        http.address().port()
+    );
+    assert!(!std::path::Path::new(&file).exists());
+    let database = format!("sqlite://{file}?mode=rwc");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let run = async {
+        let mut socket = start(&listener).await;
+        let security = answer(&http, &mut socket, event(1, "guard", "20", "1")).await;
+        assert_eq!(security["private"], true);
+        assert!(security.get("update").is_none(), "{security}");
+        let log = answer(&http, &mut socket, event(2, "guard:log:0", "20", "1")).await;
+        assert_eq!(log["private"], true);
+        assert_eq!(log["update"], true, "{log}");
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let early = http.received_requests().await.unwrap();
+        assert!(
+            early.iter().all(|r| {
+                r.method.as_str() != "DELETE" || r.url.path() != "/api/v1/interactions/1/fixture"
+            }),
+            "an in-place log update must not withdraw its own page: {early:?}"
+        );
+        let next = answer(&http, &mut socket, event(3, "guard", "20", "1")).await;
+        assert_eq!(next["private"], true);
+        assert!(next.get("update").is_none(), "{next}");
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        Ok(())
+    };
+    timeout(
+        TIMEOUT,
+        run_with_settings(&http, &listener, None, run, Some(("10:20", &database))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    remove_fixture(&file).await;
+    let requests = http.received_requests().await.unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| {
+                r.method.as_str() == "DELETE" && r.url.path() == "/api/v1/interactions/1/fixture"
+            })
+            .count(),
+        1,
+        "the superseded security page retires exactly once: {requests:?}"
+    );
+}
+
 /// The ticket root command, the faq command and a rapid burst of navigation
 /// clicks all flow through the same retirement queue: every superseded page
 /// is withdrawn exactly once, concurrently, well inside the interaction
