@@ -10,6 +10,20 @@ pub(super) fn invalid_image() -> &'static str {
     )
 }
 
+pub(super) fn is_none_keyword(value: &str) -> bool {
+    value.is_empty()
+        || value.eq_ignore_ascii_case("none")
+        || value.eq_ignore_ascii_case("nessuno")
+        || value.eq_ignore_ascii_case("nessuna")
+}
+
+pub(super) fn is_default_keyword(value: &str) -> bool {
+    value.eq_ignore_ascii_case("default")
+        || value.eq_ignore_ascii_case("predefinito")
+        || value.eq_ignore_ascii_case("predefinita")
+        || value.eq_ignore_ascii_case("predefinite")
+}
+
 pub(super) fn image_form(id: ComponentId, greeting: bool) -> Reply {
     let (title, label) = if greeting {
         (
@@ -62,4 +76,34 @@ pub(super) fn primary(id: &str, label: &str) -> Button {
 
 pub(super) fn component(id: &str) -> ComponentId {
     ComponentId::parse(id).expect("static action with an optional decimal interaction ID")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_default_keyword, is_none_keyword};
+
+    #[test]
+    fn none_and_default_keywords_accept_english_and_italian_forms() {
+        for value in ["", "none", "NONE", "nessuno", "Nessuna"] {
+            assert!(
+                is_none_keyword(value),
+                "expected none keyword for {value:?}"
+            );
+        }
+        assert!(!is_none_keyword("#8a7cff"));
+
+        for value in [
+            "default",
+            "DEFAULT",
+            "predefinito",
+            "Predefinita",
+            "predefinite",
+        ] {
+            assert!(
+                is_default_keyword(value),
+                "expected default keyword for {value:?}"
+            );
+        }
+        assert!(!is_default_keyword("custom"));
+    }
 }

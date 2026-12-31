@@ -200,7 +200,8 @@ impl Guard {
             return self.verification(ctx, &scope, arg).await;
         }
         if name == "access" {
-            return self.access(ctx, &scope, arg).await;
+            let reply = self.access(ctx, &scope, arg).await?;
+            return Ok(self.settings.navigation.private_page(ctx, reply));
         }
         if name == "guard" && arg.starts_with("routes:") {
             return self.logging(ctx, &scope, &arg[7..]).await;
@@ -217,6 +218,7 @@ impl Guard {
                     tr("Cancelled", "Annullato"),
                     tr("No changes.", "Nessuna modifica."),
                 )
+                .with_button(ui::button("guard", tr("Security", "Sicurezza")))
                 .update());
             }
             return match review {
@@ -231,14 +233,23 @@ impl Guard {
         let graph = Graph::load(&self.pool, &scope.server).await?;
         match name {
             "mass" if ctx.is_command() => self.mass(ctx, &scope, &graph).await,
-            "lockdown" => self.lockdown(ctx, &scope, &graph).await,
-            "guard" if arg == "lock" => self.lockdown(ctx, &scope, &graph).await,
+            "lockdown" => Ok(self
+                .settings
+                .navigation
+                .private_page(ctx, self.lockdown(ctx, &scope, &graph).await?)),
+            "guard" if arg == "lock" => Ok(self
+                .settings
+                .navigation
+                .private_page(ctx, self.lockdown(ctx, &scope, &graph).await?)),
             "guard"
                 if arg.starts_with("log:")
                     && (self.owner(ctx, &scope)
                         || graph.allows(&self.settings, ctx.ids(), Power::Log)) =>
             {
-                self.log(&scope, arg).await
+                Ok(self
+                    .settings
+                    .navigation
+                    .private_page(ctx, self.log(&scope, arg).await?))
             }
             "guard" if self.owner(ctx, &scope) || graph.any(&self.settings, ctx.ids()) => {
                 self.security(ctx, &scope, &graph, arg).await

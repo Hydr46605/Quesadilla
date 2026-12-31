@@ -75,7 +75,7 @@ impl Power {
     fn requirement(self) -> String {
         match self {
             Self::Setup | Self::Raid => tr("Manage server", "Gestione server").into(),
-            Self::Log => "VIEW_AUDIT_LOG".into(),
+            Self::Log => tr("View audit log", "Registro audit").into(),
             Self::Lock => format!(
                 "{} + {}",
                 tr("Manage server", "Gestione server"),

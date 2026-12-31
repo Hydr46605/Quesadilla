@@ -112,7 +112,8 @@ impl Moderation {
             if !staff && member != scope.person {
                 return Ok(session::denied());
             }
-            return self.history(&scope, &member, staff, page).await;
+            let reply = self.history(&scope, &member, staff, page).await?;
+            return Ok(self.settings.navigation.private_page(ctx, reply));
         }
         if !staff {
             return Ok(session::denied());
@@ -208,6 +209,7 @@ impl Moderation {
                         tr("Cancelled", "Annullato"),
                         tr("No changes.", "Nessuna modifica."),
                     )
+                    .with_button(ui::button("moderate", tr("Moderation", "Moderazione")))
                     .update());
                 }
                 self.apply(&scope, id, action).await?
@@ -280,13 +282,14 @@ impl Moderation {
             "SELECT warning_id,moderator_id,reason,created_at,revoked_at FROM server_warnings
              WHERE server_id=$1 AND member_id=$2 ORDER BY created_at DESC,warning_id DESC LIMIT 5 OFFSET $3")
             .bind(scope.server.as_str()).bind(member.as_str()).bind(i64::from(page)*4).fetch_all(&self.pool).await?;
-        let mut reply = ui::note(
+        let mut reply = ui::scene(
             &format!("{} · {member}", tr("Warnings", "Avvisi")),
             if rows.is_empty() {
                 tr("No warnings.", "Nessun avviso.")
             } else {
                 tr("Newest first.", "Dal più recente.")
             },
+            self.settings.moderation_art.as_deref(),
         );
         for (i, (id, author, reason, created, revoked)) in rows.iter().take(4).enumerate() {
             let state = if revoked.is_some() {
@@ -319,6 +322,9 @@ impl Moderation {
                 &format!("moderate:list:{member}:{}", page + 1),
                 tr("Older", "Precedenti"),
             ));
+        }
+        if staff {
+            reply = reply.with_button(ui::button("moderate", tr("Moderation", "Moderazione")));
         }
         Ok(reply)
     }

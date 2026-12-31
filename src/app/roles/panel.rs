@@ -239,12 +239,25 @@ impl Roles {
                 ctx,
                 settings(&policy, &server, id, self.settings.roles_art.as_deref()),
             ),
-            ["log"] => self.log(id).await?,
+            ["log"] => self
+                .settings
+                .navigation
+                .private_page(ctx, self.log(id).await?),
             ["choose", mode, page] if matches!(*mode, "join" | "optional" | "stop") => {
                 let Ok(page) = page.parse::<u16>() else {
                     return Ok(session::stale());
                 };
-                picker(&server, id, &policy, mode, page)
+                self.settings.navigation.private_page(
+                    ctx,
+                    picker(
+                        &server,
+                        id,
+                        &policy,
+                        mode,
+                        page,
+                        self.settings.roles_art.as_deref(),
+                    ),
+                )
             }
             _ => session::stale(),
         };
@@ -340,6 +353,8 @@ impl Roles {
                 format!("{} · {person} · {}", outcome(&result), session::age(time)),
             );
         }
+        let card = ui::illustrated(card, self.settings.roles_art.as_deref())
+            .expect("validated roles picture");
         Ok(back(ui::private(card)))
     }
 }
@@ -387,7 +402,14 @@ fn settings(
         .with_button(ui::button("open-setup", tr("Setup", "Configurazione")))
 }
 
-fn picker(server: &ServerSnapshot, id: &ServerId, policy: &Policy, mode: &str, page: u16) -> Reply {
+fn picker(
+    server: &ServerSnapshot,
+    id: &ServerId,
+    policy: &Policy,
+    mode: &str,
+    page: u16,
+    picture: Option<&str>,
+) -> Reply {
     let mut rows = if mode == "stop" {
         policy
             .rules
@@ -442,12 +464,13 @@ fn picker(server: &ServerSnapshot, id: &ServerId, policy: &Policy, mode: &str, p
         choices,
     )
     .expect("role page");
-    let mut reply = ui::note(
+    let mut reply = ui::scene(
         title,
         tr(
             "Select a role to check it before confirming.",
             "Scegli il ruolo per controllarlo prima di confermare.",
         ),
+        picture,
     )
     .with_menu(menu);
     if page > 0 {

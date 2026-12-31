@@ -173,7 +173,10 @@ impl Layouts {
             return self.preview(ctx, scope, layout).await;
         }
         let reply = match args.as_slice() {
-            [""] => self.home(scope).await?,
+            [""] => self
+                .settings
+                .navigation
+                .private_page(ctx, self.home(scope).await?),
             ["save"] => {
                 let Some(layout) = Layout::capture(&server, &scope.server) else {
                     return Ok(incomplete());
