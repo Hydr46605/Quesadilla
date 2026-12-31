@@ -1,0 +1,13 @@
+.git
+.github
+target
+.env
+.env.*
+!.env.example
+.quesadilla-art
+site/node_modules
+site/dist
+site/.astro
+*.sqlite
+*.sqlite3
+*.db

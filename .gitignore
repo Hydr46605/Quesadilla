@@ -1,4 +1,5 @@
 /target/
+/container/
 __pycache__/
 /.quesadilla-art/
 .env
