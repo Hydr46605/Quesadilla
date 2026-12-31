@@ -76,12 +76,15 @@ impl Panel {
         if updated.rows_affected() != 1 {
             return Ok(false);
         }
-        if state.revision == 0 {
-            let changed=sqlx::query(
+        if state.revision == 0 || language != Language::current() {
+            let changed = sqlx::query(
                 "INSERT INTO server_language(server_id,language) VALUES($1,$2)
-                 ON CONFLICT(server_id) DO UPDATE SET language=excluded.language WHERE server_language.language=$3")
-                .bind(server.as_str()).bind(language.code()).bind(Language::current().code())
-                .execute(&mut *tx).await?;
+                 ON CONFLICT(server_id) DO UPDATE SET language=excluded.language",
+            )
+            .bind(server.as_str())
+            .bind(language.code())
+            .execute(&mut *tx)
+            .await?;
             if changed.rows_affected() != 1 {
                 return Ok(false);
             }
@@ -151,6 +154,10 @@ impl Panel {
                     .await;
             }
             (Stage::Done | Stage::Check, "edit") => state.stage = Stage::Choose,
+            (Stage::Choose, "language") => {
+                state.stage = Stage::Welcome;
+                return self.first_screen(ctx, owner, channel, state).await;
+            }
             (Stage::Choose, "review") => {
                 state.stage = if state.selected == 0 {
                     Stage::Done
@@ -287,14 +294,16 @@ impl Panel {
                     };
                     reply = reply.with_button(button(f.key(), &format!("{prefix}{}", f.title()))?);
                 }
-                reply = reply.with_button(Button::main_action(
-                    control("review", id)?,
-                    if state.selected == 0 {
-                        tr("Skip", "Salta")
-                    } else {
-                        tr("Continue", "Continua")
-                    },
-                )?);
+                reply = reply
+                    .with_button(Button::main_action(
+                        control("review", id)?,
+                        if state.selected == 0 {
+                            tr("Skip", "Salta")
+                        } else {
+                            tr("Continue", "Continua")
+                        },
+                    )?)
+                    .with_button(button("language", tr("Language", "Lingua"))?);
             }
             Stage::Inspect => {
                 reply = reply

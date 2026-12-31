@@ -113,13 +113,35 @@ pub(super) fn home(
             tr("Language", "Lingua"),
         )?)
         .with_button(ui::button("roles:settings", tr("Roles", "Ruoli")))
+        .with_button(ui::button(
+            "roles:panel",
+            tr("Role panels", "Pannelli ruoli"),
+        ))
+        .with_button(ui::button(
+            "verify:settings",
+            tr("Verification", "Verifica"),
+        ))
+        .with_button(ui::button(
+            "guard:routes:0",
+            tr("Log channels", "Canali di log"),
+        ))
         .with_button(ui::button("moderate", tr("Moderation", "Moderazione")))
         .with_button(ui::button("desk:settings", tr("Ticket", "Ticket")))
+        .with_button(ui::button(
+            "posts",
+            tr("Recurring posts", "Post ricorrenti"),
+        ))
+        .with_button(ui::button(
+            "updates",
+            tr("Bot updates", "Aggiornamenti bot"),
+        ))
         .with_button(ui::button("desk:faq", "FAQ"))
+        .with_button(ui::button("guard", tr("Security", "Sicurezza")))
         .with_button(ui::button(
             "layout",
             tr("Templates & backups", "Modelli e backup"),
         ))
+        .with_button(ui::button(super::SETUP, tr("Setup", "Configurazione")))
         .with_button(ui::button(HELP, tr("Help", "Guida"))))
 }
 

@@ -61,6 +61,16 @@ impl Panel {
                 ),
             )
             .field(
+                tr("Security", "Sicurezza"),
+                icons.text(
+                    Icon::Shield,
+                    tr(
+                        "Verification, log channels, anti-raid and lockdown.",
+                        "Verifica, canali di log, anti-raid e lockdown.",
+                    ),
+                ),
+            )
+            .field(
                 tr("Ticket", "Ticket"),
                 icons.text(
                     Icon::Ticket,

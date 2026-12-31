@@ -119,17 +119,6 @@ fn home(
             ),
         );
         tools = tools
-            .field("/template", tr("Discord template", "Modello Discord"))
-            .field(
-                "/backup",
-                icons.text(
-                    Icon::Archive,
-                    tr(
-                        "Save or restore a layout.",
-                        "Salva o ripristina la struttura.",
-                    ),
-                ),
-            )
             .field(
                 "/config",
                 icons.text(
@@ -149,7 +138,36 @@ fn home(
                         "Avvisi, provvedimenti e filtri automatici.",
                     ),
                 ),
-            );
+            )
+            .field(
+                "/guard",
+                icons.text(
+                    Icon::Shield,
+                    tr(
+                        "Verification, log channels, anti-raid and lockdown.",
+                        "Verifica, canali di log, anti-raid e lockdown.",
+                    ),
+                ),
+            )
+            .field(
+                "/posts",
+                icons.text(Icon::Notice, tr("Recurring posts", "Post ricorrenti")),
+            )
+            .field(
+                "/updates",
+                icons.text(Icon::Info, tr("Bot updates", "Aggiornamenti bot")),
+            )
+            .field(
+                "/backup",
+                icons.text(
+                    Icon::Archive,
+                    tr(
+                        "Save or restore a layout.",
+                        "Salva o ripristina la struttura.",
+                    ),
+                ),
+            )
+            .field("/template", tr("Discord template", "Modello Discord"));
     }
     if publish {
         tools = tools.field(
