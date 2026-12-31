@@ -246,10 +246,7 @@ impl Guard {
                     && (self.owner(ctx, &scope)
                         || graph.allows(&self.settings, ctx.ids(), Power::Log)) =>
             {
-                Ok(self
-                    .settings
-                    .navigation
-                    .private_page(ctx, self.log(&scope, arg).await?))
+                self.log(&scope, arg).await
             }
             "guard" if self.owner(ctx, &scope) || graph.any(&self.settings, ctx.ids()) => {
                 self.security(ctx, &scope, &graph, arg).await
