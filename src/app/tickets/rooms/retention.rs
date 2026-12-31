@@ -782,13 +782,13 @@ mod tests {
         use crate::app::greetings::store::Store;
 
         let api = MockServer::start().await;
-        let file = std::env::temp_dir().join(format!(
+        let file = format!(
             "quesadilla-retention-{}-{}.sqlite3",
             std::process::id(),
             api.address().port()
-        ));
-        assert!(!file.exists());
-        let url = format!("sqlite://{}?mode=rwc", file.display());
+        );
+        assert!(!std::path::Path::new(&file).exists());
+        let url = format!("sqlite://{file}?mode=rwc");
         let config = config_with_retention(1);
         let store = Store::open(&url).await.unwrap();
         let pool = store.pool();
